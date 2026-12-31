@@ -81,10 +81,28 @@ pub fn dispatch_cmd(cmd: str, payload: str) -> JVal {
         "adjudicate-plus" => adjudicate_plus(payload_json(payload)),
         "headline" => {
             let arg = payload_json(payload)
+            // Malformed input must never print a clean-looking headline.
+            if jas_bool(jget(arg.clone(), "__parse_error"))
+                || !jis_arr(jget(arg.clone(), "classes")) {
+                return jobj([jp("ok", jbool(false)),
+                    jp("verdict", jstr("UNKNOWN")),
+                    jp("headline",
+                        jstr("UNKNOWN — not counted, not clean")),
+                    jp("why", jstr("headline payload must be JSON {classes:[...]}"))])
+            }
             let classes: Vec<str> = []
             for c in jas_arr(jget(arg.clone(), "classes")) {
                 if jis_str(c.clone()) { classes.push(jas_str(c)) }
-                else { classes.push(jas_str(jget(c.clone(), "class"))) }
+                else if jis_obj(c.clone())
+                    && jis_str(jget(c.clone(), "class")) {
+                    classes.push(jas_str(jget(c.clone(), "class")))
+                } else {
+                    return jobj([jp("ok", jbool(false)),
+                        jp("verdict", jstr("UNKNOWN")),
+                        jp("headline",
+                            jstr("UNKNOWN — not counted, not clean")),
+                        jp("why", jstr("headline class entry malformed"))])
+                }
             }
             jobj([jp("headline", jstr(headline(classes)))])
         }
@@ -189,6 +207,42 @@ pub fn eval_cmd(arg: JVal) -> JVal {
 pub fn run_cmd(arg: JVal) -> JVal {
     // Guarded run: detention (named action) -> law PERMIT + ACT ->
     // claim gate -> bind exact program -> execute. Candidate parity.
+    // Type confusion fails closed: a non-string action / non-array
+    // heldActions / non-string held entry must never skip detention.
+    if jas_bool(jget(arg.clone(), "__parse_error")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("run payload must be bounded JSON"))])
+    }
+    if jhas(arg.clone(), "action")
+        && !jis_str(jget(arg.clone(), "action")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("malformed_action_not_string"))])
+    }
+    if jhas(arg.clone(), "heldActions")
+        && !jis_arr(jget(arg.clone(), "heldActions")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("malformed_heldActions_not_array"))])
+    }
+    for held in jas_arr(jget(arg.clone(), "heldActions")) {
+        if !jis_str(held) {
+            return jobj([jp("ran", jbool(false)),
+                jp("why", jstr("malformed_held_action_not_string"))])
+        }
+    }
+    if jhas(arg.clone(), "route")
+        && !jis_str(jget(arg.clone(), "route")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("malformed_route_not_string"))])
+    }
+    if jhas(arg.clone(), "law") && !jis_str(jget(arg.clone(), "law")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("malformed_law_not_string"))])
+    }
+    if jhas(arg.clone(), "source")
+        && !jis_str(jget(arg.clone(), "source")) {
+        return jobj([jp("ran", jbool(false)),
+            jp("why", jstr("malformed_source_not_string"))])
+    }
     let action = jas_str(jget(arg.clone(), "action"))
     if action != "" {
         for held in jas_arr(jget(arg.clone(), "heldActions")) {

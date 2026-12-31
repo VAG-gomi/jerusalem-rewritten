@@ -33,7 +33,12 @@ else if (cmd !== "version" && cmd !== "controls") {
 }
 const result = await call(cmd, payload);
 console.log(JSON.stringify(result, null, 2));
+// Exit honesty: refusal/abstention/failure/findings are never success
+// in a shell pipeline. PASS/PERMITTED/VERIFIED/CONSISTENT/
+// NO_FINDINGS_BOUNDED/CONTROLS_PASS_BOUNDED remain exit 0.
 const failed = result?.ran === false || result?.trapped === true
-  || result?.ok === false || result?.verdict === "REFUSED"
-  || result?.verdict === "UNKNOWN" && cmd === "controls";
+  || result?.ok === false || result?.detained === true
+  || result?.abstain === true
+  || ["REFUSED", "UNKNOWN", "FAIL", "UNJUDGED", "UNVERIFIABLE",
+    "FINDINGS"].includes(result?.verdict);
 process.exit(failed ? 1 : 0);

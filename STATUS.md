@@ -26,8 +26,16 @@ named bounds: lone surrogates cannot cross the UTF-8 protocol
 hunt detector parity is bounded (comment/string-context false
 positives and some candidate rules not carried), json-stringify
 wrapper payload caps (depth/bytes) tighter than candidate direct
-stringify. Verdict pending final fresh blind refuter + CI green
-on pushed head; owner eye UNJUDGED, not production,
+stringify. Blind refuter 2026-12-31 INCOMPLETE (batch cut off; controls PASS,
+0 REAL reproduced by finder); its code-read candidates A/B/C were
+reproduced by builder as REAL (detention type-confusion fail-open,
+malformed headline clean 0/0, CLI UNKNOWN/FAIL exit 0), ledger-fixed
+in blood/main.blood + host/cli.mjs, regressions
+test/refute-pure2.test.mjs, suite 169/169, wasm rebuilt
+SHA-256 10990aa783d3fc21f431acbbcfcb00c99fb8208c2a520da7ac9cf89657724a0d.
+Verdict WARN (fix builder-verified, blind hunt incomplete);
+CI green on pushed head still to confirm; owner eye UNJUDGED,
+not production,
 not world language, no npm publish. Sections below are candidate
 0.4.0 history, superseded for runtime path by this section.
 
