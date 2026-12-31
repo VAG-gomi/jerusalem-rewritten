@@ -10,13 +10,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { call } from "./host.mjs";
 
-const [cmd, file] = process.argv.slice(2);
+const [cmd, file, ...extraArgs] = process.argv.slice(2);
+if (extraArgs.length > 0) {
+  console.error(JSON.stringify(
+    { ok: false, error: "unexpected extra arguments" }));
+  process.exit(1);
+}
 const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "adjudicate-laws", "adjudicate-plus", "headline", "ownership",
   "effects", "property", "json-parse", "json-stringify", "proof-verify",
   "hunt", "controls", "plus", "sha", "agent-validate", "agent-parse",
   "agent-narrate", "agent-format", "jepa", "ml", "pkg", "registry",
-  "ecosystem", "mcp-server", "program"];
+  "ecosystem", "mcp-server", "program", "lsp", "lsp-diagnostics",
+  "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
   console.log(`jerusalem — pure Blood/Wasm Jerusalem Rewritten
 usage: jerusalem <command> [payload-file]
@@ -26,6 +32,7 @@ examples:
   jerusalem version
   echo '{"source":"return 6*7;"}' | jerusalem eval
   jerusalem program examples/stdlib.jerusalem
+  jerusalem lsp   (LSP server over stdio, for editors)
   jerusalem laws law.txt`);
   process.exit(cmd ? 0 : 1);
 }
@@ -33,7 +40,21 @@ if (!COMMANDS.includes(cmd)) {
   console.error(JSON.stringify({ ok: false, error: `unknown_command:${cmd}` }));
   process.exit(1);
 }
-if (cmd === "mcp-server") {
+if (cmd === "lsp" && file) {
+  console.error(JSON.stringify(
+    { ok: false, error: "lsp takes no file argument" }));
+  process.exit(1);
+} else if (cmd === "lsp") {
+  const { runLspServerStdio } = await import("./lsp.mjs");
+  try {
+    // Exit explicitly: stdin may stay open after the exit
+    // notification; host/lsp.mjs flushed every response first.
+    process.exit(await runLspServerStdio());
+  } catch (err) {
+    console.error(JSON.stringify({ ok: false, error: err.message }));
+    process.exit(1);
+  }
+} else if (cmd === "mcp-server") {
   const { runMcpServerStdio } = await import("./next.mjs");
   await runMcpServerStdio();
   // No process.exit: let stdout drain fully (large MCP responses
@@ -61,9 +82,24 @@ if (cmd === "program" && file && !file.endsWith(".json")) {
       } catch { /* unreadable module bytes: Blood reports not found */ }
     }
   }
-  payload = JSON.stringify({
-    text: await readFile(file, "utf8"), modules });
-} else if (file) payload = await readFile(file, "utf8");
+  let programText;
+  try {
+    programText = await readFile(file, "utf8");
+  } catch (err) {
+    console.error(JSON.stringify(
+      { ok: false, error: `cannot read program file: ${err.code || err.message}` }));
+    process.exit(1);
+  }
+  payload = JSON.stringify({ text: programText, modules });
+} else if (file) {
+  try {
+    payload = await readFile(file, "utf8");
+  } catch (err) {
+    console.error(JSON.stringify(
+      { ok: false, error: `cannot read payload file: ${err.code || err.message}` }));
+    process.exit(1);
+  }
+}
 else if (cmd !== "version" && cmd !== "controls") {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);
@@ -80,6 +116,8 @@ const failed = result?.ran === false || result?.trapped === true
   || result?.abstain === true
   || ["REFUSED", "UNKNOWN", "FAIL", "UNJUDGED", "UNVERIFIABLE",
     "FINDINGS", "REPAIR"].includes(result?.verdict)
-  || ["FAIL", "REPAIR"].includes(result?.status);
+  || ["FAIL", "REPAIR"].includes(result?.status)
+  || result?.diagnostics?.some((d) => d.severity === "error")
+  || result?.warnings?.some((w) => w.level === "error");
 process.exitCode = failed ? 1 : 0;
 }

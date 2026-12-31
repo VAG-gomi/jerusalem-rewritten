@@ -35,11 +35,28 @@ the language has no hands of its own.
 [docs/STD_INDEX.md](docs/STD_INDEX.md) ·
 [docs/PACKAGES.md](docs/PACKAGES.md) ·
 [docs/JEPA.md](docs/JEPA.md) · [docs/MCP.md](docs/MCP.md) ·
+[docs/EDITOR.md](docs/EDITOR.md) ·
 [docs/CLI.md](docs/CLI.md) ·
 [docs/MIGRATION.md](docs/MIGRATION.md) ·
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
 [examples](examples/README.md) ·
 [docs/FIRST_USER.md](docs/FIRST_USER.md)
+
+## Serial 4 build — editor/LSP (owner explicit yes, 2026-12-31)
+
+Editor surface of 0.52.0 carried into pure Blood/Wasm
+(`blood/lsp.blood`): diagnostics, lint, completions, explain,
+formatter differential-exact vs the oracle, plus the LSP
+JSON-RPC server the original never shipped (`node host/cli.mjs
+lsp`: full sync publishDiagnostics, completion, hover,
+documentSymbol, formatting; Blood decisions, host framing
+only), `editor/` grammar + language configuration +
+grammar-only VSCode manifest, [docs/EDITOR.md](docs/EDITOR.md)
+with Neovim/Helix/Emacs configs. Browser/playground later.
+
+Evidence: Blood tests 69/69; node suite 208/208; editor differential 165/165 exact vs recorded 0.52.0 oracle vectors (diagnostics 56, lint 56, completions 25, explain 12, format 16). Blind refuter: rounds 1-7 FAIL kept (R1 413 attacks/3 REAL protocol form; R2 173+994 diff/3 REAL; R3 145+971/1 REAL header cap; R4 130+3300/3 REAL hang+caps-compose+form; R5 180+539/2 REAL signalling+initialize fields; R6 98/3 REAL queue-order+aggregate marker+id echo; R7 110+971/2 REAL hybrid form+silent refusal), each ledger-fixed with regressions; fresh round 8 PASS BOUNDED (>130 attacks + 535 differential, controls pass, 0 REAL, 4 EDGE). Differential core exact in every round. Wasm 1752932 bytes SHA-256 c2efa004ec3411a4e6b95ce51560d2ed34710c95eb6d9cc6a0448e8822684928 (CI rebuilds from Blood source).
+
+Bounds named: browser/playground later (Serial 4 editor/LSP only); VSCode manifest grammar-only, no bundled LSP client; full sync only; caps frame 8MiB/header 8192/doc 4MiB not retained/256 docs/32MiB total tracked text, rejected-marker table 1024; state round-trips per message so latency is quadratic at multi-MiB totals (caps logical, not latency guarantee; URI length uncapped EDGE); duplicate JSON keys last-wins; formatting canonical 2-space regardless of tabSize/insertSpaces; host 1066 lines framing/IO only, decisions in Blood. Serial 5 native, 6 outside/production, 7 npm/hosting — not in this build. Outside user/production/world language UNKNOWN. No npm (private:true).
 
 ## Serial 1-3 build (owner explicit yes, 2026-12-31)
 
@@ -77,7 +94,7 @@ still holds); transitive imports use IMPORT-before-MODULE;
 CLI missing-file stack trace exit 1; step/value-size DoS cost
 (proof hashing, PUSH quadratic) — caps fail closed, slowly;
 Ed25519 primitive + IO in host (855 host lines, decisions in
-Blood). Serial 4 editor/LSP/browser, 5 native binary,
+Blood). Serial 4 editor/LSP done above (browser later), 5 native,
 6 outside/production, 7 npm/hosting ruling — not in this build.
 
 ---

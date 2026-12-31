@@ -48,6 +48,12 @@ Blood/Wasm engine; the host moves bytes.
 - `pkg` / `registry` / `ecosystem` — see
   [PACKAGES.md](PACKAGES.md) and [ECOSYSTEM.md](ECOSYSTEM.md).
 - `mcp-server` — JSON-RPC stdio server, see [MCP.md](MCP.md).
+- `lsp` — LSP JSON-RPC stdio server for editors (diagnostics,
+  completion, hover, symbols, formatting), see
+  [EDITOR.md](EDITOR.md). One-shot editor commands:
+  `lsp-diagnostics` / `lsp-lint` / `lsp-format` (`{"text"}`),
+  `lsp-completions` (`{"prefix"}`), `lsp-explain` (`{"reason"}`);
+  error diagnostics exit 1.
 
 Examples:
 

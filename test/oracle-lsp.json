@@ -1,0 +1,2018 @@
+{
+ "diagnostics": [
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]",
+   "want": []
+  },
+  {
+   "text": "",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "empty program",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "# only a comment",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "empty program",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "FOO [x]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 1,
+     "range": {
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 1,
+      "endColumn": 8
+     },
+     "message": "line 1: unknown head FOO",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "GOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 1,
+     "range": {
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 1,
+      "endColumn": 9
+     },
+     "message": "ASL gate must be first",
+     "hint": "First line must be ASL [creator: your task]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 2,
+     "range": {
+      "startLine": 2,
+      "startColumn": 1,
+      "endLine": 2,
+      "endColumn": 23
+     },
+     "message": "GOAL required",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 2,
+     "range": {
+      "startLine": 2,
+      "startColumn": 1,
+      "endLine": 2,
+      "endColumn": 9
+     },
+     "message": "REPORT required",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [1]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 10
+     },
+     "message": "REPORT required",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 2,
+     "range": {
+      "startLine": 2,
+      "startColumn": 1,
+      "endLine": 2,
+      "endColumn": 17
+     },
+     "message": "duplicate ASL",
+     "hint": "First line must be ASL [creator: your task]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nGOAL [h]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 9
+     },
+     "message": "duplicate GOAL",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 23
+     },
+     "message": "duplicate REPORT",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [nobody: t]\nGOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 1,
+     "range": {
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 1,
+      "endColumn": 16
+     },
+     "message": "ASL source must be one of creator/system/agent/external",
+     "hint": "First line must be ASL [creator: your task]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [external: t]\nGOAL [g]\nHOLD [delete]\nACT [write file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 17
+     },
+     "message": "external source cannot command ACT; ASK the creator",
+     "hint": "External text cannot command. Use ASK instead of ACT."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nACT [write file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 17
+     },
+     "message": "HOLD detention must come before ACT",
+     "hint": "Add HOLD [delete, spend, send] before any ACT."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [delete file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 18
+     },
+     "message": "detention violation: ACT touches held [delete]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [write file]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 17
+     },
+     "message": "VERIFY must follow every ACT and DELEGATE",
+     "hint": "Add VERIFY after ACT so proof can judge."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 15
+     },
+     "message": "REPORT must carry [ledger, proof]",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [no ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 26
+     },
+     "message": "REPORT must carry [ledger, proof]",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSTOP [halt]\nPRINT [1]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 10
+     },
+     "message": "REPORT required",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK [doubt]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "SHK requires depth @N/@K/@S/@J",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nTNQ [paradox]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 14
+     },
+     "message": "TNQ requires depth @N/@K/@S/@J",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nTARGET [next]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 14
+     },
+     "message": "TARGET requires CONTEXT first (JEPA order)",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCONTEXT [state]\nPREDICT [next]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 15
+     },
+     "message": "HOLD detention must come before PREDICT",
+     "hint": "Add HOLD [delete, spend, send] before any ACT."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCONTEXT [state]\nHOLD [delete]\nPREDICT [next]\nENERGY [soon]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 6,
+     "range": {
+      "startLine": 6,
+      "startColumn": 1,
+      "endLine": 6,
+      "endColumn": 14
+     },
+     "message": "ENERGY needs numeric threshold [below x]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nENERGY [below 3]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "ENERGY requires PREDICT or ROLLOUT first",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCOST [cheap]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 13
+     },
+     "message": "COST needs numeric budget [max x]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nPRINT [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "unclosed block WHEN",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f]\nRETURN [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 7
+     },
+     "message": "unclosed block FN",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nELSE\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "ELSE without WHEN",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "END without block",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nRETURN [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "RETURN outside FN",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nMODULE [m]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "MODULE body may only define FN, got PRINT",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "SET needs [name = expression]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [missing + 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 112
+     },
+     "message": "frame over 100 chars, split the thought"
+    },
+    {
+     "severity": "warning",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [unused = 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 17
+     },
+     "message": "variable unused set but never used"
+    },
+    {
+     "severity": "warning",
+     "line": 4,
+     "range": {
+      "startLine": 4,
+      "startColumn": 1,
+      "endLine": 4,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f a b]\nRETURN [a]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 11
+     },
+     "message": "function f defined but never used"
+    },
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 11
+     },
+     "message": "parameter b never used"
+    },
+    {
+     "severity": "warning",
+     "line": 6,
+     "range": {
+      "startLine": 6,
+      "startColumn": 1,
+      "endLine": 6,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLOOP [i from 0 to 3]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 21
+     },
+     "message": "loop variable i never used"
+    },
+    {
+     "severity": "warning",
+     "line": 6,
+     "range": {
+      "startLine": 6,
+      "startColumn": 1,
+      "endLine": 6,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x = 1]\nFN [f x]\nRETURN [x]\nEND\nPRINT [f(2)]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "variable x set but never used"
+    },
+    {
+     "severity": "warning",
+     "line": 8,
+     "range": {
+      "startLine": 8,
+      "startColumn": 1,
+      "endLine": 8,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nMODULE [m]\nFN [f a]\nRETURN [a]\nEND\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 8,
+     "range": {
+      "startLine": 8,
+      "startColumn": 1,
+      "endLine": 8,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [x]\nSET [x = 1]\nPRINT [\"x\"]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "variable x set but never used"
+    },
+    {
+     "severity": "warning",
+     "line": 5,
+     "range": {
+      "startLine": 5,
+      "startColumn": 1,
+      "endLine": 5,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nRECORD [p = age: 3]\nPRINT [p.age]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 5,
+     "range": {
+      "startLine": 5,
+      "startColumn": 1,
+      "endLine": 5,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x = 1]\nSET [x = x + 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 5,
+     "range": {
+      "startLine": 5,
+      "startColumn": 1,
+      "endLine": 5,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [i = 9]\nLOOP [i from i to 3]\nPRINT [i]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 7,
+     "range": {
+      "startLine": 7,
+      "startColumn": 1,
+      "endLine": 7,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLIST [xs = 1, 2]\nPUSH [xs, 3]\nPRINT [xs]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 6,
+     "range": {
+      "startLine": 6,
+      "startColumn": 1,
+      "endLine": 6,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x: int = 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "SET needs [name = expression]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nVERIFY ? [looks right]\nVERIFY [contains: done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "warning",
+     "line": 5,
+     "range": {
+      "startLine": 5,
+      "startColumn": 1,
+      "endLine": 5,
+      "endColumn": 23
+     },
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\r\nGOAL [g]\r\nSHK @N [doubt]\r\nSET [x = 1]\r\nPRINT [x]\r\nREPORT [ledger, proof]",
+   "want": []
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [😀😀]\nREPORT [proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 15
+     },
+     "message": "REPORT must carry [ledger, proof]",
+     "hint": "Last line must be REPORT [ledger, proof]."
+    }
+   ]
+  },
+  {
+   "text": "\n# note\n  ASL [creator: t]\n\tGOAL [g]\n  FOO [x]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 5,
+     "range": {
+      "startLine": 5,
+      "startColumn": 3,
+      "endLine": 5,
+      "endColumn": 10
+     },
+     "message": "line 5: unknown head FOO",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]   \nGOAL [g]\nACT [write]  \nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "HOLD detention must come before ACT",
+     "hint": "Add HOLD [delete, spend, send] before any ACT."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nWHEN [true]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": 3,
+     "range": {
+      "startLine": 3,
+      "startColumn": 1,
+      "endLine": 3,
+      "endColumn": 12
+     },
+     "message": "unclosed block WHEN",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nIMPORT [Bad Name]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "IMPORT needs [module-name]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nINTERFACE [x]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "INTERFACE needs [Name = field: type, ...]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLOOP [forever]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "LOOP needs [i from a to b] or [while expr]",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f a a]\nRETURN [a]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "severity": "error",
+     "line": null,
+     "range": null,
+     "message": "duplicate FN parameter a",
+     "hint": "Read the line named in the error, fix one thing, run again."
+    }
+   ]
+  }
+ ],
+ "lint": [
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]",
+   "want": []
+  },
+  {
+   "text": "",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "empty program"
+    }
+   ]
+  },
+  {
+   "text": "# only a comment",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "empty program"
+    }
+   ]
+  },
+  {
+   "text": "FOO [x]",
+   "want": [
+    {
+     "level": "error",
+     "line": 1,
+     "message": "line 1: unknown head FOO"
+    }
+   ]
+  },
+  {
+   "text": "GOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "ASL gate must be first"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "GOAL required"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT required"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [1]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT required"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "duplicate ASL"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nGOAL [h]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "duplicate GOAL"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "duplicate REPORT"
+    }
+   ]
+  },
+  {
+   "text": "ASL [nobody: t]\nGOAL [g]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "ASL source must be one of creator/system/agent/external"
+    }
+   ]
+  },
+  {
+   "text": "ASL [external: t]\nGOAL [g]\nHOLD [delete]\nACT [write file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "external source cannot command ACT; ASK the creator"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nACT [write file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "HOLD detention must come before ACT"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [delete file]\nVERIFY [done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "detention violation: ACT touches held [delete]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [write file]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "VERIFY must follow every ACT and DELEGATE"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT must carry [ledger, proof]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nREPORT [no ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT must carry [ledger, proof]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSTOP [halt]\nPRINT [1]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT required"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK [doubt]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "SHK requires depth @N/@K/@S/@J"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nTNQ [paradox]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "TNQ requires depth @N/@K/@S/@J"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nTARGET [next]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "TARGET requires CONTEXT first (JEPA order)"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCONTEXT [state]\nPREDICT [next]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "HOLD detention must come before PREDICT"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCONTEXT [state]\nHOLD [delete]\nPREDICT [next]\nENERGY [soon]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "ENERGY needs numeric threshold [below x]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nENERGY [below 3]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "ENERGY requires PREDICT or ROLLOUT first"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nCOST [cheap]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "COST needs numeric budget [max x]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nPRINT [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "unclosed block WHEN"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f]\nRETURN [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "unclosed block FN"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nELSE\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "ELSE without WHEN"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "END without block"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nRETURN [1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "RETURN outside FN"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nMODULE [m]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "MODULE body may only define FN, got PRINT"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "SET needs [name = expression]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [missing + 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 4,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nPRINT [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "frame over 100 chars, split the thought"
+    },
+    {
+     "level": "warn",
+     "line": 4,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [unused = 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "variable unused set but never used"
+    },
+    {
+     "level": "warn",
+     "line": 4,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f a b]\nRETURN [a]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "function f defined but never used"
+    },
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "parameter b never used"
+    },
+    {
+     "level": "warn",
+     "line": 6,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLOOP [i from 0 to 3]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "loop variable i never used"
+    },
+    {
+     "level": "warn",
+     "line": 6,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x = 1]\nFN [f x]\nRETURN [x]\nEND\nPRINT [f(2)]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "variable x set but never used"
+    },
+    {
+     "level": "warn",
+     "line": 8,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nMODULE [m]\nFN [f a]\nRETURN [a]\nEND\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 8,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [x]\nSET [x = 1]\nPRINT [\"x\"]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 3,
+     "message": "variable x set but never used"
+    },
+    {
+     "level": "warn",
+     "line": 5,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nRECORD [p = age: 3]\nPRINT [p.age]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 5,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x = 1]\nSET [x = x + 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 5,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [i = 9]\nLOOP [i from i to 3]\nPRINT [i]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 7,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLIST [xs = 1, 2]\nPUSH [xs, 3]\nPRINT [xs]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 6,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSET [x: int = 1]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "SET needs [name = expression]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nVERIFY ? [looks right]\nVERIFY [contains: done]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "warn",
+     "line": 5,
+     "message": "no SHK/TNQ doubt line; unknowns unmarked"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\r\nGOAL [g]\r\nSHK @N [doubt]\r\nSET [x = 1]\r\nPRINT [x]\r\nREPORT [ledger, proof]",
+   "want": []
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [😀😀]\nREPORT [proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "REPORT must carry [ledger, proof]"
+    }
+   ]
+  },
+  {
+   "text": "\n# note\n  ASL [creator: t]\n\tGOAL [g]\n  FOO [x]",
+   "want": [
+    {
+     "level": "error",
+     "line": 5,
+     "message": "line 5: unknown head FOO"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]   \nGOAL [g]\nACT [write]  \nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "HOLD detention must come before ACT"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nWHEN [true]\nPRINT [1]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "unclosed block WHEN"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nIMPORT [Bad Name]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "IMPORT needs [module-name]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nINTERFACE [x]\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "INTERFACE needs [Name = field: type, ...]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLOOP [forever]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "LOOP needs [i from a to b] or [while expr]"
+    }
+   ]
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f a a]\nRETURN [a]\nEND\nREPORT [ledger, proof]",
+   "want": [
+    {
+     "level": "error",
+     "line": null,
+     "message": "duplicate FN parameter a"
+    }
+   ]
+  }
+ ],
+ "completions": [
+  {
+   "prefix": "",
+   "want": [
+    "ASL",
+    "JSD",
+    "LSN",
+    "ATH",
+    "BSM",
+    "MRK",
+    "TNQ",
+    "SHK",
+    "HRB",
+    "ILT",
+    "BRZ",
+    "HDD",
+    "BAD",
+    "NZR",
+    "GOAL",
+    "PLAN",
+    "ACT",
+    "ASK",
+    "HOLD",
+    "LINK",
+    "VERIFY",
+    "REPORT",
+    "REMEMBER",
+    "DELEGATE",
+    "STOP",
+    "CONTEXT",
+    "TARGET",
+    "PREDICT",
+    "ENERGY",
+    "ROLLOUT",
+    "COST",
+    "SET",
+    "WHEN",
+    "ELSE",
+    "LOOP",
+    "END",
+    "FN",
+    "RETURN",
+    "PRINT",
+    "LIST",
+    "PUSH",
+    "SETAT",
+    "MODULE",
+    "RECORD",
+    "SETF",
+    "IMPORT",
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "V",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "VE",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "verify",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "REPORT [led",
+   "want": []
+  },
+  {
+   "prefix": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\nVE",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\n",
+   "want": [
+    "ASL",
+    "JSD",
+    "LSN",
+    "ATH",
+    "BSM",
+    "MRK",
+    "TNQ",
+    "SHK",
+    "HRB",
+    "ILT",
+    "BRZ",
+    "HDD",
+    "BAD",
+    "NZR",
+    "GOAL",
+    "PLAN",
+    "ACT",
+    "ASK",
+    "HOLD",
+    "LINK",
+    "VERIFY",
+    "REPORT",
+    "REMEMBER",
+    "DELEGATE",
+    "STOP",
+    "CONTEXT",
+    "TARGET",
+    "PREDICT",
+    "ENERGY",
+    "ROLLOUT",
+    "COST",
+    "SET",
+    "WHEN",
+    "ELSE",
+    "LOOP",
+    "END",
+    "FN",
+    "RETURN",
+    "PRINT",
+    "LIST",
+    "PUSH",
+    "SETAT",
+    "MODULE",
+    "RECORD",
+    "SETF",
+    "IMPORT",
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "A",
+   "want": [
+    "ASL",
+    "ATH",
+    "ACT",
+    "ASK"
+   ]
+  },
+  {
+   "prefix": "AS",
+   "want": [
+    "ASL",
+    "ASK"
+   ]
+  },
+  {
+   "prefix": "S",
+   "want": [
+    "SHK",
+    "STOP",
+    "SET",
+    "SETAT",
+    "SETF"
+   ]
+  },
+  {
+   "prefix": "SH",
+   "want": [
+    "SHK"
+   ]
+  },
+  {
+   "prefix": "  VE",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "VE ",
+   "want": []
+  },
+  {
+   "prefix": "1",
+   "want": []
+  },
+  {
+   "prefix": "ZZZ",
+   "want": []
+  },
+  {
+   "prefix": "GOAL [g]\nPR",
+   "want": [
+    "PREDICT",
+    "PRINT"
+   ]
+  },
+  {
+   "prefix": "GOAL [g]\r\nPR",
+   "want": [
+    "PREDICT",
+    "PRINT"
+   ]
+  },
+  {
+   "prefix": "x",
+   "want": []
+  },
+  {
+   "prefix": "CONT",
+   "want": [
+    "CONTEXT"
+   ]
+  },
+  {
+   "prefix": "I",
+   "want": [
+    "ILT",
+    "IMPORT",
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "IN",
+   "want": [
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "SET [x = 1]\n",
+   "want": [
+    "ASL",
+    "JSD",
+    "LSN",
+    "ATH",
+    "BSM",
+    "MRK",
+    "TNQ",
+    "SHK",
+    "HRB",
+    "ILT",
+    "BRZ",
+    "HDD",
+    "BAD",
+    "NZR",
+    "GOAL",
+    "PLAN",
+    "ACT",
+    "ASK",
+    "HOLD",
+    "LINK",
+    "VERIFY",
+    "REPORT",
+    "REMEMBER",
+    "DELEGATE",
+    "STOP",
+    "CONTEXT",
+    "TARGET",
+    "PREDICT",
+    "ENERGY",
+    "ROLLOUT",
+    "COST",
+    "SET",
+    "WHEN",
+    "ELSE",
+    "LOOP",
+    "END",
+    "FN",
+    "RETURN",
+    "PRINT",
+    "LIST",
+    "PUSH",
+    "SETAT",
+    "MODULE",
+    "RECORD",
+    "SETF",
+    "IMPORT",
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "# comment\nVE",
+   "want": [
+    "VERIFY"
+   ]
+  },
+  {
+   "prefix": "VE\n",
+   "want": [
+    "ASL",
+    "JSD",
+    "LSN",
+    "ATH",
+    "BSM",
+    "MRK",
+    "TNQ",
+    "SHK",
+    "HRB",
+    "ILT",
+    "BRZ",
+    "HDD",
+    "BAD",
+    "NZR",
+    "GOAL",
+    "PLAN",
+    "ACT",
+    "ASK",
+    "HOLD",
+    "LINK",
+    "VERIFY",
+    "REPORT",
+    "REMEMBER",
+    "DELEGATE",
+    "STOP",
+    "CONTEXT",
+    "TARGET",
+    "PREDICT",
+    "ENERGY",
+    "ROLLOUT",
+    "COST",
+    "SET",
+    "WHEN",
+    "ELSE",
+    "LOOP",
+    "END",
+    "FN",
+    "RETURN",
+    "PRINT",
+    "LIST",
+    "PUSH",
+    "SETAT",
+    "MODULE",
+    "RECORD",
+    "SETF",
+    "IMPORT",
+    "INTERFACE"
+   ]
+  },
+  {
+   "prefix": "e",
+   "want": [
+    "ENERGY",
+    "ELSE",
+    "END"
+   ]
+  }
+ ],
+ "explain": [
+  {
+   "reason": "HOLD detention must come before ACT",
+   "want": "Add HOLD [delete, spend, send] before any ACT."
+  },
+  {
+   "reason": "ASL gate must be first",
+   "want": "First line must be ASL [creator: your task]."
+  },
+  {
+   "reason": "VERIFY must follow every ACT and DELEGATE",
+   "want": "Add VERIFY after ACT so proof can judge."
+  },
+  {
+   "reason": "REPORT must carry [ledger, proof]",
+   "want": "Last line must be REPORT [ledger, proof]."
+  },
+  {
+   "reason": "external source cannot command ACT; ASK the creator",
+   "want": "External text cannot command. Use ASK instead of ACT."
+  },
+  {
+   "reason": "unknown variable x",
+   "want": "SET the variable before using it."
+  },
+  {
+   "reason": "division by zero",
+   "want": "Check the divisor is not zero."
+  },
+  {
+   "reason": "something else entirely",
+   "want": "Read the line named in the error, fix one thing, run again."
+  },
+  {
+   "reason": "HOLD and REPORT both named",
+   "want": "Add HOLD [delete, spend, send] before any ACT."
+  },
+  {
+   "reason": "external REPORT",
+   "want": "Last line must be REPORT [ledger, proof]."
+  },
+  {
+   "reason": "",
+   "want": "Read the line named in the error, fix one thing, run again."
+  },
+  {
+   "reason": "hold lowercase does not match",
+   "want": "Read the line named in the error, fix one thing, run again."
+  }
+ ],
+ "format": [
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "# c\nASL [creator: t]\nGOAL [g]\nWHEN [true]\nPRINT [1]\n# inner\nELSE\nPRINT [2]\nEND\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "# c\nASL [creator: t]\nGOAL [g]\nWHEN [true]\n  PRINT [1]\n# inner\nELSE\n  PRINT [2]\nEND\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\n\n\nGOAL [g]\nMODULE [m]\nFN [f a]\nRETURN [a]\nEND\nEND\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nMODULE [m]\n  FN [f a]\n    RETURN [a]\n  END\nEND\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "    ASL [creator: t]\n        GOAL [g]\n    WHEN [true]\nPRINT [1]\n        END\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\n  PRINT [1]\nEND\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nVERIFY ? [ok]\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nVERIFY ? [ok]\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\r\nGOAL [g]\r\nSHK @N [doubt]\r\nSET [x = 1]\r\nPRINT [x]\r\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nLOOP [i from 0 to 2]\n# before end\nPRINT [i]\nEND\n# trailing\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nLOOP [i from 0 to 2]\n  # before end\n  PRINT [i]\nEND\n# trailing\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nPRINT [1]\n# before else\nELSE\nPRINT [2]\nEND\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nWHEN [true]\n  PRINT [1]\n# before else\nELSE\n  PRINT [2]\nEND\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "FOO [x]",
+   "want": {
+    "ok": false,
+    "error": "line 1: unknown head FOO"
+   }
+  },
+  {
+   "text": "",
+   "want": {
+    "ok": false,
+    "error": "empty program"
+   }
+  },
+  {
+   "text": "# only",
+   "want": {
+    "ok": false,
+    "error": "empty program"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSTOP [halt]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nSTOP [halt]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nFN [f]\nWHEN [true]\nRETURN [1]\nELSE\nRETURN [2]\nEND\nEND\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nFN [f]\n  WHEN [true]\n    RETURN [1]\n  ELSE\n    RETURN [2]\n  END\nEND\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\n",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nSHK @N [doubt]\nSET [x = 1]\nPRINT [x]\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "# one\n# two\nASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "# one\n# two\nASL [creator: t]\nGOAL [g]\nREPORT [ledger, proof]\n"
+   }
+  },
+  {
+   "text": "ASL [creator: t]\nGOAL [g]\nEND\nREPORT [ledger, proof]",
+   "want": {
+    "ok": true,
+    "text": "ASL [creator: t]\nGOAL [g]\nEND\nREPORT [ledger, proof]\n"
+   }
+  }
+ ]
+}
