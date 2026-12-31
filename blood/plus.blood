@@ -1,0 +1,759 @@
+// P8-P11 Plus organs in Blood: core (ledger/proofGate/detention/
+// UNKNOWN), council, detect adjudicate, packet, bughunt funnel.
+// Stateful JS objects become plain-data state in/out (named transform).
+// Bound: normalize = fullwidth + zero-width + case + punctuation fold;
+// confusable/diacritic folding of candidate not carried (named).
+namespace jerusalem
+
+pub fn identity_fold(s: str) -> str {
+    // candidate normalizeIdentity: NFKC (normalize_frame) + NFD
+    // diacritic strip + confusable map + ß->ss
+    let cps: Vec<u64> = [0xaa, 0xba, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xdf, 0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee, 0xef, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xff, 0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x106, 0x107, 0x108, 0x109, 0x10a, 0x10b, 0x10c, 0x10d, 0x10e, 0x10f, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117, 0x118, 0x119, 0x11a, 0x11b, 0x11c, 0x11d, 0x11e, 0x11f, 0x120, 0x121, 0x122, 0x123, 0x124, 0x125, 0x128, 0x129, 0x12a, 0x12b, 0x12c, 0x12d, 0x12e, 0x12f, 0x130, 0x132, 0x133, 0x134, 0x135, 0x136, 0x137, 0x139, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, 0x143, 0x144, 0x145, 0x146, 0x147, 0x148, 0x14c, 0x14d, 0x14e, 0x14f, 0x150, 0x151, 0x154, 0x155, 0x156, 0x157, 0x158, 0x159, 0x15a, 0x15b, 0x15c, 0x15d, 0x15e, 0x15f, 0x160, 0x161, 0x162, 0x163, 0x164, 0x165, 0x168, 0x169, 0x16a, 0x16b, 0x16c, 0x16d, 0x16e, 0x16f, 0x170, 0x171, 0x172, 0x173, 0x174, 0x175, 0x176, 0x177, 0x178, 0x179, 0x17a, 0x17b, 0x17c, 0x17d, 0x17e, 0x17f, 0x1a0, 0x1a1, 0x1af, 0x1b0, 0x1c4, 0x1c5, 0x1c6, 0x1c7, 0x1c8, 0x1c9, 0x1ca, 0x1cb, 0x1cc, 0x1cd, 0x1ce, 0x1cf, 0x1d0, 0x1d1, 0x1d2, 0x1d3, 0x1d4, 0x1d5, 0x1d6, 0x1d7, 0x1d8, 0x1d9, 0x1da, 0x1db, 0x1dc, 0x1de, 0x1df, 0x1e0, 0x1e1, 0x1e6, 0x1e7, 0x1e8, 0x1e9, 0x1ea, 0x1eb, 0x1ec, 0x1ed, 0x1f0, 0x1f1, 0x1f2, 0x1f3, 0x1f4, 0x1f5, 0x1f8, 0x1f9, 0x1fa, 0x1fb, 0x200, 0x201, 0x202, 0x203, 0x204, 0x205, 0x206, 0x207, 0x208, 0x209, 0x20a, 0x20b, 0x20c, 0x20d, 0x20e, 0x20f, 0x210, 0x211, 0x212, 0x213, 0x214, 0x215, 0x216, 0x217, 0x218, 0x219, 0x21a, 0x21b, 0x21e, 0x21f, 0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c, 0x22d, 0x22e, 0x22f, 0x230, 0x231, 0x232, 0x233, 0x2b0, 0x2b2, 0x2b3, 0x2b7, 0x2b8, 0x2e1, 0x2e2, 0x2e3, 0x3b1, 0x3ba, 0x3bd, 0x3bf, 0x3c1, 0x3c4, 0x405, 0x406, 0x408, 0x410, 0x415, 0x41e, 0x420, 0x421, 0x423, 0x425, 0x430, 0x435, 0x43e, 0x440, 0x441, 0x443, 0x445, 0x455, 0x456, 0x458, 0x4ba, 0x4bb, 0x1d2c, 0x1d2e, 0x1d30, 0x1d31, 0x1d33, 0x1d34, 0x1d35, 0x1d36, 0x1d37, 0x1d38, 0x1d39, 0x1d3a, 0x1d3c, 0x1d3e, 0x1d3f, 0x1d40, 0x1d41, 0x1d42, 0x1d43, 0x1d47, 0x1d48, 0x1d49, 0x1d4d, 0x1d4f, 0x1d50, 0x1d52, 0x1d56, 0x1d57, 0x1d58, 0x1d5b, 0x1d62, 0x1d63, 0x1d64, 0x1d65, 0x1d9c, 0x1da0, 0x1dbb, 0x1e00, 0x1e01, 0x1e02, 0x1e03, 0x1e04, 0x1e05, 0x1e06, 0x1e07, 0x1e08, 0x1e09, 0x1e0a, 0x1e0b, 0x1e0c, 0x1e0d, 0x1e0e, 0x1e0f, 0x1e10, 0x1e11, 0x1e12, 0x1e13, 0x1e14, 0x1e15, 0x1e16, 0x1e17, 0x1e18, 0x1e19, 0x1e1a, 0x1e1b, 0x1e1c, 0x1e1d, 0x1e1e, 0x1e1f, 0x1e20, 0x1e21, 0x1e22, 0x1e23, 0x1e24, 0x1e25, 0x1e26, 0x1e27, 0x1e28, 0x1e29, 0x1e2a, 0x1e2b, 0x1e2c, 0x1e2d, 0x1e2e, 0x1e2f, 0x1e30, 0x1e31, 0x1e32, 0x1e33, 0x1e34, 0x1e35, 0x1e36, 0x1e37, 0x1e38, 0x1e39, 0x1e3a, 0x1e3b, 0x1e3c, 0x1e3d, 0x1e3e, 0x1e3f, 0x1e40, 0x1e41, 0x1e42, 0x1e43, 0x1e44, 0x1e45, 0x1e46, 0x1e47, 0x1e48, 0x1e49, 0x1e4a, 0x1e4b, 0x1e4c, 0x1e4d, 0x1e4e, 0x1e4f, 0x1e50, 0x1e51, 0x1e52, 0x1e53, 0x1e54, 0x1e55, 0x1e56, 0x1e57, 0x1e58, 0x1e59, 0x1e5a, 0x1e5b, 0x1e5c, 0x1e5d, 0x1e5e, 0x1e5f, 0x1e60, 0x1e61, 0x1e62, 0x1e63, 0x1e64, 0x1e65, 0x1e66, 0x1e67, 0x1e68, 0x1e69, 0x1e6a, 0x1e6b, 0x1e6c, 0x1e6d, 0x1e6e, 0x1e6f, 0x1e70, 0x1e71, 0x1e72, 0x1e73, 0x1e74, 0x1e75, 0x1e76, 0x1e77, 0x1e78, 0x1e79, 0x1e7a, 0x1e7b, 0x1e7c, 0x1e7d, 0x1e7e, 0x1e7f, 0x1e80, 0x1e81, 0x1e82, 0x1e83, 0x1e84, 0x1e85, 0x1e86, 0x1e87, 0x1e88, 0x1e89, 0x1e8a, 0x1e8b, 0x1e8c, 0x1e8d, 0x1e8e, 0x1e8f, 0x1e90, 0x1e91, 0x1e92, 0x1e93, 0x1e94, 0x1e95, 0x1e96, 0x1e97, 0x1e98, 0x1e99, 0x1e9b, 0x1ea0, 0x1ea1, 0x1ea2, 0x1ea3, 0x1ea4, 0x1ea5, 0x1ea6, 0x1ea7, 0x1ea8, 0x1ea9, 0x1eaa, 0x1eab, 0x1eac, 0x1ead, 0x1eae, 0x1eaf, 0x1eb0, 0x1eb1, 0x1eb2, 0x1eb3, 0x1eb4, 0x1eb5, 0x1eb6, 0x1eb7, 0x1eb8, 0x1eb9, 0x1eba, 0x1ebb, 0x1ebc, 0x1ebd, 0x1ebe, 0x1ebf, 0x1ec0, 0x1ec1, 0x1ec2, 0x1ec3, 0x1ec4, 0x1ec5, 0x1ec6, 0x1ec7, 0x1ec8, 0x1ec9, 0x1eca, 0x1ecb, 0x1ecc, 0x1ecd, 0x1ece, 0x1ecf, 0x1ed0, 0x1ed1, 0x1ed2, 0x1ed3, 0x1ed4, 0x1ed5, 0x1ed6, 0x1ed7, 0x1ed8, 0x1ed9, 0x1eda, 0x1edb, 0x1edc, 0x1edd, 0x1ede, 0x1edf, 0x1ee0, 0x1ee1, 0x1ee2, 0x1ee3, 0x1ee4, 0x1ee5, 0x1ee6, 0x1ee7, 0x1ee8, 0x1ee9, 0x1eea, 0x1eeb, 0x1eec, 0x1eed, 0x1eee, 0x1eef, 0x1ef0, 0x1ef1, 0x1ef2, 0x1ef3, 0x1ef4, 0x1ef5, 0x1ef6, 0x1ef7, 0x1ef8, 0x1ef9, 0x2071, 0x207f, 0x2090, 0x2091, 0x2092, 0x2093, 0x2095, 0x2096, 0x2097, 0x2098, 0x2099, 0x209a, 0x209b, 0x209c, 0x20a8, 0x2102, 0x210a, 0x210b, 0x210c, 0x210d, 0x210e, 0x2110, 0x2111, 0x2112, 0x2113, 0x2115, 0x2116, 0x2119, 0x211a, 0x211b, 0x211c, 0x211d, 0x2120, 0x2122, 0x2124, 0x2128, 0x212a, 0x212b, 0x212c, 0x212d, 0x212f, 0x2130, 0x2131, 0x2133, 0x2134, 0x2139, 0x2145, 0x2146, 0x2147, 0x2148, 0x2149, 0x2160, 0x2161, 0x2163, 0x2164, 0x2165, 0x2168, 0x2169, 0x216a, 0x216c, 0x216d, 0x216e, 0x216f, 0x2170, 0x2171, 0x2173, 0x2174, 0x2175, 0x2178, 0x2179, 0x217a, 0x217c, 0x217d, 0x217e, 0x217f, 0x24b6, 0x24b7, 0x24b8, 0x24b9, 0x24ba, 0x24bb, 0x24bc, 0x24bd, 0x24be, 0x24bf, 0x24c0, 0x24c1, 0x24c2, 0x24c3, 0x24c4, 0x24c5, 0x24c6, 0x24c7, 0x24c8, 0x24c9, 0x24ca, 0x24cb, 0x24cc, 0x24cd, 0x24ce, 0x24cf, 0x24d0, 0x24d1, 0x24d2, 0x24d3, 0x24d4, 0x24d5, 0x24d6, 0x24d7, 0x24d8, 0x24d9, 0x24da, 0x24db, 0x24dc, 0x24dd, 0x24de, 0x24df, 0x24e0, 0x24e1, 0x24e2, 0x24e3, 0x24e4, 0x24e5, 0x24e6, 0x24e7, 0x24e8, 0x24e9, 0x2c7c, 0x2c7d]
+    let vals: Vec<str> = ["a", "o", "a", "a", "a", "a", "a", "a", "c", "e", "e", "e", "e", "i", "i", "i", "i", "n", "o", "o", "o", "o", "o", "u", "u", "u", "u", "y", "ss", "a", "a", "a", "a", "a", "a", "c", "e", "e", "e", "e", "i", "i", "i", "i", "n", "o", "o", "o", "o", "o", "u", "u", "u", "u", "y", "y", "a", "a", "a", "a", "a", "a", "c", "c", "c", "c", "c", "c", "c", "c", "d", "d", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "g", "g", "g", "g", "g", "g", "g", "g", "h", "h", "i", "i", "i", "i", "i", "i", "i", "i", "i", "ij", "ij", "j", "j", "k", "k", "l", "l", "l", "l", "l", "l", "n", "n", "n", "n", "n", "n", "o", "o", "o", "o", "o", "o", "r", "r", "r", "r", "r", "r", "s", "s", "s", "s", "s", "s", "s", "s", "t", "t", "t", "t", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "w", "w", "y", "y", "y", "z", "z", "z", "z", "z", "z", "s", "o", "o", "u", "u", "dz", "dz", "dz", "lj", "lj", "lj", "nj", "nj", "nj", "a", "a", "i", "i", "o", "o", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "a", "a", "a", "a", "g", "g", "k", "k", "o", "o", "o", "o", "j", "dz", "dz", "dz", "g", "g", "n", "n", "a", "a", "a", "a", "a", "a", "e", "e", "e", "e", "i", "i", "i", "i", "o", "o", "o", "o", "r", "r", "r", "r", "u", "u", "u", "u", "s", "s", "t", "t", "h", "h", "a", "a", "e", "e", "o", "o", "o", "o", "o", "o", "o", "o", "y", "y", "h", "j", "r", "w", "y", "l", "s", "x", "a", "k", "v", "o", "p", "t", "s", "i", "j", "a", "e", "o", "p", "c", "y", "x", "a", "e", "o", "p", "c", "y", "x", "s", "i", "j", "h", "h", "a", "b", "d", "e", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "r", "t", "u", "w", "a", "b", "d", "e", "g", "k", "m", "o", "p", "t", "u", "v", "i", "r", "u", "v", "c", "f", "z", "a", "a", "b", "b", "b", "b", "b", "b", "c", "c", "d", "d", "d", "d", "d", "d", "d", "d", "d", "d", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "f", "f", "g", "g", "h", "h", "h", "h", "h", "h", "h", "h", "h", "h", "i", "i", "i", "i", "k", "k", "k", "k", "k", "k", "l", "l", "l", "l", "l", "l", "l", "l", "m", "m", "m", "m", "m", "m", "n", "n", "n", "n", "n", "n", "n", "n", "o", "o", "o", "o", "o", "o", "o", "o", "p", "p", "p", "p", "r", "r", "r", "r", "r", "r", "r", "r", "s", "s", "s", "s", "s", "s", "s", "s", "s", "s", "t", "t", "t", "t", "t", "t", "t", "t", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "v", "v", "v", "v", "w", "w", "w", "w", "w", "w", "w", "w", "w", "w", "x", "x", "x", "x", "y", "y", "z", "z", "z", "z", "z", "z", "h", "t", "w", "y", "s", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "i", "i", "i", "i", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "o", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "u", "y", "y", "y", "y", "y", "y", "y", "y", "i", "n", "a", "e", "o", "x", "h", "k", "l", "m", "n", "p", "s", "t", "rs", "c", "g", "h", "h", "h", "h", "i", "i", "l", "l", "n", "no", "p", "q", "r", "r", "r", "sm", "tm", "z", "z", "k", "a", "b", "c", "e", "e", "f", "m", "o", "i", "d", "d", "e", "i", "j", "i", "ii", "iv", "v", "vi", "ix", "x", "xi", "l", "c", "d", "m", "i", "ii", "iv", "v", "vi", "ix", "x", "xi", "l", "c", "d", "m", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "j", "v"]
+    let bytes = std.bytes.of_str(s)
+    let out: str = ""
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        let clen: u64 = 1
+        let cp: u64 = b.to_u64()
+        if b >= 240u8 && i + 3 < bytes.len() {
+            clen = 4
+            cp = ((b & 7u8).to_u64() << 18)
+                | ((bytes[i + 1] & 63u8).to_u64() << 12)
+                | ((bytes[i + 2] & 63u8).to_u64() << 6)
+                | (bytes[i + 3] & 63u8).to_u64()
+        } else if b >= 224u8 && i + 2 < bytes.len() {
+            clen = 3
+            cp = ((b & 15u8).to_u64() << 12)
+                | ((bytes[i + 1] & 63u8).to_u64() << 6)
+                | (bytes[i + 2] & 63u8).to_u64()
+        } else if b >= 192u8 && i + 1 < bytes.len() {
+            clen = 2
+            cp = ((b & 31u8).to_u64() << 6)
+                | (bytes[i + 1] & 63u8).to_u64()
+        }
+        if cp >= 0x300 && cp <= 0x36F {
+            i += clen
+            continue
+        }
+        let folded = ""
+        for k in 0..cps.len() {
+            if cps[k] == cp { folded = vals[k].clone() }
+        }
+        if folded != "" { out.push(folded) }
+        else { out.push(str_slice(s, i, i + clen)) }
+        i += clen
+    }
+    out
+}
+pub fn normalize_identity(s: str) -> str {
+    let norm = lower_str(identity_fold(normalize_frame(s)))
+    let bytes = std.bytes.of_str(norm)
+    let out: str = ""
+    let last_space = true
+    for i in 0..bytes.len() {
+        if is_alnum_b(bytes[i]) || bytes[i] >= 128u8 {
+            out.push(str_slice(norm, i, i + 1))
+            last_space = false
+        } else if !last_space {
+            out.push(" ")
+            last_space = true
+        }
+    }
+    trim_str(out)
+}
+pub fn normalize_cell(s: str) -> str {
+    let norm = lower_str(identity_fold(normalize_frame(s)))
+    // collapse whitespace, keep punctuation distinct
+    let bytes = std.bytes.of_str(norm)
+    let out: str = ""
+    let last_space = true
+    let has_alnum = false
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            if !last_space { out.push(" "); last_space = true }
+        } else {
+            out.push(str_slice(norm, i, i + 1))
+            last_space = false
+            if is_alnum_b(b) { has_alnum = true }
+        }
+    }
+    if !has_alnum { return "" }
+    trim_str(out)
+}
+@overflow(wrap)
+pub fn hash53(s: str) -> str {
+    let h1: u32 = 0xdeadbeefu32
+    let h2: u32 = 0x41c6ce57u32
+    // JS charCodeAt = UTF-16 units; iterate codepoints (BMP parity,
+    // astral chars differ — named bound)
+    let bytes = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        let cp: u32 = 0
+        let clen: u64 = 1
+        if b < 128u8 { cp = b.to_u32() }
+        else if b < 224u8 && i + 1 < bytes.len() {
+            cp = ((b & 31u8).to_u32() << 6) | (bytes[i + 1] & 63u8).to_u32()
+            clen = 2
+        } else if b < 240u8 && i + 2 < bytes.len() {
+            cp = ((b & 15u8).to_u32() << 12)
+                | ((bytes[i + 1] & 63u8).to_u32() << 6)
+                | (bytes[i + 2] & 63u8).to_u32()
+            clen = 3
+        } else if i + 3 < bytes.len() {
+            cp = ((b & 7u8).to_u32() << 18)
+                | ((bytes[i + 1] & 63u8).to_u32() << 12)
+                | ((bytes[i + 2] & 63u8).to_u32() << 6)
+                | (bytes[i + 3] & 63u8).to_u32()
+            clen = 4
+            // surrogate pair units
+            let hi = 0xd800u32 + ((cp - 0x10000u32) >> 10)
+            let lo = 0xdc00u32 + ((cp - 0x10000u32) & 0x3ffu32)
+            h1 = (h1 ^ hi) * 2654435761u32
+            h2 = (h2 ^ hi) * 1597334677u32
+            h1 = (h1 ^ lo) * 2654435761u32
+            h2 = (h2 ^ lo) * 1597334677u32
+            i += clen
+            continue
+        }
+        h1 = (h1 ^ cp) * 2654435761u32
+        h2 = (h2 ^ cp) * 1597334677u32
+        i += clen
+    }
+    h1 = (h1 ^ (h1 >> 16)) * 2246822507u32 ^ (h2 ^ (h2 >> 13)) * 3266489909u32
+    h2 = (h2 ^ (h2 >> 16)) * 2246822507u32 ^ (h1 ^ (h1 >> 13)) * 3266489909u32
+    "${hex32(h2)}${hex32(h1)}"
+}
+pub fn extra_fields(v: JVal, allowed: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in jkeys(v) {
+        if !contains_str(allowed, k) { out.push(k.clone()) }
+    }
+    out
+}
+
+// ---- Ledger (entries as data) ----
+pub fn ledger_append(entries: Vec<JVal>, typ: str, data: JVal) -> JVal {
+    let t = if trim_str(typ) == "" { "INVALID" } else { typ.clone() }
+    let prev = if entries.len() > 0 {
+        jas_str(jget(entries[entries.len() - 1].clone(), "hash"))
+    } else { "GENESIS" }
+    let body = stringify_json(jobj([
+        jp("i", jint(entries.len().to_i64())),
+        jp("type", jstr(t.clone())),
+        jp("data", data.clone()),
+        jp("prev", jstr(prev.clone())),
+    ]), false)
+    jobj([
+        jp("i", jint(entries.len().to_i64())),
+        jp("type", jstr(t)),
+        jp("data", data),
+        jp("prev", jstr(prev)),
+        jp("hash", jstr(hash53(body))),
+    ])
+}
+pub fn ledger_verify(entries: Vec<JVal>, expected: JVal) -> JVal {
+    if jis_obj(expected.clone()) {
+        let head_hash = if entries.len() > 0 {
+            jas_str(jget(entries[entries.len() - 1].clone(), "hash"))
+        } else { "GENESIS" }
+        if jas_int(jget(expected.clone(), "entries")) != entries.len().to_i64()
+            || jas_str(jget(expected.clone(), "hash")) != head_hash {
+            return jobj([jp("ok", jbool(false)),
+                jp("why", jstr("head mismatch (truncated or extended)"))])
+        }
+    }
+    let prev: str = "GENESIS"
+    for e in entries {
+        if jas_str(jget(e.clone(), "prev")) != prev {
+            return jobj([jp("ok", jbool(false)),
+                jp("at", jint(jas_int(jget(e.clone(), "i")))),
+                jp("why", jstr("prev-link broken"))])
+        }
+        let body = stringify_json(jobj([
+            jp("i", jint(jas_int(jget(e.clone(), "i")))),
+            jp("type", jstr(jas_str(jget(e.clone(), "type")))),
+            jp("data", jget(e.clone(), "data")),
+            jp("prev", jstr(jas_str(jget(e.clone(), "prev")))),
+        ]), false)
+        if hash53(body) != jas_str(jget(e.clone(), "hash")) {
+            return jobj([jp("ok", jbool(false)),
+                jp("at", jint(jas_int(jget(e.clone(), "i")))),
+                jp("why", jstr("hash mismatch (tampered)"))])
+        }
+        prev = jas_str(jget(e.clone(), "hash"))
+    }
+    jobj([jp("ok", jbool(true)), jp("entries", jint(entries.len().to_i64()))])
+}
+
+// ---- proof gate ----
+pub fn num_field(e: JVal, k: str) -> i64 {
+    // returns value or -999999 sentinel for null (counts are >=0 domain;
+    // exitCode/status checked separately with has-flag)
+    let v = jget(e, k)
+    match v {
+        .Int(n) => n,
+        .Str(s) => {
+            let t = trim_str(s)
+            if all_digits(t) { std.num.parse_i64(t) ?? -999999 }
+            else { -999999 }
+        }
+        _ => -999999,
+    }
+}
+pub fn is_failure_evidence(e: JVal) -> bool {
+    if !jis_obj(e.clone()) { return false }
+    for k in ["ok", "passed", "success"] {
+        let v = jget(e.clone(), k)
+        if (jis_bool_v(v.clone()) && !jas_bool(v.clone()))
+            || (jis_int_v(v.clone()) && jas_int(v.clone()) == 0)
+            || jas_str(v.clone()) == "false" {
+            return true
+        }
+    }
+    let true_keys: Vec<str> = ["failed", "failure", "error", "errors",
+        "refuted", "timeout", "timedOut", "crashed", "crash", "broken",
+        "rejected"]
+    for k in true_keys {
+        if jas_bool(jget(e.clone(), k)) { return true }
+    }
+    if jis_str(jget(e.clone(), "error"))
+        && trim_str(jas_str(jget(e.clone(), "error"))) != "" {
+        return true
+    }
+    if jis_arr(jget(e.clone(), "errors"))
+        && jas_arr(jget(e.clone(), "errors")).len() > 0 {
+        return true
+    }
+    for k in ["failed", "failures", "failureCount", "errorCount", "errors"] {
+        if num_field(e.clone(), k) > 0 { return true }
+    }
+    for k in ["exitCode", "exit_code"] {
+        let n = num_field(e.clone(), k)
+        if n != -999999 && n != 0 { return true }
+    }
+    let st = num_field(e.clone(), "status")
+    if st >= 400 { return true }
+    for k in ["verdict", "result", "status", "conclusion", "outcome"] {
+        let s = normalize_identity(jas_str(jget(e.clone(), k)))
+        let words = split_ws(s)
+        for w in words {
+            if w == "not" || w == "never" || w == "didnt" { return true }
+        }
+        if contains_sub(s, "did not") { return true }
+        let bad_words: Vec<str> = ["fail", "failed", "failure", "error",
+            "broken", "negative", "timeout", "crash", "rejected",
+            "unsuccessful"]
+        if contains_str(bad_words, s) { return true }
+    }
+    let text = normalize_identity(jas_str(jget(e.clone(), "kind")))
+    failure_text(text)
+}
+pub fn failure_text(text_in: str) -> bool {
+    let words = split_ws(text_in)
+    // strip good-news negations (token level)
+    let kept: Vec<str> = []
+    let i: u64 = 0
+    while i < words.len() {
+        let w = words[i].clone()
+        // X free
+        if i + 1 < words.len() && words[i + 1] == "free"
+            && (w == "error" || w == "failure" || w == "fail" || w == "crash"
+                || w == "timeout" || w == "regression" || w == "bug") {
+            i += 2
+            continue
+        }
+        // no/without/zero (any) errors...
+        if (w == "no" || w == "without" || w == "zero") && i + 1 < words.len() {
+            let j = if words[i + 1] == "any" { i + 2 } else { i + 1 }
+            if j < words.len() && is_failure_noun(words[j]) {
+                i = j + 1
+                continue
+            }
+        }
+        // not a single failure/error/crash
+        if w == "not" && i + 3 < words.len() && words[i + 1] == "a"
+            && words[i + 2] == "single"
+            && (words[i + 3] == "failure" || words[i + 3] == "error"
+                || words[i + 3] == "crash") {
+            i += 4
+            continue
+        }
+        // negator + fail-word
+        if (w == "didnt" || w == "doesnt" || w == "never" || w == "not"
+            || w == "stopped") && i + 1 < words.len()
+            && is_fail_verb(words[i + 1]) {
+            i += 2
+            continue
+        }
+        if w == "did" && i + 2 < words.len() && words[i + 1] == "not"
+            && is_fail_verb(words[i + 2]) {
+            i += 3
+            continue
+        }
+        if w == "no" && i + 2 < words.len() && words[i + 1] == "longer"
+            && is_fail_verb(words[i + 2]) {
+            i += 3
+            continue
+        }
+        // failures/errors (was) not observed|none
+        if (w == "failure" || w == "failures" || w == "error" || w == "errors") {
+            if i + 2 < words.len() && words[i + 1] == "not"
+                && words[i + 2] == "observed" {
+                i += 3
+                continue
+            }
+            if i + 3 < words.len() && words[i + 1] == "was"
+                && words[i + 2] == "not" && words[i + 3] == "observed" {
+                i += 4
+                continue
+            }
+            if i + 1 < words.len() && words[i + 1] == "none" {
+                i += 2
+                continue
+            }
+        }
+        if (w == "not" && i + 1 < words.len() && words[i + 1] == "only")
+            || (w == "no" && i + 1 < words.len() && words[i + 1] == "doubt")
+            || (w == "without" && i + 1 < words.len() && words[i + 1] == "doubt")
+            || (w == "never" && i + 1 < words.len() && words[i + 1] == "before") {
+            i += 2
+            continue
+        }
+        if (w == "doesnt" || w == "didnt" || w == "no" || w == "not")
+            && i + 1 < words.len()
+            && (words[i + 1] == "differ" || words[i + 1] == "difference"
+                || words[i + 1] == "different" || words[i + 1] == "change"
+                || words[i + 1] == "changed") {
+            i += 2
+            continue
+        }
+        if w == "failure" && i + 2 < words.len() && words[i + 1] == "count"
+            && words[i + 2] == "0" {
+            i += 3
+            continue
+        }
+        if w == "0" && i + 1 < words.len()
+            && (words[i + 1] == "failures" || words[i + 1] == "failure"
+                || words[i + 1] == "errors" || words[i + 1] == "error") {
+            i += 2
+            continue
+        }
+        kept.push(w)
+        i += 1
+    }
+    // passed 0 / 0 passed / success false shapes
+    for idx in 0..kept.len() {
+        if kept[idx] == "passed" && idx + 1 < kept.len()
+            && kept[idx + 1] == "0" {
+            return true
+        }
+        if kept[idx] == "0" && idx + 1 < kept.len()
+            && kept[idx + 1] == "passed" {
+            return true
+        }
+        if (kept[idx] == "success" || kept[idx] == "successful"
+            || kept[idx] == "passed" || kept[idx] == "passing"
+            || kept[idx] == "verified" || kept[idx] == "working"
+            || kept[idx] == "ok") && idx + 1 < kept.len()
+            && (kept[idx + 1] == "false" || kept[idx + 1] == "no") {
+            return true
+        }
+        if kept[idx] == "yet" && idx + 1 < kept.len() && kept[idx + 1] == "to" {
+            return true
+        }
+        if kept[idx] == "still" && idx + 2 < kept.len()
+            && kept[idx + 1] == "to" && kept[idx + 2] == "be" {
+            return true
+        }
+    }
+    let negators: Vec<str> = ["not", "no", "never", "without", "unable",
+        "zero", "none", "cannot", "stopped", "didnt", "doesnt", "isnt",
+        "arent", "wasnt", "werent", "wont", "cant", "hasnt", "havent",
+        "hadnt", "couldnt", "wouldnt", "shouldnt", "dont", "aint", "nor",
+        "neither"]
+    for w in kept {
+        if contains_str(negators, w) { return true }
+        let prefixes: Vec<str> = ["refut", "counterexample", "disproof",
+            "falsif", "fail", "error", "timeout", "crash", "reject",
+            "unsuccessful", "broken", "regression", "negative"]
+        for pfx in prefixes {
+            if starts_with_at(w, 0, pfx) { return true }
+        }
+    }
+    false
+}
+pub fn is_failure_noun(w: str) -> bool {
+    let nouns: Vec<str> = ["error", "errors", "failure", "failures", "crash",
+        "crashes", "timeout", "timeouts", "regression", "regressions",
+        "bug", "bugs", "loss"]
+    contains_str(nouns, w)
+}
+pub fn is_fail_verb(w: str) -> bool {
+    let verbs: Vec<str> = ["fail", "failed", "failing", "crash", "crashes",
+        "crashed", "crashing", "broken", "error", "errors", "unsuccessful"]
+    contains_str(verbs, w)
+}
+pub fn proof_gate(input: JVal) -> JVal {
+    let claim0 = jas_str(jget(input.clone(), "claim"))
+    if !jis_obj(input.clone()) || !jhas(input.clone(), "claim")
+        || !jhas(input.clone(), "evidence") {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim0)),
+            jp("why", jstr("proof needs own claim + evidence (inherited shape not trusted)"))])
+    }
+    let top_keys: Vec<str> = ["for", "addresses", "claim", "evidence",
+        "falsifier", "unknowns"]
+    if extra_fields(input.clone(), top_keys).len() > 0 {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim0)),
+            jp("why", jstr("proof has unrecognized top-level fields — structured-only contract at every level, contradiction cannot be ruled out"))])
+    }
+    let claim = claim0.clone()
+    let evidence_v = jget(input.clone(), "evidence")
+    let unknowns_v = jget(input.clone(), "unknowns")
+    let falsifier_v = jget(input.clone(), "falsifier")
+    if (jhas(input.clone(), "for")
+            && normalize_cell(jas_str(jget(input.clone(), "for"))) == "")
+        || (jhas(input.clone(), "addresses")
+            && normalize_identity(jas_str(jget(input.clone(), "addresses"))) == "") {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("proof for/addresses must be non-empty strings when present"))])
+    }
+    let oversized = (jis_arr(evidence_v.clone())
+            && jas_arr(evidence_v.clone()).len() > 10000)
+        || (jis_arr(unknowns_v.clone())
+            && jas_arr(unknowns_v.clone()).len() > 10000)
+        || utf16_len(claim) > 10000
+        || (jis_str(falsifier_v.clone())
+            && utf16_len(jas_str(falsifier_v.clone())) > 10000)
+        || (jis_str(jget(input.clone(), "for"))
+            && utf16_len(jas_str(jget(input.clone(), "for"))) > 1000)
+        || (jis_str(jget(input.clone(), "addresses"))
+            && utf16_len(jas_str(jget(input.clone(), "addresses"))) > 1000)
+    if jis_arr(evidence_v.clone()) {
+        for e in jas_arr(evidence_v.clone()) {
+            if jis_obj(e.clone()) {
+                for k in jkeys(e.clone()) {
+                    let v = jget(e.clone(), k)
+                    if jis_str(v.clone()) && utf16_len(jas_str(v)) > 1000 {
+                        oversized = true
+                    }
+                }
+            }
+        }
+    }
+    if jis_arr(unknowns_v.clone()) {
+        for u in jas_arr(unknowns_v.clone()) {
+            let q = if jis_str(u.clone()) { jas_str(u.clone()) }
+                else { jas_str(jget(u.clone(), "question")) }
+            if utf16_len(q) > 1000 { oversized = true }
+        }
+    }
+    if oversized {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("evidence/unknowns length cap — oversized proof not judged"))])
+    }
+    if !jis_str(jget(input.clone(), "claim"))
+        || normalize_identity(claim) == "" {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("claim must be a non-empty string"))])
+    }
+    if !jis_arr(evidence_v.clone())
+        || (jhas(input.clone(), "unknowns") && !jis_arr(unknowns_v.clone())) {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("invalid evidence — entries need {kind: non-empty string}"))])
+    }
+    let evidence = jas_arr(evidence_v)
+    let unknowns = jas_arr(unknowns_v)
+    for e in evidence {
+        if !jis_obj(e.clone()) || !jhas(e.clone(), "kind")
+            || !jis_str(jget(e.clone(), "kind"))
+            || normalize_identity(jas_str(jget(e.clone(), "kind"))) == "" {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("invalid evidence — entries need {kind: non-empty string}"))])
+        }
+    }
+    for u in unknowns {
+        let q = if jis_str(u.clone()) { jas_str(u.clone()) }
+            else { jas_str(jget(u.clone(), "question")) }
+        let extra_u = if jis_obj(u.clone()) {
+            extra_fields(u.clone(), ["question", "loadBearing"])
+        } else { [] }
+        if normalize_identity(q) == "" || extra_u.len() > 0 {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("invalid unknowns entries (non-empty question; only question/loadBearing fields)"))])
+        }
+    }
+    if jhas(input.clone(), "falsifier") && !jis_null(falsifier_v.clone())
+        && (!jis_str(falsifier_v.clone())
+            || normalize_identity(jas_str(falsifier_v.clone())) == "") {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("invalid falsifier — non-empty string required"))])
+    }
+    for e in evidence {
+        if is_failure_evidence(e.clone()) {
+            return jobj([jp("verdict", jstr("FAIL")), jp("claim", jstr(claim)),
+                jp("why", jstr("refuting evidence present"))])
+        }
+    }
+    let load_bearing: Vec<str> = []
+    for u in unknowns {
+        let is_lb = !(jis_obj(u.clone()) && jhas(u.clone(), "loadBearing")
+            && jis_bool_v(jget(u.clone(), "loadBearing"))
+            && !jas_bool(jget(u.clone(), "loadBearing")))
+        if is_lb {
+            load_bearing.push(if jis_str(u.clone()) { jas_str(u.clone()) }
+                else { jas_str(jget(u.clone(), "question")) })
+        }
+    }
+    if load_bearing.len() > 0 {
+        return jobj([jp("verdict", jstr("UNKNOWN")), jp("claim", jstr(claim)),
+            jp("why", jstr("load-bearing UNKNOWN: ${join_strs(load_bearing, "; ")}"))])
+    }
+    if evidence.len() == 0 {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("claim", jstr(claim)),
+            jp("why", jstr("no evidence — claim is theoretical until reproduced"))])
+    }
+    // canonical types + allowed keys + canonical kinds + affirmative
+    for e in evidence {
+        if !evidence_canonical(e.clone()) {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("evidence fields must be canonical types (boolean ok/passed, integer exitCode/counts, pass/fail result words) — stringly/skipped/pending is UNJUDGED"))])
+        }
+    }
+    let allowed: Vec<str> = ["kind", "ok", "passed", "success", "exitCode",
+        "exit_code", "verdict", "result", "status", "conclusion", "outcome",
+        "failed", "failures", "failureCount", "errorCount"]
+    for e in evidence {
+        if extra_fields(e.clone(), allowed.clone()).len() > 0 {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("evidence entry has unrecognized fields — structured-only contract, prose detail is out of contract (human text lives in claim/falsifier), UNJUDGED"))])
+        }
+    }
+    let canon_kinds: Vec<str> = ["test", "tests", "t", "round-trip", "repro",
+        "reproduction", "check", "verification", "verify", "run", "log",
+        "measurement", "observation", "manual", "review", "audit", "probe",
+        "control", "seed", "build", "ci", "lint", "typecheck", "unit",
+        "integration", "e2e", "smoke", "evidence"]
+    for e in evidence {
+        if !contains_str(canon_kinds,
+                normalize_cell(jas_str(jget(e.clone(), "kind")))) {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("evidence kind must be canonical (test/round-trip/repro/check/verification/run/log/measurement/observation/manual/review/audit/probe/control/build/ci/unit/integration/e2e/smoke) — free prose kind is out of contract"))])
+        }
+    }
+    for e in evidence {
+        if !evidence_affirmative(e.clone()) {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("claim", jstr(claim)),
+                jp("why", jstr("evidence must affirmatively state pass (ok/passed/success:true, result:'pass', or exitCode:0) — kind alone is UNJUDGED"))])
+        }
+    }
+    if !jhas(input.clone(), "falsifier") || jis_null(falsifier_v.clone()) {
+        return jobj([jp("verdict", jstr("WARN")), jp("claim", jstr(claim)),
+            jp("why", jstr("evidence present but no falsifier — cannot be refuted, not yet PASS"))])
+    }
+    jobj([jp("verdict", jstr("PASS")), jp("claim", jstr(claim)),
+        jp("why", jstr("evidence + falsifier present; bounded to claim as stated"))])
+}
+pub fn evidence_canonical(e: JVal) -> bool {
+    for k in ["ok", "passed", "success"] {
+        if jhas(e.clone(), k) && !jis_bool_v(jget(e.clone(), k)) {
+            return false
+        }
+    }
+    for k in ["exitCode", "exit_code"] {
+        if jhas(e.clone(), k) && !jis_int_v(jget(e.clone(), k)) {
+            return false
+        }
+    }
+    for k in ["failed", "failures", "failureCount", "errorCount"] {
+        if jhas(e.clone(), k)
+            && (!jis_int_v(jget(e.clone(), k))
+                || jas_int(jget(e.clone(), k)) < 0) {
+            return false
+        }
+    }
+    let words: Vec<str> = ["pass", "passed", "success", "ok", "verified",
+        "fail", "failed", "failure", "error", "broken", "negative",
+        "timeout", "crash", "rejected", "unsuccessful"]
+    for k in ["verdict", "result", "status", "conclusion", "outcome"] {
+        if jhas(e.clone(), k)
+            && !contains_str(words,
+                normalize_identity(jas_str(jget(e.clone(), k)))) {
+            return false
+        }
+    }
+    true
+}
+pub fn evidence_affirmative(e: JVal) -> bool {
+    if jas_bool(jget(e.clone(), "ok")) || jas_bool(jget(e.clone(), "passed"))
+        || jas_bool(jget(e.clone(), "success")) {
+        return true
+    }
+    if jis_int_v(jget(e.clone(), "exitCode"))
+        && jas_int(jget(e.clone(), "exitCode")) == 0 {
+        return true
+    }
+    if jis_int_v(jget(e.clone(), "exit_code"))
+        && jas_int(jget(e.clone(), "exit_code")) == 0 {
+        return true
+    }
+    let words: Vec<str> = ["pass", "passed", "success", "ok", "verified"]
+    for k in ["verdict", "result", "status", "conclusion", "outcome"] {
+        if contains_str(words, normalize_identity(jas_str(jget(e.clone(), k)))) {
+            return true
+        }
+    }
+    false
+}
+
+// ---- Plus adjudicate (index.mjs malformed-abstain version, data form) ----
+pub fn adjudicate_plus(c: JVal) -> JVal {
+    let abstain = "malformed adjudication claim — abstain, never PASS"
+    if !jis_obj(c.clone()) {
+        return jobj([jp("verdict", jstr("UNKNOWN")), jp("why", jstr(abstain)),
+            jp("abstain", jbool(true))])
+    }
+    let allowed: Vec<str> = ["finder", "judge", "veto", "claimClass",
+        "countedAs", "evidence", "unknowns"]
+    if extra_fields(c.clone(), allowed).len() > 0 {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("malformed adjudication claim (unrecognized fields, incl. non-enumerable/inherited) — abstain, never PASS")),
+            jp("abstain", jbool(true))])
+    }
+    let claim_class = upper_str(trim_str(normalize_frame(
+        jas_str(jget(c.clone(), "claimClass")))))
+    let counted_as = upper_str(trim_str(normalize_frame(
+        jas_str(jget(c.clone(), "countedAs")))))
+    let classes: Vec<str> = ["REAL", "EDGE", "THEORETICAL"]
+    if (jhas(c.clone(), "claimClass") && !contains_str(classes, claim_class))
+        || (jhas(c.clone(), "countedAs") && !contains_str(classes, counted_as))
+        || (counted_as == "REAL" && !jhas(c.clone(), "claimClass")) {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("malformed adjudication claim (claimClass/countedAs enum or veto type) — abstain, never PASS")),
+            jp("abstain", jbool(true))])
+    }
+    let veto_v = jget(c.clone(), "veto")
+    if jhas(c.clone(), "veto") && !jis_bool_v(veto_v.clone())
+        && !(jis_str(veto_v.clone()) && trim_str(jas_str(veto_v.clone())) != "") {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("malformed adjudication claim (claimClass/countedAs enum or veto type) — abstain, never PASS")),
+            jp("abstain", jbool(true))])
+    }
+    let finder = normalize_identity(jas_str(jget(c.clone(), "finder")))
+    let judge = normalize_identity(jas_str(jget(c.clone(), "judge")))
+    if (jhas(c.clone(), "finder") && finder == "")
+        || (jhas(c.clone(), "judge") && judge == "") {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("malformed adjudication identity (finder/judge must be non-empty strings) — abstain, never PASS")),
+            jp("abstain", jbool(true))])
+    }
+    // detect.adjudicate core on projected claim
+    if finder != "" && judge != "" && finder == judge {
+        return jobj([jp("verdict", jstr("FAIL")),
+            jp("why", jstr("finder==judge"))])
+    }
+    if jtruthy(veto_v.clone()) {
+        return jobj([jp("verdict", jstr("FAIL")),
+            jp("why", jstr("veto beats majority"))])
+    }
+    if (jhas(c.clone(), "evidence")
+            && !jis_arr(jget(c.clone(), "evidence")))
+        || (jhas(c.clone(), "unknowns")
+            && !jis_arr(jget(c.clone(), "unknowns"))) {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("malformed adjudication claim (evidence/unknowns must be dense arrays) — abstain, never PASS")),
+            jp("abstain", jbool(true))])
+    }
+    for u in jas_arr(jget(c.clone(), "unknowns")) {
+        // load-bearing unless exactly {loadBearing: false}
+        let non_lb = jis_obj(u.clone())
+            && extra_fields(u.clone(), ["loadBearing"]).len() == 0
+            && jis_bool_v(jget(u.clone(), "loadBearing"))
+            && !jas_bool(jget(u.clone(), "loadBearing"))
+        if !non_lb {
+            return jobj([jp("verdict", jstr("UNKNOWN")),
+                jp("why", jstr("load-bearing UNKNOWN blocks PASS"))])
+        }
+    }
+    if claim_class == "THEORETICAL" && counted_as == "REAL" {
+        return jobj([jp("verdict", jstr("FAIL")),
+            jp("why", jstr("THEORETICAL counted REAL"))])
+    }
+    let ev = jas_arr(jget(c.clone(), "evidence"))
+    if ev.len() == 0 {
+        return jobj([jp("verdict", jstr("FAIL")),
+            jp("why", jstr("no structured evidence"))])
+    }
+    for e in ev {
+        if !jis_obj(e.clone()) || !jas_bool(jget(e.clone(), "ok"))
+            || trim_str(jas_str(jget(e.clone(), "kind"))) == ""
+            || extra_fields(e.clone(), ["kind", "ok"]).len() > 0 {
+            return jobj([jp("verdict", jstr("FAIL")),
+                jp("why", jstr("no structured evidence"))])
+        }
+    }
+    jobj([jp("verdict", jstr("PASS")),
+        jp("why", jstr("structured evidence, no veto/unknown"))])
+}
+// Bridge claim gate = laws AND plus intersection (candidate index.mjs)
+pub fn claim_gate(claim: JVal) -> JVal {
+    let a = adjudicate_laws(claim.clone())
+    if jas_str(jget(a.clone(), "verdict")) != "PASS" { return a }
+    // project to plus shape
+    let pairs: Vec<JPair> = [
+        jp("finder", jget(claim.clone(), "finder")),
+        jp("judge", jget(claim.clone(), "judge")),
+        jp("evidence", jget(claim.clone(), "evidence")),
+    ]
+    if jhas(claim.clone(), "veto") {
+        pairs.push(jp("veto", jbool(jtruthy(jget(claim.clone(), "veto")))))
+    }
+    if jhas(claim.clone(), "claimClass") {
+        pairs.push(jp("claimClass", jget(claim.clone(), "claimClass")))
+    }
+    if jhas(claim.clone(), "countedAs") {
+        pairs.push(jp("countedAs", jget(claim.clone(), "countedAs")))
+    }
+    if jis_arr(jget(claim.clone(), "unknowns")) {
+        let us: Vec<JVal> = []
+        for u in jas_arr(jget(claim.clone(), "unknowns")) {
+            let lb = if jis_str(u.clone()) {
+                trim_str(jas_str(u.clone())) != ""
+            } else { jas_bool(jget(u.clone(), "loadBearing")) }
+            us.push(jobj([jp("loadBearing", jbool(lb))]))
+        }
+        pairs.push(jp("unknowns", jarr(us)))
+    }
+    let b = adjudicate_plus(jobj(pairs))
+    if jas_str(jget(b.clone(), "verdict")) == "PASS" { return a }
+    jobj([jp("verdict", jstr(jas_str(jget(b.clone(), "verdict")))),
+        jp("why", jstr("plus_judge:${jas_str(jget(b.clone(), "why"))}"))])
+}
+
+test "t_hash53_shape" {
+    assert hash53("hello").len() == 16
+    assert hash53("") == hash53("")
+}
+test "t_proof_gate_pass_warn" {
+    let ok = parse_json("{\"claim\":\"x works\",\"evidence\":[{\"kind\":\"test\",\"ok\":true}],\"falsifier\":\"test fails\"}")?
+    assert jas_str(jget(proof_gate(ok), "verdict")) == "PASS"
+    let warn = parse_json("{\"claim\":\"x works\",\"evidence\":[{\"kind\":\"test\",\"ok\":true}]}")?
+    assert jas_str(jget(proof_gate(warn), "verdict")) == "WARN"
+}
+test "t_ledger_chain" {
+    let entries: Vec<JVal> = []
+    entries.push(ledger_append(entries.clone(), "HOLD",
+        parse_json("{\"id\":\"a\"}")?))
+    let v = ledger_verify(entries, jnull())
+    assert jas_bool(jget(v, "ok"))
+}

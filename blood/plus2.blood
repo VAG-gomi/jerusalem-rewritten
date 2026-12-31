@@ -1,0 +1,1067 @@
+// P8-P11 continued: detention, UNKNOWN register, council, packet,
+// bughunt funnel — plain-data state in/out.
+namespace jerusalem
+
+pub fn seat_ids() -> Vec<str> {
+    ["modder", "agi-way", "ebi", "ledger-safety", "tools-unknown"]
+}
+pub fn mode_gates(mode: str) -> Vec<str> {
+    match mode {
+        "language" => ["programs-run", "proof-valid", "hold-detains"],
+        "singularity" => ["cap-frozen", "next-prompt-from-evidence",
+            "owner-gates-parked"],
+        "unknown-resolve" => ["mature-fields", "searched", "never-guessed"],
+        "bug-hunt" => ["baseline-first", "controls-pass",
+            "finder-not-judge", "funnel-reconciles"],
+        "apk" => ["signed", "badging", "sha256", "honest-device-limits"],
+        "production" => ["artifact-verified", "tests-ci-release",
+            "owner-eye", "outside-user", "no-known-real"],
+        "business" => ["what-is-new", "what-it-solves", "researched-first",
+            "no-invented-market"],
+        _ => [],
+    }
+}
+pub fn check_mode(mode: str, gates: JVal) -> JVal {
+    let required = mode_gates(mode)
+    if required.len() == 0 {
+        return jobj([jp("mode", jstr(mode.clone())),
+            jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("unknown mode: $mode"))])
+    }
+    let g = if jis_obj(gates.clone()) { gates.clone() } else { jobj([]) }
+    let extra = extra_fields(g.clone(), required.clone())
+    if extra.len() > 0 {
+        return jobj([jp("mode", jstr(mode.clone())),
+            jp("verdict", jstr("WARN")), jp("unmet", jarr([])),
+            jp("asserted", jarr([])),
+            jp("why", jstr("unrecognized gate fields: ${join_strs(extra, ", ")} (structured-only) — capped WARN"))])
+    }
+    let unmet: Vec<str> = []
+    let asserted: Vec<str> = []
+    for gate in required {
+        let v = jget(g.clone(), gate)
+        if mode == "production" && (gate == "owner-eye" || gate == "outside-user") {
+            unmet.push(gate.clone())
+            continue
+        }
+        if jis_bool_v(v.clone()) && jas_bool(v.clone()) {
+            asserted.push(gate.clone())
+        } else if jis_obj(v.clone()) && jhas(v.clone(), "for")
+            && normalize_cell(jas_str(jget(v.clone(), "for")))
+                == normalize_cell(gate)
+            && jas_str(jget(proof_gate(v.clone()), "verdict")) == "PASS" {
+            // evidenced
+        } else {
+            unmet.push(gate.clone())
+        }
+    }
+    let unmet_j: Vec<JVal> = []
+    for u in unmet { unmet_j.push(jstr(u)) }
+    let asserted_j: Vec<JVal> = []
+    for a in asserted { asserted_j.push(jstr(a)) }
+    if unmet.len() > 0 {
+        let verdict = if mode == "production" { "UNJUDGED-owner-eye" }
+            else { "WARN" }
+        let why = if mode == "production" {
+            "production never self-declared: owner-eye/outside-user are external (unmet: ${join_strs(unmet, ", ")})"
+        } else { "unmet gates: ${join_strs(unmet, ", ")}" }
+        return jobj([jp("mode", jstr(mode.clone())),
+            jp("verdict", jstr(verdict)), jp("unmet", jarr(unmet_j)),
+            jp("asserted", jarr(asserted_j)), jp("why", jstr(why))])
+    }
+    if asserted.len() > 0 {
+        return jobj([jp("mode", jstr(mode.clone())),
+            jp("verdict", jstr("WARN")), jp("unmet", jarr([])),
+            jp("asserted", jarr(asserted_j)),
+            jp("why", jstr("caller-asserted gates (${join_strs(asserted, ", ")}) cap at WARN — supply proof {claim,evidence,falsifier} per gate for PASS"))])
+    }
+    jobj([jp("mode", jstr(mode.clone())), jp("verdict", jstr("PASS")),
+        jp("unmet", jarr([])), jp("asserted", jarr([])),
+        jp("why", jstr("all mode gates evidenced by PASS proof (bounded)"))])
+}
+pub fn run_council(arg: JVal) -> JVal {
+    let card = jas_str(jget(arg.clone(), "card"))
+    if trim_str(card) == "" {
+        return jobj([jp("card", jstr(card.clone())),
+            jp("verdict", jstr("UNKNOWN")), jp("missing", jarr([])),
+            jp("vetoes", jarr([])), jp("dissent", jarr([])),
+            jp("asserted", jarr([])),
+            jp("why", jstr("council needs a non-empty card — nothing judged, never PASS"))])
+    }
+    let seats = if jis_obj(jget(arg.clone(), "seats")) {
+        jget(arg.clone(), "seats")
+    } else { jobj([]) }
+    let vetoes: Vec<JVal> = []
+    let dissent: Vec<JVal> = []
+    if extra_fields(arg.clone(), ["card", "finder", "judge", "seats"]).len() > 0 {
+        vetoes.push(jobj([jp("by", jstr("refuter")),
+            jp("why", jstr("unrecognized council fields: ${join_strs(extra_fields(arg.clone(), ["card", "finder", "judge", "seats"]), ", ")} (structured-only)"))]))
+    }
+    let finder = normalize_identity(jas_str(jget(arg.clone(), "finder")))
+    let judge = normalize_identity(jas_str(jget(arg.clone(), "judge")))
+    if finder == "" || judge == "" || finder == judge {
+        vetoes.push(jobj([jp("by", jstr("refuter")),
+            jp("why", jstr("finder and judge identities required and must differ (normalized) — finder never judges own work"))]))
+    }
+    if extra_fields(seats.clone(), seat_ids()).len() > 0 {
+        vetoes.push(jobj([jp("by", jstr("refuter")),
+            jp("why", jstr("unrecognized seats-container fields: ${join_strs(extra_fields(seats.clone(), seat_ids()), ", ")} (structured-only)"))]))
+    }
+    let missing: Vec<str> = []
+    for id in seat_ids() {
+        if !jhas(seats.clone(), id) { missing.push(id.clone()) }
+    }
+    for id in jkeys(seats.clone()) {
+        let input = jget(seats.clone(), id)
+        if !contains_str(seat_ids(), id) {
+            if jtruthy(jget(input.clone(), "veto")) {
+                vetoes.push(jobj([jp("by", jstr(id.clone())),
+                    jp("why", jstr(jas_str(jget(input.clone(), "veto"))))]))
+            } else if jas_str(jget(input.clone(), "verdict")) == "FAIL" {
+                vetoes.push(jobj([jp("by", jstr(id.clone())),
+                    jp("why", jstr("unknown seat FAIL — not ignored"))]))
+            } else {
+                dissent.push(jobj([jp("by", jstr(id.clone())),
+                    jp("text", jstr("unknown seat ignored — not counted"))]))
+            }
+            continue
+        }
+        if jhas(input.clone(), "veto") {
+            let veto_s = jas_str(jget(input.clone(), "veto"))
+            if trim_str(veto_s) != "" {
+                vetoes.push(jobj([jp("by", jstr(id.clone())),
+                    jp("why", jstr(veto_s))]))
+            } else if jtruthy(jget(input.clone(), "veto")) {
+                vetoes.push(jobj([jp("by", jstr(id.clone())),
+                    jp("why", jstr("veto (truthy)"))]))
+            }
+        }
+        if jis_obj(input.clone())
+            && extra_fields(input.clone(),
+                ["verdict", "veto", "dissent", "proof"]).len() > 0 {
+            dissent.push(jobj([jp("by", jstr(id.clone())),
+                jp("text", jstr("unrecognized seat fields: ${join_strs(extra_fields(input.clone(), ["verdict", "veto", "dissent", "proof"]), ", ")} (structured-only)"))]))
+        }
+        if jhas(input.clone(), "dissent") {
+            let d = jas_str(jget(input.clone(), "dissent"))
+            if trim_str(d) != "" {
+                dissent.push(jobj([jp("by", jstr(id.clone())),
+                    jp("text", jstr(d))]))
+            } else {
+                dissent.push(jobj([jp("by", jstr(id.clone())),
+                    jp("text", jstr("malformed/empty dissent (structured-only)"))]))
+            }
+        }
+        if jhas(input.clone(), "veto")
+            && trim_str(jas_str(jget(input.clone(), "veto"))) == ""
+            && !jtruthy(jget(input.clone(), "veto")) {
+            dissent.push(jobj([jp("by", jstr(id.clone())),
+                jp("text", jstr("malformed/empty veto (structured-only)"))]))
+        }
+        let sv = jas_str(jget(input.clone(), "verdict"))
+        if sv != "" && sv != "PASS" {
+            dissent.push(jobj([jp("by", jstr(id.clone())),
+                jp("text", jstr("verdict $sv"))]))
+        }
+    }
+    let asserted: Vec<str> = []
+    for id in seat_ids() {
+        let input = jget(seats.clone(), id)
+        if jas_str(jget(input.clone(), "verdict")) != "PASS" { continue }
+        let pr = jget(input.clone(), "proof")
+        let evidenced = jis_obj(pr.clone()) && jhas(pr.clone(), "for")
+            && normalize_cell(jas_str(jget(pr.clone(), "for")))
+                == normalize_cell(id)
+            && jas_str(jget(proof_gate(pr.clone()), "verdict")) == "PASS"
+        if !evidenced { asserted.push(id.clone()) }
+    }
+    let verdict: str = ""
+    if vetoes.len() > 0 { verdict = "FAIL" }
+    else if missing.len() > 0 { verdict = "UNKNOWN" }
+    else {
+        let malformed = false
+        let any_unknown = false
+        let any_fail = false
+        let any_nonpass = false
+        for id in seat_ids() {
+            let input = jget(seats.clone(), id)
+            let sv = jas_str(jget(input.clone(), "verdict"))
+            if !jis_obj(input.clone()) || !jhas(input.clone(), "verdict")
+                || (sv != "PASS" && sv != "WARN" && sv != "FAIL"
+                    && sv != "UNKNOWN") {
+                malformed = true
+            }
+            if sv == "UNKNOWN" { any_unknown = true }
+            if sv == "FAIL" { any_fail = true }
+            if sv != "PASS" { any_nonpass = true }
+        }
+        if malformed || any_unknown { verdict = "UNKNOWN" }
+        else if any_fail { verdict = "FAIL" }
+        else if dissent.len() > 0 || asserted.len() > 0 || any_nonpass {
+            verdict = "WARN"
+        } else { verdict = "PASS" }
+    }
+    let missing_j: Vec<JVal> = []
+    for m in missing { missing_j.push(jstr(m)) }
+    let asserted_j: Vec<JVal> = []
+    for a in asserted { asserted_j.push(jstr(a)) }
+    let why = if vetoes.len() > 0 {
+        "veto stands — majority cannot outvote it"
+    } else if missing.len() > 0 {
+        "missing seats: ${join_strs(missing, ", ")} — tie/missing = UNKNOWN, not PASS"
+    } else if asserted.len() > 0 && verdict == "WARN" {
+        "caller-asserted seat PASS (${join_strs(asserted, ", ")}) caps at WARN — supply per-seat proof {for:<seat>,claim,evidence,falsifier} for PASS"
+    } else if verdict == "WARN" {
+        "dissent/non-PASS seat caps at WARN; dissent preserved verbatim, never averaged"
+    } else if verdict == "UNKNOWN" {
+        "malformed/UNKNOWN seat verdict — UNKNOWN, never averaged into PASS"
+    } else if verdict == "FAIL" {
+        "seat FAIL stands — not averaged away"
+    } else {
+        "all seats heard with evidenced PASS; no dissent"
+    }
+    jobj([jp("card", jstr(card)), jp("verdict", jstr(verdict)),
+        jp("missing", jarr(missing_j)), jp("vetoes", jarr(vetoes)),
+        jp("dissent", jarr(dissent)), jp("asserted", jarr(asserted_j)),
+        jp("why", jstr(why))])
+}
+
+// ---- Detention (cells as data: [{key,id,value,reason,held,origin}]) ----
+pub fn detention_op(cells: Vec<JVal>, op: str, arg: JVal) -> JVal {
+    let id = jas_str(jget(arg.clone(), "id"))
+    let key = normalize_cell(id)
+    let idx: i64 = -1
+    for i in 0..cells.len() {
+        if jas_str(jget(cells[i].clone(), "key")) == key && key != "" {
+            idx = i.to_i64()
+        }
+    }
+    match op {
+        "hold" => {
+            if key == "" {
+                return jobj([jp("error", jstr("hold id must be a non-empty string")),
+                    jp("cells", jarr(cells))])
+            }
+            let reason_v = jget(arg.clone(), "reason")
+            let reason = if jis_str(reason_v.clone()) {
+                jas_str(reason_v.clone())
+            } else { "awaiting proof" }
+            if normalize_identity(reason) == "" {
+                return jobj([jp("error", jstr("hold reason must be a non-empty string (empty reason releases vacuously)")),
+                    jp("cells", jarr(cells))])
+            }
+            let origin = if jas_str(jget(arg.clone(), "origin")) == "guard" {
+                "guard"
+            } else { "manual" }
+            if idx >= 0 && jas_bool(jget(cells[idx.to_u64()].clone(), "held")) {
+                let existing = cells[idx.to_u64()].clone()
+                if origin == "manual"
+                    && jas_str(jget(existing.clone(), "origin")) == "guard" {
+                    let updated = cells.clone()
+                    updated[idx.to_u64()] = jobj([
+                        jp("key", jstr(key.clone())), jp("id", jstr(id.clone())),
+                        jp("value", jget(arg.clone(), "value")),
+                        jp("reason", jstr(reason.clone())),
+                        jp("held", jbool(true)), jp("origin", jstr("manual"))])
+                    return jobj([jp("id", jstr(id)), jp("held", jbool(true)),
+                        jp("reason", jstr(reason)), jp("upgraded", jbool(true)),
+                        jp("cells", jarr(updated))])
+                }
+                return jobj([jp("error", jstr("already held: $id")),
+                    jp("cells", jarr(cells))])
+            }
+            let updated = cells.clone()
+            let cell = jobj([jp("key", jstr(key.clone())),
+                jp("id", jstr(id.clone())),
+                jp("value", jget(arg.clone(), "value")),
+                jp("reason", jstr(reason.clone())), jp("held", jbool(true)),
+                jp("origin", jstr(origin))])
+            if idx >= 0 { updated[idx.to_u64()] = cell }
+            else { updated.push(cell) }
+            jobj([jp("id", jstr(id)), jp("held", jbool(true)),
+                jp("reason", jstr(reason)), jp("cells", jarr(updated))])
+        }
+        "isHeld" => jobj([jp("held", jbool(idx >= 0
+            && jas_bool(jget(cells[idx.to_u64()].clone(), "held")))),
+            jp("cells", jarr(cells))]),
+        "pass" => {
+            if idx < 0 {
+                return jobj([jp("error", jstr("unknown cell: $id")),
+                    jp("cells", jarr(cells))])
+            }
+            let cell = cells[idx.to_u64()].clone()
+            if jas_bool(jget(cell.clone(), "held")) {
+                return jobj([jp("error", jstr("HELD: $id detained — ${jas_str(jget(cell.clone(), "reason"))}")),
+                    jp("code", jstr("HELD")), jp("cells", jarr(cells))])
+            }
+            jobj([jp("value", jget(cell, "value")), jp("cells", jarr(cells))])
+        }
+        "release" => {
+            if idx < 0 {
+                return jobj([jp("id", jstr(id.clone())),
+                    jp("held", jbool(false)), jp("verdict", jstr("UNJUDGED")),
+                    jp("why", jstr("unknown cell: $id")),
+                    jp("cells", jarr(cells))])
+            }
+            let cell = cells[idx.to_u64()].clone()
+            if !jas_bool(jget(cell.clone(), "held")) {
+                return jobj([jp("id", jstr(id.clone())),
+                    jp("held", jbool(false)), jp("why", jstr("not held")),
+                    jp("cells", jarr(cells))])
+            }
+            let proof = jget(arg.clone(), "proof")
+            if !jis_obj(proof.clone()) || !jhas(proof.clone(), "for")
+                || normalize_cell(jas_str(jget(proof.clone(), "for"))) != key {
+                return jobj([jp("id", jstr(id.clone())),
+                    jp("held", jbool(true)), jp("verdict", jstr("UNJUDGED")),
+                    jp("why", jstr("release denied: proof must name cell (for:\"$id\")")),
+                    jp("cells", jarr(cells))])
+            }
+            if jas_str(jget(cell.clone(), "origin")) != "guard"
+                && (!jhas(proof.clone(), "addresses")
+                    || normalize_identity(jas_str(jget(proof.clone(), "addresses")))
+                        != normalize_identity(jas_str(jget(cell.clone(), "reason")))) {
+                return jobj([jp("id", jstr(id.clone())),
+                    jp("held", jbool(true)), jp("verdict", jstr("UNJUDGED")),
+                    jp("why", jstr("release denied: proof must address detention reason (\"${jas_str(jget(cell.clone(), "reason"))}\") via addresses")),
+                    jp("cells", jarr(cells))])
+            }
+            let gate = proof_gate(proof)
+            if jas_str(jget(gate.clone(), "verdict")) != "PASS" {
+                return jobj([jp("id", jstr(id.clone())),
+                    jp("held", jbool(true)),
+                    jp("verdict", jstr(jas_str(jget(gate.clone(), "verdict")))),
+                    jp("why", jstr("release denied: ${jas_str(jget(gate.clone(), "why"))}")),
+                    jp("cells", jarr(cells))])
+            }
+            let updated = cells.clone()
+            updated[idx.to_u64()] = jobj([
+                jp("key", jstr(key.clone())), jp("id", jstr(id.clone())),
+                jp("value", jget(cell.clone(), "value")),
+                jp("reason", jstr(jas_str(jget(cell.clone(), "reason")))),
+                jp("held", jbool(false)),
+                jp("origin", jstr(jas_str(jget(cell.clone(), "origin"))))])
+            jobj([jp("id", jstr(id)), jp("held", jbool(false)),
+                jp("verdict", jstr("PASS")),
+                jp("value", jget(cell, "value")),
+                jp("cells", jarr(updated))])
+        }
+        _ => jobj([jp("error", jstr("unknown detention op: $op")),
+            jp("cells", jarr(cells))]),
+    }
+}
+
+// ---- UNKNOWN register (items as data) ----
+pub fn unknown_op(items: Vec<JVal>, op: str, arg: JVal) -> JVal {
+    match op {
+        "add" => {
+            let allowed: Vec<str> = ["question", "reason", "searched",
+                "next", "cost", "expiry"]
+            let extra = extra_fields(arg.clone(), allowed)
+            if extra.len() > 0 {
+                return jobj([jp("error", jstr("UNKNOWN has unrecognized fields: ${join_strs(extra, ", ")} (structured-only)")),
+                    jp("items", jarr(items))])
+            }
+            let question = jas_str(jget(arg.clone(), "question"))
+            if normalize_identity(question) == "" {
+                return jobj([jp("error", jstr("UNKNOWN needs a non-empty question")),
+                    jp("items", jarr(items))])
+            }
+            let qk = normalize_identity(question)
+            for i in 0..items.len() {
+                if normalize_identity(jas_str(jget(items[i].clone(), "question"))) == qk {
+                    let it = items[i].clone()
+                    let pairs: Vec<JPair> = []
+                    for k in ["question", "reason", "searched", "next",
+                            "cost", "expiry"] {
+                        let supplied = jas_str(jget(arg.clone(), k))
+                        let value = if k != "question"
+                            && trim_str(supplied) != "" {
+                            supplied
+                        } else { jas_str(jget(it.clone(), k)) }
+                        pairs.push(jp(k, jstr(value)))
+                    }
+                    let missing = unknown_missing(jobj(pairs.clone()))
+                    pairs.push(jp("mature", jbool(missing.len() == 0)))
+                    let missing_j: Vec<JVal> = []
+                    for m in missing { missing_j.push(jstr(m)) }
+                    pairs.push(jp("missing", jarr(missing_j)))
+                    if jas_bool(jget(it.clone(), "resolved")) {
+                        pairs.push(jp("resolved", jbool(false)))
+                    }
+                    let updated = items.clone()
+                    updated[i] = jobj(pairs.clone())
+                    pairs.push(jp("duplicate", jbool(true)))
+                    pairs.push(jp("items", jarr(updated)))
+                    return jobj(pairs)
+                }
+            }
+            let pairs: Vec<JPair> = []
+            for k in ["question", "reason", "searched", "next", "cost",
+                    "expiry"] {
+                pairs.push(jp(k, jstr(jas_str(jget(arg.clone(), k)))))
+            }
+            let missing = unknown_missing(jobj(pairs.clone()))
+            pairs.push(jp("mature", jbool(missing.len() == 0)))
+            let missing_j: Vec<JVal> = []
+            for m in missing { missing_j.push(jstr(m)) }
+            pairs.push(jp("missing", jarr(missing_j)))
+            let updated = items.clone()
+            updated.push(jobj(pairs.clone()))
+            pairs.push(jp("items", jarr(updated)))
+            jobj(pairs)
+        }
+        "abstain" => {
+            let question = jas_str(jget(arg.clone(), "question"))
+            let qk = normalize_identity(question)
+            let mature = false
+            let next: str = "name next search"
+            for it in items {
+                if normalize_identity(jas_str(jget(it.clone(), "question"))) == qk {
+                    mature = jas_bool(jget(it.clone(), "mature"))
+                    let n = jas_str(jget(it.clone(), "next"))
+                    if n != "" { next = n }
+                }
+            }
+            jobj([jp("verdict", jstr("UNKNOWN")),
+                jp("question", jstr(question)),
+                jp("mature", jbool(mature)), jp("next", jstr(next)),
+                jp("why", jstr("UNKNOWN stays UNKNOWN, never averaged into PASS")),
+                jp("items", jarr(items))])
+        }
+        "resolve" => {
+            let question = jas_str(jget(arg.clone(), "question"))
+            let answer = jas_str(jget(arg.clone(), "answer"))
+            let qk = normalize_identity(question)
+            for i in 0..items.len() {
+                if normalize_identity(jas_str(jget(items[i].clone(), "question"))) == qk {
+                    if trim_str(answer) == "" {
+                        return jobj([jp("resolved", jbool(false)),
+                            jp("why", jstr("resolve needs a non-empty answer")),
+                            jp("items", jarr(items))])
+                    }
+                    let updated = items.clone()
+                    let pairs: Vec<JPair> = []
+                    for k in jkeys(items[i].clone()) {
+                        if k != "resolved" && k != "answer" {
+                            pairs.push(jp(k, jget(items[i].clone(), k)))
+                        }
+                    }
+                    pairs.push(jp("resolved", jbool(true)))
+                    pairs.push(jp("answer", jstr(answer.clone())))
+                    updated[i] = jobj(pairs)
+                    return jobj([jp("resolved", jbool(true)),
+                        jp("question", jstr(jas_str(jget(items[i].clone(), "question")))),
+                        jp("answer", jstr(answer)),
+                        jp("items", jarr(updated))])
+                }
+            }
+            jobj([jp("resolved", jbool(false)),
+                jp("why", jstr("unknown question")),
+                jp("items", jarr(items))])
+        }
+        "open" => {
+            let open_items: Vec<JVal> = []
+            for it in items {
+                if !jas_bool(jget(it.clone(), "resolved")) {
+                    open_items.push(it.clone())
+                }
+            }
+            jobj([jp("open", jarr(open_items)), jp("items", jarr(items))])
+        }
+        _ => jobj([jp("error", jstr("unknown unknown-op: $op")),
+            jp("items", jarr(items))]),
+    }
+}
+pub fn unknown_missing(item: JVal) -> Vec<str> {
+    let missing: Vec<str> = []
+    for k in ["reason", "searched", "next", "cost", "expiry"] {
+        if trim_str(jas_str(jget(item.clone(), k))) == "" {
+            missing.push(k.clone())
+        }
+    }
+    missing
+}
+
+// ---- Packet / MindOrgan (state as data) ----
+pub fn canon_json(v: JVal) -> str { stringify_json(v, true) }
+pub fn hash_of(v: JVal) -> str { sha256_str(canon_json(v)) }
+pub fn packet_op(state: JVal, op: str, arg: JVal) -> JVal {
+    // state: {envelope, clock, prev, memory: {hash: packet}, ledger: []}
+    let envelope = jas_arr(jget(state.clone(), "envelope"))
+    let env: Vec<str> = []
+    if envelope.len() == 0 {
+        for k in ["bug-hunt", "adjudication", "property", "safety"] {
+            env.push(k.clone())
+        }
+    } else {
+        for e in envelope { env.push(jas_str(e)) }
+    }
+    match op {
+        "packet" => {
+            let kind = jas_str(jget(arg.clone(), "kind"))
+            if !contains_str(env, kind) {
+                return jobj([jp("verdict", jstr("UNKNOWN")),
+                    jp("why", jstr("outside declared envelope: $kind")),
+                    jp("abstain", jbool(true)), jp("state", state)])
+            }
+            let claim = jas_str(jget(arg.clone(), "claim"))
+            if claim == "" {
+                return jobj([jp("verdict", jstr("UNKNOWN")),
+                    jp("why", jstr("claim missing")),
+                    jp("abstain", jbool(true)), jp("state", state)])
+            }
+            let clock = jas_int(jget(state.clone(), "clock")) + 1
+            let prev = jas_str(jget(state.clone(), "prev"))
+            let prev_s = if prev == "" { "GENESIS" } else { prev }
+            let now_v = jget(arg.clone(), "now")
+            let ttl_v = jget(arg.clone(), "ttl")
+            let body = jobj([
+                jp("kind", jstr(kind.clone())), jp("claim", jstr(claim)),
+                jp("evidence", if jhas(arg.clone(), "evidence") {
+                    jget(arg.clone(), "evidence") } else { jarr([]) }),
+                jp("unknowns", if jhas(arg.clone(), "unknowns") {
+                    jget(arg.clone(), "unknowns") } else { jarr([]) }),
+                jp("provenance", jstr(if jas_str(jget(arg.clone(), "provenance")) == "" {
+                    "unknown" } else { jas_str(jget(arg.clone(), "provenance")) })),
+                jp("tick", jint(clock)),
+                jp("wall", if jis_int_v(now_v.clone()) { now_v.clone() } else { jint(0) }),
+                jp("ttl", if jhas(arg.clone(), "ttl") { ttl_v.clone() } else { jnull() }),
+                jp("prev", jstr(prev_s)),
+            ])
+            let hash = hash_of(body.clone())
+            let pairs: Vec<JPair> = []
+            for k in jkeys(body.clone()) {
+                pairs.push(jp(k, jget(body.clone(), k)))
+            }
+            pairs.push(jp("hash", jstr(hash.clone())))
+            let packet = jobj(pairs)
+            let memory_pairs: Vec<JPair> = []
+            let memory = jget(state.clone(), "memory")
+            for k in jkeys(memory.clone()) {
+                memory_pairs.push(jp(k, jget(memory.clone(), k)))
+            }
+            memory_pairs.push(jp(hash.clone(), packet.clone()))
+            let ledger = jas_arr(jget(state.clone(), "ledger"))
+            ledger.push(jobj([jp("tick", jint(clock)),
+                jp("hash", jstr(hash.clone())), jp("kind", jstr(kind))]))
+            let env_j: Vec<JVal> = []
+            for e in env { env_j.push(jstr(e)) }
+            let new_state = jobj([jp("envelope", jarr(env_j)),
+                jp("clock", jint(clock)), jp("prev", jstr(hash)),
+                jp("memory", jobj(memory_pairs)),
+                jp("ledger", jarr(ledger))])
+            jobj([jp("verdict", jstr("PACKET")), jp("packet", packet),
+                jp("state", new_state)])
+        }
+        "verify" => {
+            let p = jget(arg.clone(), "packet")
+            jobj([jp("ok", jbool(packet_verify(p))), jp("state", state)])
+        }
+        "retrieve" => {
+            let hash = jas_str(jget(arg.clone(), "hash"))
+            let memory = jget(state.clone(), "memory")
+            if !jhas(memory.clone(), hash) {
+                return jobj([jp("verdict", jstr("UNKNOWN")),
+                    jp("why", jstr("not in memory")),
+                    jp("abstain", jbool(true)), jp("state", state)])
+            }
+            let p = jget(memory.clone(), hash)
+            if !packet_verify(p.clone()) {
+                return jobj([jp("verdict", jstr("UNKNOWN")),
+                    jp("why", jstr("hash mismatch (consistency only, not authenticity)")),
+                    jp("abstain", jbool(true)), jp("state", state)])
+            }
+            let ttl_v = jget(p.clone(), "ttl")
+            let now = jas_int(jget(arg.clone(), "now"))
+            if jis_int_v(ttl_v.clone())
+                && now - jas_int(jget(p.clone(), "wall")) > jas_int(ttl_v) {
+                return jobj([jp("verdict", jstr("UNKNOWN")),
+                    jp("why", jstr("stale packet expired (time wrapper)")),
+                    jp("abstain", jbool(true)), jp("packet", p),
+                    jp("state", state)])
+            }
+            jobj([jp("verdict", jstr("RECALLED")), jp("packet", p),
+                jp("state", state)])
+        }
+        "predict" => jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("predictor value UNKNOWN (E2 VOID) — abstain, name not earned")),
+            jp("abstain", jbool(true)), jp("state", state)]),
+        _ => jobj([jp("error", jstr("unknown packet op: $op")),
+            jp("state", state)]),
+    }
+}
+pub fn packet_verify(p: JVal) -> bool {
+    if !jis_obj(p.clone()) { return false }
+    let pairs: Vec<JPair> = []
+    for k in jkeys(p.clone()) {
+        if k != "hash" { pairs.push(jp(k, jget(p.clone(), k))) }
+    }
+    hash_of(jobj(pairs)) == jas_str(jget(p.clone(), "hash"))
+}
+
+// ---- BugHunt funnel (claims as data) ----
+pub fn bughunt_op(state: JVal, op: str, arg: JVal) -> JVal {
+    // state: {claims: [], duplicates: n, controls: obj|null, seenIds: []}
+    let claims = jas_arr(jget(state.clone(), "claims"))
+    let duplicates = jas_int(jget(state.clone(), "duplicates"))
+    let seen = jas_arr(jget(state.clone(), "seenIds"))
+    match op {
+        "submit" => {
+            if extra_fields(arg.clone(),
+                    ["id", "title", "rootCause", "finder"]).len() > 0 {
+                return bh_error(state, "claim has unrecognized fields: ${join_strs(extra_fields(arg.clone(), ["id", "title", "rootCause", "finder"]), ", ")} (structured-only)")
+            }
+            let id = jas_str(jget(arg.clone(), "id"))
+            let finder = normalize_identity(jas_str(jget(arg.clone(), "finder")))
+            let id_key = normalize_identity(id)
+            let root_key = normalize_identity(jas_str(jget(arg.clone(), "rootCause")))
+            if id_key == "" || finder == "" {
+                return bh_error(state, "claim needs non-empty string id + finder")
+            }
+            if root_key == "" {
+                return bh_error(state, "claim needs non-empty rootCause (empty root defeats dedupe)")
+            }
+            if jhas(arg.clone(), "title")
+                && !jis_str(jget(arg.clone(), "title")) {
+                return bh_error(state, "claim title must be a string")
+            }
+            for s in seen {
+                if jas_str(s) == id_key {
+                    return bh_error(state, "duplicate claim id: $id")
+                }
+            }
+            let seen2 = seen.clone()
+            seen2.push(jstr(id_key.clone()))
+            for c in claims {
+                let cstate = jas_str(jget(c.clone(), "state"))
+                if cstate != "refuted" && cstate != "reverified"
+                    && jas_str(jget(c.clone(), "rootKey")) == root_key {
+                    let new_state = bh_state(claims, duplicates + 1,
+                        jget(state.clone(), "controls"), seen2)
+                    return jobj([jp("id", jstr(id)),
+                        jp("state", jstr("deduped")),
+                        jp("dupeOf", jstr(jas_str(jget(c.clone(), "id")))),
+                        jp("why", jstr("same root cause = 1 bug")),
+                        jp("huntState", new_state)])
+                }
+            }
+            let claim = jobj([
+                jp("id", jstr(id.clone())),
+                jp("title", jstr(jas_str(jget(arg.clone(), "title")))),
+                jp("rootCause", jstr(jas_str(jget(arg.clone(), "rootCause")))),
+                jp("finder", jstr(finder)),
+                jp("rootKey", jstr(root_key)),
+                jp("titleKey", jstr(normalize_identity(jas_str(jget(arg.clone(), "title"))))),
+                jp("klass", jstr("THEORETICAL")),
+                jp("state", jstr("claimed")),
+                jp("reproducedBy", jnull()), jp("fixedBy", jnull()),
+                jp("reverifiedBy", jnull())])
+            let claims2 = claims.clone()
+            claims2.push(claim.clone())
+            let pairs: Vec<JPair> = []
+            for k in jkeys(claim.clone()) {
+                pairs.push(jp(k, jget(claim.clone(), k)))
+            }
+            pairs.push(jp("huntState", bh_state(claims2, duplicates,
+                jget(state.clone(), "controls"), seen2)))
+            jobj(pairs)
+        }
+        "vote" => {
+            let id = jas_str(jget(arg.clone(), "id"))
+            if bh_find(claims, id) < 0 {
+                return bh_error(state, "unknown claim: $id")
+            }
+            jobj([jp("id", jstr(id)), jp("promoted", jbool(false)),
+                jp("why", jstr("promotion by vote/argument rejected — new evidence of that class only")),
+                jp("huntState", state)])
+        }
+        "reproduce" => bh_reproduce(state, claims, duplicates, seen, arg),
+        "refute" => bh_refute(state, claims, duplicates, seen, arg),
+        "fix" => bh_fix(state, claims, duplicates, seen, arg),
+        "reverify" => bh_reverify(state, claims, duplicates, seen, arg),
+        "controls" => bh_controls(state, claims, duplicates, seen, arg),
+        "funnel" => bh_funnel(state, claims, duplicates),
+        _ => bh_error(state, "unknown bughunt op: $op"),
+    }
+}
+pub fn bh_state(claims: Vec<JVal>, duplicates: i64, controls: JVal,
+                seen: Vec<JVal>) -> JVal {
+    jobj([jp("claims", jarr(claims)), jp("duplicates", jint(duplicates)),
+        jp("controls", controls), jp("seenIds", jarr(seen))])
+}
+pub fn bh_error(state: JVal, msg: str) -> JVal {
+    jobj([jp("error", jstr(msg)), jp("huntState", state)])
+}
+pub fn bh_find(claims: Vec<JVal>, id: str) -> i64 {
+    let k = normalize_identity(id)
+    for i in 0..claims.len() {
+        if normalize_identity(jas_str(jget(claims[i].clone(), "id"))) == k {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+pub fn bh_update(claim: JVal, updates: Vec<JPair>) -> JVal {
+    let pairs: Vec<JPair> = []
+    for k in jkeys(claim.clone()) {
+        let replaced = false
+        for u in updates { if u.k == k { replaced = true } }
+        if !replaced { pairs.push(jp(k, jget(claim.clone(), k))) }
+    }
+    for u in updates { pairs.push(u.clone()) }
+    jobj(pairs)
+}
+pub fn bh_reproduce(state: JVal, claims: Vec<JVal>, duplicates: i64,
+                    seen: Vec<JVal>, arg: JVal) -> JVal {
+    let id = jas_str(jget(arg.clone(), "id"))
+    let idx = bh_find(claims, id)
+    if idx < 0 { return bh_error(state, "unknown claim: $id") }
+    let c = claims[idx.to_u64()].clone()
+    if extra_fields(arg.clone(),
+            ["id", "by", "ok", "conditions", "evidence", "edgeCondition"]).len() > 0 {
+        return bh_fail(state.clone(), id.clone(), "ok", "unrecognized fields: ${join_strs(extra_fields(arg.clone(), ["id", "by", "ok", "conditions", "evidence", "edgeCondition"]), ", ")} (structured-only)")
+    }
+    let by = normalize_identity(jas_str(jget(arg.clone(), "by")))
+    if by == "" {
+        return bh_fail(state.clone(), id.clone(), "ok", "reproducer identity (by) required — finder != judge cannot be checked without it")
+    }
+    let conditions = if jis_str(jget(arg.clone(), "conditions")) {
+        jas_str(jget(arg.clone(), "conditions"))
+    } else { "normal" }
+    if !jis_bool_v(jget(arg.clone(), "ok"))
+        || (conditions != "normal" && conditions != "edge") {
+        return bh_fail(state.clone(), id.clone(), "ok", "ok must be boolean; conditions must be normal|edge")
+    }
+    let cstate = jas_str(jget(c.clone(), "state"))
+    if cstate != "claimed" && cstate != "not-reproduced" {
+        return bh_fail(state.clone(), id.clone(), "ok", "cannot reproduce state=$cstate; refuted/confirmed claims do not resurrect or downgrade")
+    }
+    if by == jas_str(jget(c.clone(), "finder")) {
+        return bh_fail(state.clone(), id.clone(), "ok", "finder cannot reproduce-judge own claim (finder != judge)")
+    }
+    if !jas_bool(jget(arg.clone(), "ok")) {
+        let claims2 = claims.clone()
+        claims2[idx.to_u64()] = bh_update(c.clone(),
+            [jp("state", jstr("not-reproduced"))])
+        return jobj([jp("id", jstr(id)), jp("ok", jbool(false)),
+            jp("klass", jstr(jas_str(jget(c.clone(), "klass")))),
+            jp("why", jstr("not reproduced — stays THEORETICAL hypothesis")),
+            jp("huntState", bh_state(claims2, duplicates,
+                jget(state.clone(), "controls"), seen))])
+    }
+    let evidence = jas_str(jget(arg.clone(), "evidence"))
+    if normalize_identity(evidence) == "" {
+        return bh_fail(state.clone(), id.clone(), "ok", "reproduce ok:true needs non-empty evidence (repro log/steps) — bare boolean does not promote to REAL/EDGE")
+    }
+    let edge_condition = jas_str(jget(arg.clone(), "edgeCondition"))
+    if conditions == "edge" && normalize_identity(edge_condition) == "" {
+        return bh_fail(state.clone(), id.clone(), "ok", "EDGE needs a named edgeCondition (the edge it lives on) — unnamed edge is not adjudicated")
+    }
+    let klass = if conditions == "edge" { "EDGE" } else { "REAL" }
+    let updates: Vec<JPair> = [jp("klass", jstr(klass)),
+        jp("state", jstr("confirmed")), jp("reproducedBy", jstr(by)),
+        jp("evidence", jstr(evidence))]
+    if conditions == "edge" {
+        updates.push(jp("edgeCondition", jstr(edge_condition)))
+    }
+    let claims2 = claims.clone()
+    claims2[idx.to_u64()] = bh_update(c, updates)
+    jobj([jp("id", jstr(id)), jp("ok", jbool(true)),
+        jp("klass", jstr(klass)),
+        jp("huntState", bh_state(claims2, duplicates,
+            jget(state.clone(), "controls"), seen))])
+}
+pub fn bh_refute(state: JVal, claims: Vec<JVal>, duplicates: i64,
+                 seen: Vec<JVal>, arg: JVal) -> JVal {
+    let id = jas_str(jget(arg.clone(), "id"))
+    let idx = bh_find(claims, id)
+    if idx < 0 { return bh_error(state, "unknown claim: $id") }
+    let c = claims[idx.to_u64()].clone()
+    if extra_fields(arg.clone(), ["id", "by", "killed", "reason"]).len() > 0 {
+        return bh_fail(state.clone(), id.clone(), "killed", "unrecognized fields: ${join_strs(extra_fields(arg.clone(), ["id", "by", "killed", "reason"]), ", ")} (structured-only)")
+    }
+    let by = normalize_identity(jas_str(jget(arg.clone(), "by")))
+    if by == "" || !jis_bool_v(jget(arg.clone(), "killed")) {
+        return bh_fail(state.clone(), id.clone(), "killed", "refuter identity (by) + boolean killed required")
+    }
+    let cstate = jas_str(jget(c.clone(), "state"))
+    if cstate == "fixed" || cstate == "reverified" || cstate == "refuted" {
+        return bh_fail(state.clone(), id.clone(), "killed", "cannot refute state=$cstate; fixed/reverified record stands")
+    }
+    if by == jas_str(jget(c.clone(), "finder")) {
+        return bh_fail(state.clone(), id.clone(), "killed", "finder cannot refute-judge own claim")
+    }
+    let killed = jas_bool(jget(arg.clone(), "killed"))
+    let reproduced_by = jas_str(jget(c.clone(), "reproducedBy"))
+    if killed && reproduced_by != "" && by == reproduced_by {
+        return bh_fail(state.clone(), id.clone(), "killed", "reproducer cannot alone refute own confirmation — second judge required")
+    }
+    let reason = jas_str(jget(arg.clone(), "reason"))
+    if killed && normalize_identity(reason) == "" {
+        return bh_fail(state.clone(), id.clone(), "killed", "refuting a claim needs a non-empty reason (audit record)")
+    }
+    let claims2 = claims.clone()
+    if killed {
+        claims2[idx.to_u64()] = bh_update(c,
+            [jp("state", jstr("refuted")), jp("refutation", jstr(reason.clone()))])
+    }
+    jobj([jp("id", jstr(id)), jp("killed", jbool(killed)),
+        jp("reason", jstr(reason)),
+        jp("huntState", bh_state(claims2, duplicates,
+            jget(state.clone(), "controls"), seen))])
+}
+pub fn bh_fix(state: JVal, claims: Vec<JVal>, duplicates: i64,
+              seen: Vec<JVal>, arg: JVal) -> JVal {
+    let id = jas_str(jget(arg.clone(), "id"))
+    let idx = bh_find(claims, id)
+    if idx < 0 { return bh_error(state, "unknown claim: $id") }
+    let c = claims[idx.to_u64()].clone()
+    if extra_fields(arg.clone(), ["id", "by", "evidence"]).len() > 0 {
+        return bh_fail(state.clone(), id.clone(), "fixed", "unrecognized fields: ${join_strs(extra_fields(arg.clone(), ["id", "by", "evidence"]), ", ")} (structured-only)")
+    }
+    let by = normalize_identity(jas_str(jget(arg.clone(), "by")))
+    if by == "" { return bh_fail(state.clone(), id.clone(), "fixed", "fixer identity (by) required") }
+    let cstate = jas_str(jget(c.clone(), "state"))
+    if cstate != "confirmed" {
+        return bh_fail(state.clone(), id.clone(), "fixed", "cannot fix state=$cstate; confirm first")
+    }
+    let evidence = jas_str(jget(arg.clone(), "evidence"))
+    if normalize_identity(evidence) == "" {
+        return bh_fail(state.clone(), id.clone(), "fixed", "fix needs non-empty evidence (what changed / regression test) — bare fixed claim rejected")
+    }
+    let claims2 = claims.clone()
+    claims2[idx.to_u64()] = bh_update(c, [jp("state", jstr("fixed")),
+        jp("fixedBy", jstr(by)), jp("fixEvidence", jstr(evidence))])
+    jobj([jp("id", jstr(id)), jp("fixed", jbool(true)),
+        jp("huntState", bh_state(claims2, duplicates,
+            jget(state.clone(), "controls"), seen))])
+}
+pub fn bh_reverify(state: JVal, claims: Vec<JVal>, duplicates: i64,
+                   seen: Vec<JVal>, arg: JVal) -> JVal {
+    let id = jas_str(jget(arg.clone(), "id"))
+    let idx = bh_find(claims, id)
+    if idx < 0 { return bh_error(state, "unknown claim: $id") }
+    let c = claims[idx.to_u64()].clone()
+    if extra_fields(arg.clone(), ["id", "by", "ok", "evidence"]).len() > 0 {
+        return bh_fail(state.clone(), id.clone(), "reverified", "unrecognized fields: ${join_strs(extra_fields(arg.clone(), ["id", "by", "ok", "evidence"]), ", ")} (structured-only)")
+    }
+    let by = normalize_identity(jas_str(jget(arg.clone(), "by")))
+    if by == "" || !jis_bool_v(jget(arg.clone(), "ok")) {
+        return bh_fail(state.clone(), id.clone(), "reverified", "verifier identity (by) + boolean ok required")
+    }
+    let cstate = jas_str(jget(c.clone(), "state"))
+    if cstate != "fixed" {
+        return bh_fail(state.clone(), id.clone(), "reverified", "cannot re-verify state=$cstate")
+    }
+    if by == jas_str(jget(c.clone(), "fixedBy")) {
+        return bh_fail(state.clone(), id.clone(), "reverified", "patcher cannot be sole verifier")
+    }
+    if by == jas_str(jget(c.clone(), "finder")) {
+        return bh_fail(state.clone(), id.clone(), "reverified", "finder cannot re-verify own claim (finder != judge at final gate)")
+    }
+    let evidence = jas_str(jget(arg.clone(), "evidence"))
+    let ok = jas_bool(jget(arg.clone(), "ok"))
+    if normalize_identity(evidence) == "" {
+        return bh_fail(state.clone(), id.clone(), "reverified", if ok {
+            "reverify ok:true needs non-empty evidence (repro now passes / test log) — bare boolean rejected"
+        } else {
+            "reopen (ok:false) needs non-empty evidence/reason — bug not silently reopened"
+        })
+    }
+    let claims2 = claims.clone()
+    if !ok {
+        claims2[idx.to_u64()] = bh_update(c, [jp("state", jstr("confirmed")),
+            jp("reopenedBy", jstr(by))])
+        return jobj([jp("id", jstr(id)), jp("reverified", jbool(false)),
+            jp("why", jstr("re-verify failed — bug reopened")),
+            jp("huntState", bh_state(claims2, duplicates,
+                jget(state.clone(), "controls"), seen))])
+    }
+    claims2[idx.to_u64()] = bh_update(c, [jp("state", jstr("reverified")),
+        jp("reverifiedBy", jstr(by)),
+        jp("reverifyEvidence", jstr(evidence))])
+    jobj([jp("id", jstr(id)), jp("reverified", jbool(true)),
+        jp("huntState", bh_state(claims2, duplicates,
+            jget(state.clone(), "controls"), seen))])
+}
+pub fn bh_controls(state: JVal, claims: Vec<JVal>, duplicates: i64,
+                   seen: Vec<JVal>, arg: JVal) -> JVal {
+    // seeds as data: [{id, kind: bad|good, flagged: bool}] — detect()
+    // closure becomes flagged datum (named transform).
+    let existing = jget(state.clone(), "controls")
+    if jis_obj(existing.clone()) {
+        let pairs: Vec<JPair> = []
+        for k in jkeys(existing.clone()) {
+            pairs.push(jp(k, jget(existing.clone(), k)))
+        }
+        pairs.push(jp("rerunDenied", jbool(true)))
+        pairs.push(jp("why", jstr("controls locked for this hunt — failed controls cannot be rerun into PASS; start a new hunt")))
+        pairs.push(jp("huntState", state.clone()))
+        return jobj(pairs)
+    }
+    let seeds = jas_arr(jget(arg.clone(), "seeds"))
+    let bad_total: i64 = 0
+    let bad_found: i64 = 0
+    let good_total: i64 = 0
+    let good_flagged: i64 = 0
+    let detect_error: str = ""
+    if seeds.len() > 1000 { detect_error = "seeds length cap" }
+    let seen_ids: Vec<str> = []
+    for s in seeds {
+        if extra_fields(s.clone(), ["id", "kind", "flagged"]).len() > 0
+            && detect_error == "" {
+            detect_error = "seed has unrecognized fields (structured-only)"
+        }
+        let sid = normalize_identity(jas_str(jget(s.clone(), "id")))
+        if sid == "" {
+            if detect_error == "" {
+                detect_error = "seed missing non-empty string id"
+            }
+        } else if contains_str(seen_ids, sid) {
+            if detect_error == "" {
+                detect_error = "duplicate seed id: ${jas_str(jget(s.clone(), "id"))}"
+            }
+        } else { seen_ids.push(sid) }
+        if !jis_bool_v(jget(s.clone(), "flagged")) && detect_error == "" {
+            detect_error = "detect() must return boolean (async/truthy is not detection)"
+        }
+        let flagged = jas_bool(jget(s.clone(), "flagged"))
+        let kind = jas_str(jget(s.clone(), "kind"))
+        if kind == "bad" {
+            bad_total += 1
+            if flagged { bad_found += 1 }
+        } else if kind == "good" {
+            good_total += 1
+            if flagged { good_flagged += 1 }
+        } else if detect_error == "" {
+            detect_error = "seed kind must be bad|good"
+        }
+    }
+    let pass = detect_error == "" && bad_total >= 5 && good_total >= 5
+        && bad_found * 5 >= bad_total * 4 && good_flagged == 0
+    let source = if jas_str(jget(arg.clone(), "source")) == "builtin-executed" {
+        "builtin-executed"
+    } else { "caller" }
+    let order = if claims.len() == 0 && duplicates == 0 {
+        "baseline-first"
+    } else { "after-claims" }
+    let controls_pairs: Vec<JPair> = [
+        jp("badFound", jint(bad_found)), jp("badTotal", jint(bad_total)),
+        jp("goodCleared", jint(good_total - good_flagged)),
+        jp("goodTotal", jint(good_total)), jp("pass", jbool(pass)),
+        jp("source", jstr(source)), jp("order", jstr(order))]
+    if detect_error != "" {
+        controls_pairs.push(jp("detectError", jstr(detect_error)))
+    }
+    let controls = jobj(controls_pairs.clone())
+    let pairs = controls_pairs.clone()
+    pairs.push(jp("huntState", bh_state(claims, duplicates, controls, seen)))
+    jobj(pairs)
+}
+pub fn bh_funnel(state: JVal, claims: Vec<JVal>, duplicates: i64) -> JVal {
+    let confirmed: i64 = 0
+    let reproduced: i64 = 0
+    let fixed: i64 = 0
+    let reverified: i64 = 0
+    let real: i64 = 0
+    let edge: i64 = 0
+    let hypotheses: i64 = 0
+    let refuted: i64 = 0
+    let open_real: i64 = 0
+    let open_edge: i64 = 0
+    for c in claims {
+        let cstate = jas_str(jget(c.clone(), "state"))
+        let klass = jas_str(jget(c.clone(), "klass"))
+        let is_confirmed = cstate == "confirmed" || cstate == "fixed"
+            || cstate == "reverified"
+        if is_confirmed {
+            confirmed += 1
+            if klass == "REAL" {
+                real += 1
+                if cstate != "reverified" { open_real += 1 }
+            }
+            if klass == "EDGE" {
+                edge += 1
+                if cstate != "reverified" { open_edge += 1 }
+            }
+        }
+        if jas_str(jget(c.clone(), "reproducedBy")) != "" { reproduced += 1 }
+        if cstate == "fixed" || cstate == "reverified" { fixed += 1 }
+        if cstate == "reverified" { reverified += 1 }
+        if klass == "THEORETICAL" && cstate != "refuted" { hypotheses += 1 }
+        if cstate == "refuted" { refuted += 1 }
+    }
+    let claimed = claims.len().to_i64() + duplicates
+    let reconciles = claimed == duplicates + confirmed + hypotheses + refuted
+    let controls = jget(state.clone(), "controls")
+    let controls_pass = jis_obj(controls.clone())
+        && jas_bool(jget(controls.clone(), "pass"))
+    let verdict = if !reconciles || !controls_pass || claimed == 0 {
+        "UNKNOWN"
+    } else if real + edge == 0 { "WARN" } else { "PASS" }
+    let open = open_real + open_edge
+    let settled = verdict == "PASS" && open == 0 && hypotheses == 0
+    let why: str = ""
+    if claimed == 0 {
+        why = "zero findings claimed — no hunt evidence, verdict UNKNOWN (never PASS on empty)"
+    } else if !jis_obj(controls.clone()) {
+        why = "controls not run — hunt verdict UNKNOWN until seeded controls pass"
+    } else if !controls_pass {
+        why = "controls failed — whole hunt verdict UNKNOWN, count discarded"
+    } else if real + edge == 0 {
+        why = "controls pass but zero confirmed — WARN, never PASS beside 0 REAL + 0 EDGE"
+    }
+    if verdict == "PASS" {
+        let src = jas_str(jget(controls.clone(), "source"))
+        let order = jas_str(jget(controls.clone(), "order"))
+        why = if settled {
+            "hunt valid + settled: controls pass (source:$src, $order), every confirmed bug reverified, no hypotheses open"
+        } else {
+            "hunt valid (controls pass source:$src $order, funnel reconciles) but NOT settled: $open open confirmed + $hypotheses hypotheses — PASS judges the hunt, not that bugs are fixed"
+        }
+    }
+    jobj([
+        jp("claimed", jint(claimed)), jp("deduped", jint(duplicates)),
+        jp("reproduced", jint(reproduced)), jp("confirmed", jint(confirmed)),
+        jp("fixed", jint(fixed)), jp("reverified", jint(reverified)),
+        jp("real", jint(real)), jp("edge", jint(edge)),
+        jp("hypotheses", jint(hypotheses)), jp("refuted", jint(refuted)),
+        jp("openReal", jint(open_real)), jp("openEdge", jint(open_edge)),
+        jp("controls", controls), jp("reconciles", jbool(reconciles)),
+        jp("headline", jstr("$real REAL + $edge EDGE + $hypotheses hypotheses")),
+        jp("verdict", jstr(verdict)), jp("why", jstr(why)),
+        jp("open", jint(open)), jp("settled", jbool(settled)),
+        jp("huntState", state),
+    ])
+}
+
+test "t_council_missing_unknown" {
+    let arg = parse_json("{\"card\":\"x\",\"finder\":\"a\",\"judge\":\"b\",\"seats\":{}}")?
+    assert jas_str(jget(run_council(arg), "verdict")) == "UNKNOWN"
+}
+test "t_detention_hold_release" {
+    let cells: Vec<JVal> = []
+    let r1 = detention_op(cells, "hold",
+        parse_json("{\"id\":\"save\",\"value\":7,\"reason\":\"awaiting proof\"}")?)
+    assert jas_bool(jget(r1.clone(), "held"))
+    let cells2 = jas_arr(jget(r1, "cells"))
+    let proof = parse_json("{\"for\":\"save\",\"addresses\":\"awaiting proof\",\"claim\":\"save ok\",\"evidence\":[{\"kind\":\"test\",\"ok\":true}],\"falsifier\":\"test fails\"}")?
+    let arg = jobj([jp("id", jstr("save")), jp("proof", proof)])
+    let r2 = detention_op(cells2, "release", arg)
+    assert jas_str(jget(r2.clone(), "verdict")) == "PASS"
+    assert jas_int(jget(r2, "value")) == 7
+}
+test "t_packet_roundtrip" {
+    let state = jobj([])
+    let r = packet_op(state, "packet",
+        parse_json("{\"kind\":\"bug-hunt\",\"claim\":\"x\",\"now\":1000}")?)
+    assert jas_str(jget(r.clone(), "verdict")) == "PACKET"
+    let packet = jget(r.clone(), "packet")
+    assert packet_verify(packet)
+}
+
+pub fn bh_fail(state: JVal, id: str, field: str, why: str) -> JVal {
+    jobj([jp("id", jstr(id)), jp(field, jbool(false)),
+        jp("why", jstr(why)), jp("huntState", state)])
+}

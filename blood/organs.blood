@@ -1,0 +1,375 @@
+// P6 ownership + effects + property organs (candidate parity).
+namespace jerusalem
+
+pub struct OwnState {
+    name: str,
+    moved: bool,
+    views: Vec<str>,
+    linear: bool,
+    consumed: bool,
+    view_of: str,
+    ended: bool,
+}
+pub fn own_index(st: Vec<OwnState>, name: str) -> i64 {
+    for i in 0..st.len() { if st[i].name == name { return i.to_i64() } }
+    -1
+}
+pub fn own_root(st: Vec<OwnState>, name: str) -> str {
+    let cur = name.clone()
+    let guard: u64 = 0
+    while guard < 10000 {
+        guard += 1
+        let idx = own_index(st, cur)
+        if idx < 0 { return cur }
+        if st[idx.to_u64()].view_of == "" { return cur }
+        cur = st[idx.to_u64()].view_of.clone()
+    }
+    cur
+}
+pub fn own_refused(why: str, at: str) -> JVal {
+    jobj([jp("verdict", jstr("REFUSED")), jp("why", jstr(why)),
+        jp("at", jstr(at))])
+}
+pub fn check_ownership(ops: JVal) -> JVal {
+    if !jis_arr(ops.clone()) {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("ops_not_array"))])
+    }
+    let st: Vec<OwnState> = []
+    for o in jas_arr(ops) {
+        if !jis_obj(o.clone()) || !jis_str(jget(o.clone(), "op")) {
+            return own_refused("unknown_op", jas_str(jget(o.clone(), "name")))
+        }
+        let op = jas_str(jget(o.clone(), "op"))
+        let name = jas_str(jget(o.clone(), "name"))
+        if !jis_str(jget(o.clone(), "name")) || name == "" {
+            return own_refused("name_required", name)
+        }
+        if op == "let" || op == "view" {
+            if own_index(st, name) >= 0 {
+                return own_refused("redeclare_erases_state", name)
+            }
+            if op == "let" {
+                st.push(OwnState { name: name.clone(), moved: false, views: [],
+                    linear: jtruthy(jget(o.clone(), "linear")),
+                    consumed: false, view_of: "", ended: false })
+                continue
+            }
+            let of = jas_str(jget(o.clone(), "of"))
+            if own_index(st, of) < 0 { return own_refused("undeclared", name) }
+            let root = own_root(st, of)
+            let ri = own_index(st, root).to_u64()
+            let si = own_index(st, of).to_u64()
+            if st[si].ended { return own_refused("view_of_ended_view", name) }
+            if st[ri].moved || st[si].moved {
+                return own_refused("view_of_moved", name)
+            }
+            if st[ri].consumed { return own_refused("view_of_consumed", name) }
+            st[ri].views.push(name.clone())
+            st.push(OwnState { name: name.clone(), moved: false, views: [],
+                linear: false, consumed: false, view_of: of.clone(),
+                ended: false })
+            continue
+        }
+        let idx = own_index(st, name)
+        if idx < 0 { return own_refused("undeclared", name) }
+        let si = idx.to_u64()
+        let root = own_root(st, name)
+        let ri = own_index(st, root).to_u64()
+        // ended link in chain
+        let chain_ended = false
+        let cur = name.clone()
+        let guard: u64 = 0
+        while guard < 10000 {
+            guard += 1
+            let ci = own_index(st, cur)
+            if ci < 0 { break }
+            if st[ci.to_u64()].ended { chain_ended = true }
+            if st[ci.to_u64()].view_of == "" { break }
+            cur = st[ci.to_u64()].view_of.clone()
+        }
+        if chain_ended && op != "endview" {
+            return own_refused("use_after_endview", name)
+        }
+        match op {
+            "endview" => {
+                if st[si].view_of == "" {
+                    return own_refused("endview_non_view", name)
+                }
+                if st[si].ended { return own_refused("endview_twice", name) }
+                st[si].ended = true
+                let kept: Vec<str> = []
+                for vname in st[ri].views {
+                    if vname != name { kept.push(vname.clone()) }
+                }
+                st[ri].views = kept
+            }
+            "linear" => {
+                if st[si].view_of != "" { return own_refused("linear_view", name) }
+                if st[si].moved { return own_refused("linear_after_move", name) }
+                if st[si].consumed { return own_refused("use_after_consume", name) }
+                st[si].linear = true
+            }
+            "move" => {
+                if st[si].view_of != "" { return own_refused("move_view", name) }
+                if st[si].moved { return own_refused("use_after_move", name) }
+                if st[si].consumed { return own_refused("use_after_consume", name) }
+                if st[si].views.len() > 0 {
+                    return own_refused("move_while_view_live", name)
+                }
+                st[si].moved = true
+            }
+            "mutate" => {
+                if st[si].view_of != "" {
+                    return own_refused("mutate_through_view", name)
+                }
+                if st[si].moved { return own_refused("use_after_move", name) }
+                if st[si].consumed { return own_refused("use_after_consume", name) }
+                if st[si].views.len() > 0 {
+                    return own_refused("mutate_while_view_live", name)
+                }
+            }
+            "clone" => {
+                if st[si].moved || st[ri].moved {
+                    return own_refused("use_after_move", name)
+                }
+                if st[si].consumed || st[ri].consumed {
+                    return own_refused("use_after_consume", name)
+                }
+                if st[si].linear || st[ri].linear {
+                    return own_refused("clone_linear", name)
+                }
+            }
+            "use" => {
+                if st[si].moved || st[ri].moved {
+                    return own_refused("use_after_move", name)
+                }
+                if st[si].consumed || st[ri].consumed {
+                    return own_refused("use_after_consume", name)
+                }
+            }
+            "consume" => {
+                if st[si].view_of != "" { return own_refused("consume_view", name) }
+                if !st[si].linear { return own_refused("consume_non_linear", name) }
+                if st[si].moved { return own_refused("consume_after_move", name) }
+                if st[si].consumed {
+                    return own_refused("linear_consumed_twice", name)
+                }
+                if st[si].views.len() > 0 {
+                    return own_refused("consume_while_view_live", name)
+                }
+                st[si].consumed = true
+            }
+            _ => return own_refused("unknown_op:$op", name),
+        }
+    }
+    for s in st {
+        if s.linear && !s.consumed {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("linear_not_consumed:${s.name}"))])
+        }
+    }
+    jobj([jp("verdict", jstr("PERMITTED"))])
+}
+
+pub fn check_effects(fn_v: JVal) -> JVal {
+    if !jis_obj(fn_v.clone()) && !jis_arr(fn_v.clone()) {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("fn_not_object"))])
+    }
+    for field in ["needs", "fails", "body"] {
+        if jhas(fn_v.clone(), field) && !jis_arr(jget(fn_v.clone(), field)) {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("effects_shape"))])
+        }
+    }
+    let needs = jas_arr(jget(fn_v.clone(), "needs"))
+    let fails = jas_arr(jget(fn_v.clone(), "fails"))
+    let r = effects_walk(jas_arr(jget(fn_v.clone(), "body")), needs, fails, 0)
+    if jas_str(jget(r.clone(), "verdict")) == "REFUSED" { return r }
+    jobj([jp("verdict", jstr("PERMITTED"))])
+}
+pub fn effects_declared(list: Vec<JVal>, v: JVal, present: bool) -> bool {
+    if !present { return false }
+    for item in list {
+        if jval_eq(item, v.clone()) { return true }
+    }
+    false
+}
+pub fn effects_walk(ops: Vec<JVal>, needs: Vec<JVal>, fails: Vec<JVal>,
+                    depth: u64) -> JVal {
+    if depth > 1000 {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("effects_too_deep"))])
+    }
+    for o in ops {
+        let do_op = jas_str(jget(o.clone(), "do"))
+        if do_op != "effect" && do_op != "fail" && do_op != "swallow"
+            && do_op != "catch" && do_op != "try" {
+            let shown = if jhas(o.clone(), "do") { do_op.clone() }
+                else { "undefined" }
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("unknown_effect_op:$shown"))])
+        }
+        if jhas(o.clone(), "body") {
+            if !jis_arr(jget(o.clone(), "body")) {
+                return jobj([jp("verdict", jstr("REFUSED")),
+                    jp("why", jstr("unknown_effect_op:undefined"))])
+            }
+            let r = effects_walk(jas_arr(jget(o.clone(), "body")),
+                needs.clone(), fails.clone(), depth + 1)
+            if jas_str(jget(r.clone(), "verdict")) == "REFUSED" { return r }
+        }
+        if do_op == "effect"
+            && !effects_declared(needs.clone(), jget(o.clone(), "needs"),
+                jhas(o.clone(), "needs")) {
+            let shown = jval_shown(jget(o.clone(), "needs"),
+                jhas(o.clone(), "needs"))
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("undeclared_effect:$shown"))])
+        }
+        if do_op == "fail"
+            && !effects_declared(fails.clone(), jget(o.clone(), "error"),
+                jhas(o.clone(), "error")) {
+            let shown = jval_shown(jget(o.clone(), "error"),
+                jhas(o.clone(), "error"))
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("unhandled_failure:$shown"))])
+        }
+        if do_op == "swallow" {
+            let e = jas_str(jget(o.clone(), "error"))
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("swallowed_error:${if e == "" { "unnamed" } else { e }}"))])
+        }
+        if do_op != "effect" && jhas(o.clone(), "needs") {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("needs_on_non_effect:$do_op"))])
+        }
+        if do_op == "catch"
+            && !effects_declared(fails.clone(), jget(o.clone(), "error"),
+                jhas(o.clone(), "error")) {
+            let shown = jval_shown(jget(o.clone(), "error"),
+                jhas(o.clone(), "error"))
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("catch_undeclared_failure:$shown"))])
+        }
+        if do_op == "catch" && !jas_bool(jget(o.clone(), "surfaces")) {
+            let e = jas_str(jget(o.clone(), "error"))
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("catch_does_not_surface:${if e == "" { "unnamed" } else { e }}"))])
+        }
+    }
+    jobj([jp("verdict", jstr("PERMITTED"))])
+}
+
+// Property organ: seeded trials + shrinking over named stdlib props.
+// RNG identical to candidate (LCG 1664525/1013904223).
+pub struct Rng { state: u64 }
+@overflow(wrap)
+pub fn rng_next(mut r: Rng) -> u64 {
+    if r.state == 0 { r.state = 0x9e3779b9 }
+    r.state = (r.state * 1664525 + 1013904223) & 0xffffffff
+    r.state
+}
+pub fn prop_holds(name: str, x: i64) -> bool {
+    // named props; x drawn in [0, 2000) by caller mapping
+    match name {
+        "clamp_bounds" => {
+            let v: i64 = x - 1000
+            let c: i64 = if v < 0 { 0 } else if v > 100 { 100 } else { v }
+            c >= 0 && c <= 100
+        }
+        "sign_range" => {
+            let v: i64 = x - 1000
+            let s: i64 = if v < 0 { -1 } else if v > 0 { 1 } else { 0 }
+            s >= -1 && s <= 1
+        }
+        "abs_nonneg" => {
+            let v: i64 = x - 1000
+            let a: i64 = if v < 0 { -v } else { v }
+            a >= 0
+        }
+        "gcd_divides" => {
+            let a: i64 = x % 500 + 1
+            let b: i64 = (x / 7) % 500 + 1
+            let g = gcd_i64(a, b)
+            g >= 1 && a % g == 0 && b % g == 0
+        }
+        "broken_clamp" => {
+            // known-bad control prop: clamp missing hi bound
+            let v: i64 = x - 1000
+            let c: i64 = if v < 0 { 0 } else { v }
+            c >= 0 && c <= 100
+        }
+        _ => false,
+    }
+}
+pub fn gcd_i64(a_in: i64, b_in: i64) -> i64 {
+    let a = if a_in < 0 { -a_in } else { a_in }
+    let b = if b_in < 0 { -b_in } else { b_in }
+    while b != 0 {
+        let t = b
+        b = a % b
+        a = t
+    }
+    a
+}
+pub fn check_property(name: str, seed: u64, trials: u64) -> JVal {
+    let known: Vec<str> = ["clamp_bounds", "sign_range", "abs_nonneg", "gcd_divides",
+        "broken_clamp"]
+    if !contains_str(known, name) {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("unknown_property:$name")),
+            jp("trials", jint(trials.to_i64())),
+            jp("seed", jint(seed.to_i64()))])
+    }
+    if trials == 0 {
+        return jobj([jp("verdict", jstr("UNKNOWN")),
+            jp("why", jstr("trials_must_be_positive")),
+            jp("trials", jint(0)), jp("seed", jint(seed.to_i64()))])
+    }
+    let r = Rng { state: seed & 0xffffffff }
+    for i in 0..trials {
+        let draw = rng_next(mut r)
+        let x = (draw % 2000).to_i64()
+        if !prop_holds(name, x) {
+            // shrink toward 0 while still failing (candidate shape)
+            let cur = x
+            let step = if cur / 2 > 1 { cur / 2 } else { 1 }
+            while step >= 1 {
+                let cand = cur - step
+                if cand != cur && cand >= 0 && !prop_holds(name, cand) {
+                    cur = cand
+                } else {
+                    step = step / 2
+                }
+                if step == 0 { break }
+            }
+            return jobj([jp("verdict", jstr("FAIL")),
+                jp("counterexample", jint(cur)),
+                jp("original", jint(x)),
+                jp("trial", jint(i.to_i64())),
+                jp("seed", jint(seed.to_i64()))])
+        }
+    }
+    jobj([jp("verdict", jstr("PASS")), jp("trials", jint(trials.to_i64())),
+        jp("seed", jint(seed.to_i64()))])
+}
+
+test "t_ownership_move_view" {
+    let ops = parse_json("[{\"op\":\"let\",\"name\":\"a\"},{\"op\":\"view\",\"name\":\"v\",\"of\":\"a\"},{\"op\":\"move\",\"name\":\"a\"}]")?
+    assert jas_str(jget(check_ownership(ops), "verdict")) == "REFUSED"
+    let ok = parse_json("[{\"op\":\"let\",\"name\":\"a\"},{\"op\":\"use\",\"name\":\"a\"}]")?
+    assert jas_str(jget(check_ownership(ok), "verdict")) == "PERMITTED"
+}
+test "t_effects_swallow" {
+    let f = parse_json("{\"needs\":[],\"fails\":[\"E\"],\"body\":[{\"do\":\"swallow\",\"error\":\"E\"}]}")?
+    assert jas_str(jget(check_effects(f), "verdict")) == "REFUSED"
+}
+test "t_property_shrink" {
+    let r = check_property("broken_clamp", 1, 500)
+    assert jas_str(jget(r.clone(), "verdict")) == "FAIL"
+    assert jas_int(jget(r, "counterexample")) == 1101
+    let ok = check_property("clamp_bounds", 1, 500)
+    assert jas_str(jget(ok, "verdict")) == "PASS"
+}

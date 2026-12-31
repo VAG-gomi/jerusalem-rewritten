@@ -1,0 +1,797 @@
+// P7 json organ + shared plain-data value (protocol surface).
+// Bounded parse/stringify, same refusals as candidate: duplicate keys,
+// unsafe integers any notation, trailing garbage, lone surrogates,
+// control chars. Numbers: Int(i64) exact, Float(normalized decimal).
+namespace jerusalem
+
+pub enum JVal {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(str),
+    Str(str),
+    Arr(Vec<JVal>),
+    Obj(Vec<JPair>),
+}
+pub struct JPair { k: str, v: JVal }
+pub enum Err { Msg(str) }
+
+pub fn jnull() -> JVal { .Null }
+pub fn jbool(b: bool) -> JVal { .Bool(b) }
+pub fn jint(n: i64) -> JVal { .Int(n) }
+pub fn jstr(s: str) -> JVal { .Str(s.clone()) }
+pub fn jarr(items: Vec<JVal>) -> JVal { .Arr(items.clone()) }
+pub fn jobj(pairs: Vec<JPair>) -> JVal { .Obj(pairs.clone()) }
+pub fn jp(k: str, v: JVal) -> JPair { JPair { k: k.clone(), v: v.clone() } }
+
+pub fn jhas(v: JVal, key: str) -> bool {
+    match v {
+        .Obj(pairs) => {
+            for p in pairs { if p.k == key { return true } }
+            false
+        }
+        _ => false,
+    }
+}
+pub fn jget(v: JVal, key: str) -> JVal {
+    match v {
+        .Obj(pairs) => {
+            for p in pairs { if p.k == key { return p.v.clone() } }
+            .Null
+        }
+        _ => .Null,
+    }
+}
+pub fn jkeys(v: JVal) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .Obj(pairs) => { for p in pairs { out.push(p.k.clone()) } }
+        _ => {}
+    }
+    out
+}
+pub fn jis_obj(v: JVal) -> bool { match v { .Obj(_) => true, _ => false } }
+pub fn jis_arr(v: JVal) -> bool { match v { .Arr(_) => true, _ => false } }
+pub fn jis_str(v: JVal) -> bool { match v { .Str(_) => true, _ => false } }
+pub fn jis_null(v: JVal) -> bool { match v { .Null => true, _ => false } }
+pub fn jas_str(v: JVal) -> str {
+    match v { .Str(s) => s.clone(), _ => "" }
+}
+pub fn jas_int(v: JVal) -> i64 {
+    match v { .Int(n) => n, _ => 0 }
+}
+pub fn jas_bool(v: JVal) -> bool {
+    match v { .Bool(b) => b, _ => false }
+}
+pub fn jas_arr(v: JVal) -> Vec<JVal> {
+    match v { .Arr(a) => a.clone(), _ => [] }
+}
+pub fn jtruthy(v: JVal) -> bool {
+    match v {
+        .Null => false,
+        .Bool(b) => b,
+        .Int(n) => n != 0,
+        .Float(s) => s != "0" && s != "-0",
+        .Str(s) => s.len() > 0,
+        _ => true,
+    }
+}
+
+pub fn jval_eq(a: JVal, b: JVal) -> bool {
+    // JS === for JSON values (objects/arrays by identity: never equal
+    // across distinct protocol values)
+    match a {
+        .Null => jis_null(b),
+        .Bool(x) => match b { .Bool(y) => x == y, _ => false },
+        .Int(x) => match b {
+            .Int(y) => x == y,
+            .Float(s) => s == "$x",
+            _ => false,
+        },
+        .Float(s) => match b {
+            .Float(t) => s == t,
+            .Int(y) => s == "$y",
+            _ => false,
+        },
+        .Str(s) => match b { .Str(t) => s == t, _ => false },
+        _ => false,
+    }
+}
+pub fn jval_shown(v: JVal, present: bool) -> str {
+    if !present { return "undefined" }
+    match v {
+        .Str(s) => s.clone(),
+        .Int(n) => "$n",
+        .Float(s) => s.clone(),
+        .Bool(b) => if b { "true" } else { "false" },
+        .Null => "null",
+        _ => "",
+    }
+}
+// ---- string helpers (byte-wise; inputs are valid UTF-8) ----
+pub fn is_digit_b(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+pub fn is_alpha_b(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+pub fn lower_str(s: str) -> str { std.text.ascii_lower_str(s) }
+pub fn trim_str(s: str) -> str { s.trim() }
+pub fn str_slice(s: str, a: u64, b: u64) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = a
+    while i < b && i < bytes.len() { out.push_byte(bytes[i]); i += 1 }
+    out.to_str() ?? ""
+}
+pub fn starts_with_at(s: str, pos: u64, pat: str) -> bool {
+    let sb = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(pat)
+    if pos + pb.len() > sb.len() { return false }
+    for i in 0..pb.len() { if sb[pos + i] != pb[i] { return false } }
+    true
+}
+pub fn find_sub(s: str, pat: str) -> i64 {
+    let sb = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(pat)
+    if pb.len() == 0 { return 0 }
+    if pb.len() > sb.len() { return -1 }
+    let i: u64 = 0
+    while i + pb.len() <= sb.len() {
+        let ok = true
+        for j in 0..pb.len() { if sb[i + j] != pb[j] { ok = false } }
+        if ok { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+pub fn contains_sub(s: str, pat: str) -> bool { find_sub(s, pat) >= 0 }
+pub fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let cur = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 44u8 {
+            if cur.len() > 0 { out.push(cur.to_str() ?? ""); cur.clear() }
+        } else { cur.push_byte(b) }
+    }
+    if cur.len() > 0 { out.push(cur.to_str() ?? "") }
+    out
+}
+pub fn join_strs(items: Vec<str>, sep: str) -> str {
+    let out: str = ""
+    for i in 0..items.len() {
+        if i > 0 { out.push(sep) }
+        out.push(items[i])
+    }
+    out
+}
+pub fn utf16_len(s: str) -> u64 {
+    // JS string .length (UTF-16 code units), for proof-line parity.
+    let bytes = std.bytes.of_str(s)
+    let ascii = true
+    for b in bytes { if b >= 128u8 { ascii = false } }
+    if ascii { return s.len() }
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b < 128u8 { n += 1; i += 1 }
+        else if b < 224u8 { n += 1; i += 2 }
+        else if b < 240u8 { n += 1; i += 3 }
+        else { n += 2; i += 4 }
+    }
+    n
+}
+pub fn push_utf8(mut out: std.bytes.Bytes, cp: u64) {
+    if cp < 128 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048 {
+        out.push_byte((192 + cp / 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else if cp < 65536 {
+        out.push_byte((224 + cp / 4096).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else {
+        out.push_byte((240 + cp / 262144).to_u8())
+        out.push_byte((128 + (cp / 4096) % 64).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    }
+}
+
+// ---- JSON parse ----
+pub struct JParser { bytes: Vec<u8>, pos: u64, nodes: u64, max_depth: u64 }
+
+pub fn parse_json(text: str) -> JVal fails { Err } {
+    parse_json_limits(text, 65536, 32)?
+}
+pub fn parse_json_limits(text: str, max_bytes: u64,
+                         max_depth: u64) -> JVal fails { Err } {
+    if text.len() > max_bytes { fail .Msg("json_too_large>$max_bytes") }
+    let p = JParser { bytes: std.bytes.of_str(text), pos: 0, nodes: 0,
+        max_depth: max_depth }
+    let v = jparse_value(mut p, 0)?
+    jparse_ws(mut p)
+    if p.pos != p.bytes.len() {
+        fail .Msg("json_parse:trailing_garbage@${p.pos}")
+    }
+    v
+}
+pub fn jparse_ws(mut p: JParser) {
+    while p.pos < p.bytes.len() {
+        let b = p.bytes[p.pos]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { p.pos += 1 }
+        else { return }
+    }
+}
+pub fn jparse_value(mut p: JParser, depth: u64) -> JVal fails { Err } {
+    if depth > p.max_depth { fail .Msg("json_parse:json_too_deep@${p.pos}") }
+    p.nodes += 1
+    if p.nodes > 100000 { fail .Msg("json_parse:json_too_many_nodes@${p.pos}") }
+    jparse_ws(mut p)
+    if p.pos >= p.bytes.len() { fail .Msg("json_parse:bad_value@${p.pos}") }
+    let c = p.bytes[p.pos]
+    if c == 123u8 {
+        p.pos += 1
+        let pairs: Vec<JPair> = []
+        jparse_ws(mut p)
+        if p.pos < p.bytes.len() && p.bytes[p.pos] == 125u8 {
+            p.pos += 1
+            return .Obj(pairs)
+        }
+        loop {
+            jparse_ws(mut p)
+            if p.pos >= p.bytes.len() || p.bytes[p.pos] != 34u8 {
+                fail .Msg("json_parse:object_key_string@${p.pos}")
+            }
+            let key = jparse_string(mut p)?
+            for pr in pairs {
+                if pr.k == key {
+                    fail .Msg("json_parse:duplicate_key:${str_slice(key, 0, 32)}@${p.pos}")
+                }
+            }
+            jparse_ws(mut p)
+            if p.pos >= p.bytes.len() || p.bytes[p.pos] != 58u8 {
+                fail .Msg("json_parse:object_colon@${p.pos}")
+            }
+            p.pos += 1
+            let val = jparse_value(mut p, depth + 1)?
+            pairs.push(JPair { k: key, v: val })
+            jparse_ws(mut p)
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 44u8 {
+                p.pos += 1
+                continue
+            }
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 125u8 {
+                p.pos += 1
+                return .Obj(pairs)
+            }
+            fail .Msg("json_parse:object_sep@${p.pos}")
+        }
+    }
+    if c == 91u8 {
+        p.pos += 1
+        let items: Vec<JVal> = []
+        jparse_ws(mut p)
+        if p.pos < p.bytes.len() && p.bytes[p.pos] == 93u8 {
+            p.pos += 1
+            return .Arr(items)
+        }
+        loop {
+            items.push(jparse_value(mut p, depth + 1)?)
+            jparse_ws(mut p)
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 44u8 {
+                p.pos += 1
+                continue
+            }
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 93u8 {
+                p.pos += 1
+                return .Arr(items)
+            }
+            fail .Msg("json_parse:array_sep@${p.pos}")
+        }
+    }
+    if c == 34u8 { return .Str(jparse_string(mut p)?) }
+    if starts_with_at_bytes(p.bytes, p.pos, "true") { p.pos += 4; return .Bool(true) }
+    if starts_with_at_bytes(p.bytes, p.pos, "false") { p.pos += 5; return .Bool(false) }
+    if starts_with_at_bytes(p.bytes, p.pos, "null") { p.pos += 4; return .Null }
+    jparse_number(mut p)?
+}
+pub fn starts_with_at_bytes(bytes: Vec<u8>, pos: u64, pat: str) -> bool {
+    let pb = std.bytes.of_str(pat)
+    if pos + pb.len() > bytes.len() { return false }
+    for i in 0..pb.len() { if bytes[pos + i] != pb[i] { return false } }
+    true
+}
+pub fn hex_val(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { return (b - 48u8).to_i64() }
+    if b >= 97u8 && b <= 102u8 { return (b - 87u8).to_i64() }
+    if b >= 65u8 && b <= 70u8 { return (b - 55u8).to_i64() }
+    -1
+}
+pub fn jparse_hex4(mut p: JParser) -> u64 fails { Err } {
+    if p.pos + 4 > p.bytes.len() { fail .Msg("json_parse:bad_unicode_escape@${p.pos}") }
+    let v: u64 = 0
+    for i in 0..4 {
+        let hv = hex_val(p.bytes[p.pos + i])
+        if hv < 0 { fail .Msg("json_parse:bad_unicode_escape@${p.pos}") }
+        v = v * 16 + hv.to_u64()
+    }
+    p.pos += 4
+    v
+}
+pub fn jparse_string(mut p: JParser) -> str fails { Err } {
+    p.pos += 1
+    let out = std.bytes.Bytes.new()
+    loop {
+        if p.pos >= p.bytes.len() {
+            fail .Msg("json_parse:unterminated_string@${p.pos}")
+        }
+        let c = p.bytes[p.pos]
+        p.pos += 1
+        if c == 34u8 { return out.to_str() ?? "" }
+        if c == 92u8 {
+            if p.pos >= p.bytes.len() {
+                fail .Msg("json_parse:unterminated_string@${p.pos}")
+            }
+            let e = p.bytes[p.pos]
+            p.pos += 1
+            if e == 34u8 { out.push_byte(34u8) }
+            else if e == 92u8 { out.push_byte(92u8) }
+            else if e == 47u8 { out.push_byte(47u8) }
+            else if e == 98u8 { out.push_byte(8u8) }
+            else if e == 102u8 { out.push_byte(12u8) }
+            else if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else if e == 117u8 {
+                let cp = jparse_hex4(mut p)?
+                if cp >= 55296 && cp <= 56319 {
+                    if p.pos + 1 >= p.bytes.len() || p.bytes[p.pos] != 92u8
+                        || p.bytes[p.pos + 1] != 117u8 {
+                        fail .Msg("json_parse:lone_surrogate@${p.pos}")
+                    }
+                    p.pos += 2
+                    let lo = jparse_hex4(mut p)?
+                    if lo < 56320 || lo > 57343 {
+                        fail .Msg("json_parse:lone_surrogate@${p.pos}")
+                    }
+                    push_utf8(mut out, 65536 + (cp - 55296) * 1024 + (lo - 56320))
+                } else if cp >= 56320 && cp <= 57343 {
+                    fail .Msg("json_parse:lone_surrogate@${p.pos}")
+                } else { push_utf8(mut out, cp) }
+            } else {
+                fail .Msg("json_parse:bad_escape@${p.pos}")
+            }
+        } else if c < 32u8 {
+            fail .Msg("json_parse:control_char_in_string@${p.pos}")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+pub fn jparse_number(mut p: JParser) -> JVal fails { Err } {
+    let start = p.pos
+    if p.pos < p.bytes.len() && p.bytes[p.pos] == 45u8 { p.pos += 1 }
+    if p.pos >= p.bytes.len() || !is_digit_b(p.bytes[p.pos]) {
+        fail .Msg("json_parse:bad_value@$start")
+    }
+    if p.bytes[p.pos] == 48u8 { p.pos += 1 }
+    else {
+        while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) { p.pos += 1 }
+    }
+    // candidate regex: fraction/exponent only consumed when complete,
+    // else the remainder is trailing garbage at top level
+    if p.pos + 1 < p.bytes.len() && p.bytes[p.pos] == 46u8
+        && is_digit_b(p.bytes[p.pos + 1]) {
+        p.pos += 1
+        while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) { p.pos += 1 }
+    }
+    if p.pos < p.bytes.len() && (p.bytes[p.pos] == 101u8 || p.bytes[p.pos] == 69u8) {
+        let look = p.pos + 1
+        if look < p.bytes.len()
+            && (p.bytes[look] == 43u8 || p.bytes[look] == 45u8) {
+            look += 1
+        }
+        if look < p.bytes.len() && is_digit_b(p.bytes[look]) {
+            p.pos = look
+            while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) {
+                p.pos += 1
+            }
+        }
+    }
+    let raw_bytes: Vec<u8> = []
+    for i in start..p.pos { raw_bytes.push(p.bytes[i]) }
+    let raw = std.text.from_utf8_slice(raw_bytes) ?? ""
+    normalize_number(raw, start)?
+}
+// Decimal normalization with candidate refusal rules.
+pub fn normalize_number(raw: str, at: u64) -> JVal fails { Err } {
+    let bytes = std.bytes.of_str(raw)
+    let i: u64 = 0
+    let neg = false
+    if i < bytes.len() && bytes[i] == 45u8 { neg = true; i += 1 }
+    let digits: str = ""
+    while i < bytes.len() && is_digit_b(bytes[i]) {
+        digits.push(str_slice(raw, i, i + 1)); i += 1
+    }
+    let frac_len: i64 = 0
+    if i < bytes.len() && bytes[i] == 46u8 {
+        i += 1
+        while i < bytes.len() && is_digit_b(bytes[i]) {
+            digits.push(str_slice(raw, i, i + 1)); i += 1; frac_len += 1
+        }
+    }
+    let exp: i64 = 0
+    if i < bytes.len() && (bytes[i] == 101u8 || bytes[i] == 69u8) {
+        i += 1
+        let eneg = false
+        if i < bytes.len() && bytes[i] == 43u8 { i += 1 }
+        else if i < bytes.len() && bytes[i] == 45u8 { eneg = true; i += 1 }
+        let ev: i64 = 0
+        while i < bytes.len() && is_digit_b(bytes[i]) {
+            ev = ev * 10 + (bytes[i] - 48u8).to_i64()
+            if ev > 100000 { ev = 100001 }
+            i += 1
+        }
+        exp = if eneg { -ev } else { ev }
+    }
+    // value = digits * 10^(exp - frac_len); strip leading zeros
+    let d = digits
+    let lead: u64 = 0
+    while lead < d.len() && d.byte(lead) == 48u8 { lead += 1 }
+    if lead == d.len() {
+        // zero: 0e999 is 0; -0 preserved
+        if neg { return .Float("-0") }
+        return .Int(0)
+    }
+    d = str_slice(d, lead, d.len())
+    let e10 = exp - frac_len
+    // magnitude exponent: value in [10^(mag-1), 10^mag)
+    let mag = d.len().to_i64() + e10
+    let end = at + raw.len()
+    if mag > 309 { fail .Msg("json_parse:json_number_not_finite@$end") }
+    if mag < -323 { fail .Msg("json_parse:json_number_out_of_range@$end") }
+    // candidate = JS Number: overflow to Infinity / underflow to 0
+    // are refusals, canonical form is shortest round-trip decimal
+    let fval = std.num.parse_f64(raw) ?? 0.0
+    if !std.f64.is_finite(fval) {
+        fail .Msg("json_parse:json_number_not_finite@$end")
+    }
+    if fval == 0.0 {
+        fail .Msg("json_parse:json_number_out_of_range@$end")
+    }
+    // integer-valued doubles beyond safe range refused even when
+    // written with fraction/exponent (9007199254740992.1)
+    if std.f64.trunc(fval) == fval
+        && (fval > 9007199254740991.0 || fval < -9007199254740991.0) {
+        fail .Msg("json_parse:json_number_out_of_range@$end")
+    }
+    // integer-valued?
+    let int_valued = false
+    let int_digits: str = ""
+    if e10 >= 0 {
+        int_valued = true
+        int_digits = d.clone()
+        let z: i64 = 0
+        while z < e10 && int_digits.len() < 25 { int_digits.push("0"); z += 1 }
+        if e10 > 25 { int_digits.push("00000000000000000000000000") }
+    } else {
+        let need = (-e10).to_u64()
+        if need < d.len() {
+            let tail_ok = true
+            let j = d.len() - need
+            while j < d.len() {
+                if d.byte(j) != 48u8 { tail_ok = false }
+                j += 1
+            }
+            if tail_ok {
+                int_valued = true
+                int_digits = str_slice(d, 0, d.len() - need)
+            }
+        }
+    }
+    if int_valued {
+        // safe integer bound 9007199254740991 (16 digits)
+        if int_digits.len() > 16
+            || (int_digits.len() == 16 && int_digits > "9007199254740991") {
+            fail .Msg("json_parse:json_number_out_of_range@$end")
+        }
+        let v = std.num.parse_i64(int_digits) ?? 0
+        return .Int(if neg { -v } else { v })
+    }
+    .Float(js_number_str(fval))
+}
+// JS String(x) for finite nonzero x: Blood f64 Show gives shortest
+// round-trip digits; re-render with JS plain/exponential thresholds
+// (plain when -6 < point <= 21, else d.ddde±X).
+pub fn js_number_str(x: f64) -> str {
+    if x == 0.0 { return "0" }
+    let raw = "$x"
+    let neg = starts_with_at(raw, 0, "-")
+    let body = if neg { str_slice(raw, 1, raw.len()) } else { raw.clone() }
+    let mant = body.clone()
+    let exp10: i64 = 0
+    let bytes = std.bytes.of_str(body)
+    for i in 0..bytes.len() {
+        if bytes[i] == 101u8 || bytes[i] == 69u8 {
+            mant = str_slice(body, 0, i)
+            let es = str_slice(body, i + 1, body.len())
+            let eneg = starts_with_at(es, 0, "-")
+            let edigits = if eneg || starts_with_at(es, 0, "+") {
+                str_slice(es, 1, es.len())
+            } else { es.clone() }
+            let ev: i64 = 0
+            let eb = std.bytes.of_str(edigits)
+            for k in 0..eb.len() {
+                ev = ev * 10 + (eb[k] - 48u8).to_i64()
+            }
+            exp10 = if eneg { -ev } else { ev }
+            break
+        }
+    }
+    let digits: str = ""
+    let int_len: i64 = 0
+    let seen_dot = false
+    let mb = std.bytes.of_str(mant)
+    for i in 0..mb.len() {
+        if mb[i] == 46u8 { seen_dot = true }
+        else {
+            digits.push(str_slice(mant, i, i + 1))
+            if !seen_dot { int_len += 1 }
+        }
+    }
+    let scale = exp10 + int_len - digits.len().to_i64()
+    let lead: u64 = 0
+    while lead + 1 < digits.len() && digits.byte(lead) == 48u8 { lead += 1 }
+    let d = str_slice(digits, lead, digits.len())
+    let trail: u64 = 0
+    while trail + 1 < d.len() && d.byte(d.len() - 1 - trail) == 48u8 {
+        trail += 1
+    }
+    let d = str_slice(d, 0, d.len() - trail)
+    let e10 = scale + trail.to_i64()
+    format_decimal(neg, d, e10)
+}
+// JS-style decimal formatting from digits * 10^e10 (non-integer here,
+// but also used for float rendering generally).
+pub fn format_decimal(neg: bool, digits_in: str, e10_in: i64) -> str {
+    let d = digits_in.clone()
+    let e10 = e10_in
+    // strip trailing zeros
+    while d.len() > 1 && d.byte(d.len() - 1) == 48u8 {
+        d = str_slice(d, 0, d.len() - 1)
+        e10 += 1
+    }
+    let sign = if neg { "-" } else { "" }
+    let point = d.len().to_i64() + e10 // digits before decimal point
+    if point > 21 || point <= -6 {
+        // exponential: d.dddde±(point-1)
+        let mant: str = str_slice(d, 0, 1)
+        if d.len() > 1 {
+            mant.push(".")
+            mant.push(str_slice(d, 1, d.len()))
+        }
+        let ex = point - 1
+        let esign = if ex >= 0 { "+" } else { "-" }
+        let eabs = if ex >= 0 { ex } else { -ex }
+        return "$sign${mant}e$esign$eabs"
+    }
+    if point <= 0 {
+        let zeros: str = ""
+        let z: i64 = 0
+        while z < -point { zeros.push("0"); z += 1 }
+        return "${sign}0.$zeros$d"
+    }
+    if point >= d.len().to_i64() {
+        let zeros: str = ""
+        let z = d.len().to_i64()
+        while z < point { zeros.push("0"); z += 1 }
+        return "$sign$d$zeros"
+    }
+    let pu = point.to_u64()
+    "$sign${str_slice(d, 0, pu)}.${str_slice(d, pu, d.len())}"
+}
+
+// ---- JSON stringify ----
+pub fn json_escape(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out: str = "\""
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else if b == 8u8 { out.push("\\b") }
+        else if b == 12u8 { out.push("\\f") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 9u8 { out.push("\\t") }
+        else if b < 32u8 {
+            out.push("\\u00")
+            out.push(hex32(b.to_u32())[6..8])
+        } else {
+            // copy whole UTF-8 codepoint (bytes preserved)
+            let clen: u64 = 1
+            if b >= 240u8 { clen = 4 }
+            else if b >= 224u8 { clen = 3 }
+            else if b >= 192u8 { clen = 2 }
+            out.push(str_slice(s, i, i + clen))
+            i += clen - 1
+        }
+    }
+    out.push("\"")
+    out
+}
+pub fn utf16_units(s: str) -> Vec<u64> {
+    let bytes = std.bytes.of_str(s)
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b < 128u8 { out.push(b.to_u64()); i += 1 }
+        else if b < 224u8 && i + 1 < bytes.len() {
+            out.push(((b & 31u8).to_u64() << 6)
+                | (bytes[i + 1] & 63u8).to_u64())
+            i += 2
+        } else if b < 240u8 && i + 2 < bytes.len() {
+            out.push(((b & 15u8).to_u64() << 12)
+                | ((bytes[i + 1] & 63u8).to_u64() << 6)
+                | (bytes[i + 2] & 63u8).to_u64())
+            i += 3
+        } else if i + 3 < bytes.len() {
+            let cp = ((b & 7u8).to_u64() << 18)
+                | ((bytes[i + 1] & 63u8).to_u64() << 12)
+                | ((bytes[i + 2] & 63u8).to_u64() << 6)
+                | (bytes[i + 3] & 63u8).to_u64()
+            let v = cp - 65536
+            out.push(55296 + v / 1024)
+            out.push(56320 + v % 1024)
+            i += 4
+        } else { out.push(b.to_u64()); i += 1 }
+    }
+    out
+}
+pub fn utf16_cmp(a: str, b: str) -> i64 {
+    let ua = utf16_units(a)
+    let ub = utf16_units(b)
+    let n = if ua.len() < ub.len() { ua.len() } else { ub.len() }
+    for i in 0..n {
+        if ua[i] != ub[i] {
+            return if ua[i] < ub[i] { -1 } else { 1 }
+        }
+    }
+    if ua.len() == ub.len() { return 0 }
+    if ua.len() < ub.len() { -1 } else { 1 }
+}
+pub fn is_int_key(k: str) -> bool {
+    // JS array-index key: canonical uint32 below 2^32-1
+    if k.len() == 0 || k.len() > 10 { return false }
+    if k.len() > 1 && k.byte(0) == 48u8 { return false }
+    for i in 0..k.len() {
+        if !is_digit_b(k.byte(i)) { return false }
+    }
+    int_key_val(k) < 4294967295
+}
+pub fn int_key_val(k: str) -> u64 {
+    let v: u64 = 0
+    for i in 0..k.len() { v = v * 10 + (k.byte(i) - 48u8).to_u64() }
+    v
+}
+pub fn stringify_json(v: JVal, canonical: bool) -> str {
+    match v {
+        .Null => "null",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Int(n) => "$n",
+        .Float(s) => s.clone(),
+        .Str(s) => json_escape(s),
+        .Arr(items) => {
+            let out: str = "["
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                out.push(stringify_json(items[i].clone(), canonical))
+            }
+            out.push("]")
+            out
+        }
+        .Obj(pairs) => {
+            let ps = pairs.clone()
+            if canonical {
+                // insertion sort by UTF-16 code units (JS sort order;
+                // astral keys sort by high surrogate, not UTF-8 bytes)
+                let i: u64 = 1
+                while i < ps.len() {
+                    let j = i
+                    while j > 0 && utf16_cmp(ps[j - 1].k, ps[j].k) > 0 {
+                        let tmp = ps[j - 1].clone()
+                        ps[j - 1] = ps[j].clone()
+                        ps[j] = tmp
+                        j -= 1
+                    }
+                    i += 1
+                }
+            } else {
+                // JS own-property order: integer-index keys ascending
+                // first, then string keys in insertion order
+                let ints: Vec<JPair> = []
+                let rest: Vec<JPair> = []
+                for p in ps {
+                    if is_int_key(p.k) { ints.push(p.clone()) }
+                    else { rest.push(p.clone()) }
+                }
+                let i: u64 = 1
+                while i < ints.len() {
+                    let j = i
+                    while j > 0
+                        && int_key_val(ints[j - 1].k) > int_key_val(ints[j].k) {
+                        let tmp = ints[j - 1].clone()
+                        ints[j - 1] = ints[j].clone()
+                        ints[j] = tmp
+                        j -= 1
+                    }
+                    i += 1
+                }
+                ps = ints
+                for p in rest { ps.push(p.clone()) }
+            }
+            let out: str = "{"
+            for i in 0..ps.len() {
+                if i > 0 { out.push(",") }
+                out.push(json_escape(ps[i].k))
+                out.push(":")
+                out.push(stringify_json(ps[i].v.clone(), canonical))
+            }
+            out.push("}")
+            out
+        }
+    }
+}
+pub fn json_nodes(v: JVal) -> u64 {
+    match v {
+        .Arr(items) => {
+            let n: u64 = 1
+            for it in items { n += json_nodes(it.clone()) }
+            n
+        }
+        .Obj(pairs) => {
+            let n: u64 = 1
+            for p in pairs { n += json_nodes(p.v.clone()) }
+            n
+        }
+        _ => 1,
+    }
+}
+pub fn json_summary(v: JVal) -> JVal {
+    let canon = stringify_json(v.clone(), true)
+    let kind = match v {
+        .Arr(_) => "array",
+        .Obj(_) => "object",
+        .Null => "null",
+        .Bool(_) => "boolean",
+        .Int(_) => "number",
+        .Float(_) => "number",
+        .Str(_) => "string",
+    }
+    jobj([
+        jp("kind", jstr(kind)),
+        jp("nodes", jint(json_nodes(v).to_i64())),
+        jp("bytes", jint(canon.len().to_i64())),
+        jp("hash", jstr(sha256_str(canon))),
+    ])
+}
+
+test "t_json_roundtrip" {
+    let v = parse_json("{\"b\":[1,2.5,\"x\"],\"a\":true}")?
+    assert stringify_json(v, true) == "{\"a\":true,\"b\":[1,2.5,\"x\"]}"
+}
+test "t_json_dup_refused" {
+    let r = try parse_json("{\"a\":1,\"a\":2}")
+    assert r.is_err()
+}
+test "t_json_unsafe_refused" {
+    assert (try parse_json("9007199254740993")).is_err()
+    assert (try parse_json("1e21")).is_err()
+    assert (try parse_json("1e-999")).is_err()
+    let ok = parse_json("1e2")?
+    assert stringify_json(ok, false) == "100"
+}

@@ -1,0 +1,741 @@
+// P2 syntax organ + AST + P1 binding canonical encoding.
+// Same grammar, caps and error shapes as candidate syntax.mjs.
+// AST node: kind/name/num/sval/kids. Canonical encoding byte-identical
+// to candidate canonicalProgram for syntax-parsed programs, so bind
+// tokens match across implementations (differential-tested).
+namespace jerusalem
+
+pub struct Node { kind: str, name: str, num: i64, sval: str, kids: Vec<Node> }
+pub struct FnDef { name: str, params: Vec<str>, body: Vec<Node> }
+pub struct Program { funcs: Vec<FnDef>, main: Vec<Node> }
+
+pub fn nd(kind: str, name: str, num: i64, sval: str, kids: Vec<Node>) -> Node {
+    Node { kind: kind.clone(), name: name.clone(), num: num, sval: sval.clone(), kids: kids.clone() }
+}
+pub fn n_num(v: i64) -> Node { nd("num", "", v, "", []) }
+pub fn n_var(n: str) -> Node { nd("var", n, 0, "", []) }
+pub fn n_bin(op: str, a: Node, b: Node) -> Node { nd("bin", op, 0, "", [a.clone(), b.clone()]) }
+pub fn n_call(n: str, args: Vec<Node>) -> Node { nd("call", n, 0, "", args) }
+pub fn n_ret(e: Node) -> Node { nd("return", "", 0, "", [e.clone()]) }
+
+// ---- canonical encoding (candidate binding.mjs parity) ----
+pub fn canon_str(s: str) -> str { "S:${json_escape(s)}" }
+pub fn canon_num(v: i64, raw: str) -> str {
+    if raw == "-0" { return "N:-0" }
+    if raw != "" { return "B:$raw" }
+    if v <= 9007199254740991 && v >= -9007199254740991 { return "N:$v" }
+    "B:$v"
+}
+pub fn canon_node(n: Node) -> str {
+    // object keys sorted, exactly as candidate AST shapes
+    match n.kind {
+        "num" => "O:{S:\"t\"=S:\"num\",S:\"v\"=${canon_num(n.num, n.sval)}}",
+        "var" => "O:{S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"var\"}",
+        "bin" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"op\"=${canon_str(n.name)},S:\"t\"=S:\"bin\"}",
+        "call" => "O:{S:\"args\"=${canon_nodes(n.kids.clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"call\"}",
+        "get" => "O:{S:\"arr\"=${canon_str(n.name)},S:\"i\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"get\"}",
+        "len" => "O:{S:\"arr\"=${canon_str(n.name)},S:\"t\"=S:\"len\"}",
+        "str" => "O:{S:\"t\"=S:\"str\",S:\"v\"=${canon_str(n.sval)}}",
+        "slen" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"slen\"}",
+        "sget" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"i\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"sget\"}",
+        "scat" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"scat\"}",
+        "seq" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"seq\"}",
+        "trap" => "O:{S:\"t\"=S:\"trap\",S:\"why\"=${canon_str(n.sval)}}",
+        "let" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"let\"}",
+        "set" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"set\"}",
+        "letarr" => "O:{S:\"cap\"=N:${n.num},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"letarr\"}",
+        "push" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"push\"}",
+        "setat" => "O:{S:\"e\"=${canon_node(n.kids[1].clone())},S:\"i\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"setat\"}",
+        "while" => "O:{S:\"body\"=${canon_nodes(n.kids[1].kids.clone())},S:\"c\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"while\"}",
+        "if" => "O:{S:\"c\"=${canon_node(n.kids[0].clone())},S:\"els\"=${canon_nodes(n.kids[2].kids.clone())},S:\"t\"=S:\"if\",S:\"then\"=${canon_nodes(n.kids[1].kids.clone())}}",
+        "return" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"return\"}",
+        "expr" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"expr\"}",
+        _ => "O:{S:\"t\"=${canon_str(n.kind)}}",
+    }
+}
+pub fn canon_nodes(nodes: Vec<Node>) -> str {
+    let out: str = "A:["
+    for i in 0..nodes.len() {
+        if i > 0 { out.push(",") }
+        out.push(canon_node(nodes[i].clone()))
+    }
+    out.push("]")
+    out
+}
+pub fn canon_program(prog: Program) -> str {
+    // funcs object keys sorted by name
+    let fs = prog.funcs.clone()
+    let i: u64 = 1
+    while i < fs.len() {
+        let j = i
+        while j > 0 && fs[j - 1].name > fs[j].name {
+            let tmp = fs[j - 1].clone()
+            fs[j - 1] = fs[j].clone()
+            fs[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    let fobj: str = "O:{"
+    for fi in 0..fs.len() {
+        if fi > 0 { fobj.push(",") }
+        fobj.push(canon_str(fs[fi].name))
+        fobj.push("=O:{S:\"body\"=")
+        fobj.push(canon_nodes(fs[fi].body.clone()))
+        fobj.push(",S:\"params\"=A:[")
+        for pi in 0..fs[fi].params.len() {
+            if pi > 0 { fobj.push(",") }
+            fobj.push(canon_str(fs[fi].params[pi]))
+        }
+        fobj.push("]}")
+    }
+    fobj.push("}")
+    "O:{S:\"funcs\"=$fobj,S:\"main\"=${canon_nodes(prog.main.clone())}}"
+}
+pub fn bind_token(prog: Program) -> str {
+    str_slice(sha256_str(canon_program(prog)), 0, 16)
+}
+
+// ---- stdlib as AST funcs (candidate stdlib.mjs parity) ----
+pub fn stdlib_funcs() -> Vec<FnDef> {
+    let out: Vec<FnDef> = []
+    out.push(FnDef { name: "std_min", params: ["a", "b"], body: [
+        nd("if", "", 0, "", [n_bin("<", n_var("a"), n_var("b")),
+            nd("block", "", 0, "", [n_ret(n_var("a"))]),
+            nd("block", "", 0, "", [])]),
+        n_ret(n_var("b")),
+    ] })
+    out.push(FnDef { name: "std_max", params: ["a", "b"], body: [
+        nd("if", "", 0, "", [n_bin(">", n_var("a"), n_var("b")),
+            nd("block", "", 0, "", [n_ret(n_var("a"))]),
+            nd("block", "", 0, "", [])]),
+        n_ret(n_var("b")),
+    ] })
+    out.push(FnDef { name: "std_abs", params: ["a"], body: [
+        nd("if", "", 0, "", [n_bin("<", n_var("a"), n_num(0)),
+            nd("block", "", 0, "", [n_ret(n_bin("-", n_num(0), n_var("a")))]),
+            nd("block", "", 0, "", [])]),
+        n_ret(n_var("a")),
+    ] })
+    out.push(FnDef { name: "std_sign", params: ["a"], body: [
+        nd("if", "", 0, "", [n_bin("<", n_var("a"), n_num(0)),
+            nd("block", "", 0, "", [n_ret(n_num(-1))]),
+            nd("block", "", 0, "", [])]),
+        nd("if", "", 0, "", [n_bin(">", n_var("a"), n_num(0)),
+            nd("block", "", 0, "", [n_ret(n_num(1))]),
+            nd("block", "", 0, "", [])]),
+        n_ret(n_num(0)),
+    ] })
+    out.push(FnDef { name: "std_clamp", params: ["x", "lo", "hi"], body: [
+        nd("if", "", 0, "", [n_bin(">", n_var("lo"), n_var("hi")),
+            nd("block", "", 0, "", [n_ret(nd("trap", "", 0, "clamp_lo_gt_hi", []))]),
+            nd("block", "", 0, "", [])]),
+        n_ret(n_call("std_min", [n_call("std_max", [n_var("x"), n_var("lo")]), n_var("hi")])),
+    ] })
+    out.push(FnDef { name: "std_gcd", params: ["a", "b"], body: [
+        nd("set", "a", 0, "", [n_call("std_abs", [n_var("a")])]),
+        nd("set", "b", 0, "", [n_call("std_abs", [n_var("b")])]),
+        nd("while", "", 0, "", [n_bin("!=", n_var("b"), n_num(0)),
+            nd("block", "", 0, "", [
+                nd("let", "t", 0, "", [n_var("b")]),
+                nd("set", "b", 0, "", [n_bin("%", n_var("a"), n_var("b"))]),
+                nd("set", "a", 0, "", [n_var("t")]),
+            ])]),
+        n_ret(n_var("a")),
+    ] })
+    out.push(FnDef { name: "std_powi", params: ["base", "e"], body: [
+        nd("if", "", 0, "", [n_bin("<", n_var("e"), n_num(0)),
+            nd("block", "", 0, "", [n_ret(nd("trap", "", 0, "powi_negative_exp", []))]),
+            nd("block", "", 0, "", [])]),
+        nd("let", "r", 0, "", [n_num(1)]),
+        nd("while", "", 0, "", [n_bin(">", n_var("e"), n_num(0)),
+            nd("block", "", 0, "", [
+                nd("set", "r", 0, "", [n_bin("*", n_var("r"), n_var("base"))]),
+                nd("set", "e", 0, "", [n_bin("-", n_var("e"), n_num(1))]),
+            ])]),
+        n_ret(n_var("r")),
+    ] })
+    out.push(FnDef { name: "std_sum", params: ["a"], body: [
+        nd("let", "s", 0, "", [n_num(0)]),
+        nd("let", "i", 0, "", [n_num(0)]),
+        nd("while", "", 0, "", [n_bin("<", n_var("i"), nd("len", "a", 0, "", [])),
+            nd("block", "", 0, "", [
+                nd("set", "s", 0, "", [n_bin("+", n_var("s"), nd("get", "a", 0, "", [n_var("i")]))]),
+                nd("set", "i", 0, "", [n_bin("+", n_var("i"), n_num(1))]),
+            ])]),
+        n_ret(n_var("s")),
+    ] })
+    out.push(FnDef { name: "std_countpos", params: ["a"], body: [
+        nd("let", "c", 0, "", [n_num(0)]),
+        nd("let", "i", 0, "", [n_num(0)]),
+        nd("while", "", 0, "", [n_bin("<", n_var("i"), nd("len", "a", 0, "", [])),
+            nd("block", "", 0, "", [
+                nd("if", "", 0, "", [n_bin(">", nd("get", "a", 0, "", [n_var("i")]), n_num(0)),
+                    nd("block", "", 0, "", [
+                        nd("set", "c", 0, "", [n_bin("+", n_var("c"), n_num(1))]),
+                    ]),
+                    nd("block", "", 0, "", [])]),
+                nd("set", "i", 0, "", [n_bin("+", n_var("i"), n_num(1))]),
+            ])]),
+        n_ret(n_var("c")),
+    ] })
+    out.push(FnDef { name: "std_maxarr", params: ["a"], body: [
+        nd("if", "", 0, "", [n_bin("==", nd("len", "a", 0, "", []), n_num(0)),
+            nd("block", "", 0, "", [n_ret(nd("trap", "", 0, "maxarr_empty", []))]),
+            nd("block", "", 0, "", [])]),
+        nd("let", "m", 0, "", [nd("get", "a", 0, "", [n_num(0)])]),
+        nd("let", "i", 0, "", [n_num(1)]),
+        nd("while", "", 0, "", [n_bin("<", n_var("i"), nd("len", "a", 0, "", [])),
+            nd("block", "", 0, "", [
+                nd("if", "", 0, "", [n_bin(">", nd("get", "a", 0, "", [n_var("i")]), n_var("m")),
+                    nd("block", "", 0, "", [
+                        nd("set", "m", 0, "", [nd("get", "a", 0, "", [n_var("i")])]),
+                    ]),
+                    nd("block", "", 0, "", [])]),
+                nd("set", "i", 0, "", [n_bin("+", n_var("i"), n_num(1))]),
+            ])]),
+        n_ret(n_var("m")),
+    ] })
+    out.push(FnDef { name: "std_contains", params: ["a", "x"], body: [
+        nd("let", "i", 0, "", [n_num(0)]),
+        nd("while", "", 0, "", [n_bin("<", n_var("i"), nd("len", "a", 0, "", [])),
+            nd("block", "", 0, "", [
+                nd("if", "", 0, "", [n_bin("==", nd("get", "a", 0, "", [n_var("i")]), n_var("x")),
+                    nd("block", "", 0, "", [n_ret(n_num(1))]),
+                    nd("block", "", 0, "", [])]),
+                nd("set", "i", 0, "", [n_bin("+", n_var("i"), n_num(1))]),
+            ])]),
+        n_ret(n_num(0)),
+    ] })
+    out
+}
+pub fn with_stdlib(prog: Program) -> Program fails { Err } {
+    let funcs = prog.funcs.clone()
+    for sf in stdlib_funcs() {
+        let exists = false
+        for f in funcs { if f.name == sf.name { exists = true } }
+        if exists {
+            // idempotent only if identical canonical body+params
+            let same = false
+            for f in funcs {
+                if f.name == sf.name
+                    && canon_nodes(f.body.clone()) == canon_nodes(sf.body.clone())
+                    && join_strs(f.params.clone(), ",") == join_strs(sf.params.clone(), ",") {
+                    same = true
+                }
+            }
+            if !same { fail .Msg("stdlib_collision:${sf.name}") }
+        } else {
+            funcs.push(sf.clone())
+        }
+    }
+    Program { funcs: funcs, main: prog.main.clone() }
+}
+
+// ---- tokenizer ----
+pub struct Tok { k: str, v: str, line: u64, col: u64 }
+pub fn syn_err(m: str, line: u64, col: u64) -> Err {
+    .Msg("syntax:$m@$line:$col")
+}
+pub fn tokenize(text: str) -> Vec<Tok> fails { Err } {
+    let bytes = std.bytes.of_str(text)
+    let toks: Vec<Tok> = []
+    let i: u64 = 0
+    let line: u64 = 1
+    let col: u64 = 1
+    // strip BOM
+    if bytes.len() >= 3 && bytes[0] == 239u8 && bytes[1] == 187u8 && bytes[2] == 191u8 {
+        i = 3
+    }
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == 32u8 || c == 9u8 || c == 13u8 { i += 1; col += 1; continue }
+        if c == 10u8 { i += 1; line += 1; col = 1; continue }
+        if c == 47u8 && i + 1 < bytes.len() && bytes[i + 1] == 47u8 {
+            while i < bytes.len() && bytes[i] != 10u8 { i += 1; col += 1 }
+            continue
+        }
+        let l0 = line
+        let c0 = col
+        if is_digit_b(c) {
+            let j = i
+            while j < bytes.len() && is_digit_b(bytes[j]) { j += 1 }
+            let raw = str_slice(text, i, j)
+            if raw.len() > 1 && raw.byte(0) == 48u8 {
+                fail syn_err("leading_zero_number", l0, c0)
+            }
+            if j < bytes.len() && (is_alpha_b(bytes[j]) || bytes[j] == 95u8) {
+                fail syn_err("bad_number", l0, c0)
+            }
+            col += j - i
+            i = j
+            toks.push(Tok { k: "num", v: raw, line: l0, col: c0 })
+            continue
+        }
+        if is_alpha_b(c) || c == 95u8 {
+            let j = i
+            while j < bytes.len()
+                && (is_alpha_b(bytes[j]) || is_digit_b(bytes[j]) || bytes[j] == 95u8) {
+                j += 1
+            }
+            let w = str_slice(text, i, j)
+            col += j - i
+            i = j
+            toks.push(Tok { k: "id", v: w, line: l0, col: c0 })
+            continue
+        }
+        if c == 34u8 {
+            i += 1
+            col += 1
+            let out = std.bytes.Bytes.new()
+            loop {
+                if i >= bytes.len() || bytes[i] == 10u8 {
+                    fail syn_err("unterminated_string", l0, c0)
+                }
+                let ch = bytes[i]
+                if ch == 34u8 { i += 1; col += 1; break }
+                if ch == 92u8 {
+                    if i + 1 >= bytes.len() {
+                        fail syn_err("unterminated_string", l0, c0)
+                    }
+                    let e = bytes[i + 1]
+                    if e == 117u8 {
+                        if i + 6 > bytes.len() {
+                            fail syn_err("bad_unicode_escape", line, col)
+                        }
+                        let cp: u64 = 0
+                        let bad = false
+                        for h in 0..4 {
+                            let hv = hex_val(bytes[i + 2 + h])
+                            if hv < 0 { bad = true }
+                            else { cp = cp * 16 + hv.to_u64() }
+                        }
+                        if bad { fail syn_err("bad_unicode_escape", line, col) }
+                        i += 6
+                        col += 6
+                        if cp >= 55296 && cp <= 56319 {
+                            if i + 6 > bytes.len() || bytes[i] != 92u8 || bytes[i + 1] != 117u8 {
+                                fail syn_err("lone_surrogate_escape", l0, c0)
+                            }
+                            let lo: u64 = 0
+                            let bad2 = false
+                            for h in 0..4 {
+                                let hv = hex_val(bytes[i + 2 + h])
+                                if hv < 0 { bad2 = true }
+                                else { lo = lo * 16 + hv.to_u64() }
+                            }
+                            if bad2 || lo < 56320 || lo > 57343 {
+                                fail syn_err("lone_surrogate_escape", l0, c0)
+                            }
+                            i += 6
+                            col += 6
+                            push_utf8(mut out, 65536 + (cp - 55296) * 1024 + (lo - 56320))
+                        } else if cp >= 56320 && cp <= 57343 {
+                            fail syn_err("lone_surrogate_escape", l0, c0)
+                        } else { push_utf8(mut out, cp) }
+                        continue
+                    }
+                    let mapped: i64 = -1
+                    if e == 34u8 { mapped = 34 }
+                    else if e == 92u8 { mapped = 92 }
+                    else if e == 110u8 { mapped = 10 }
+                    else if e == 114u8 { mapped = 13 }
+                    else if e == 116u8 { mapped = 9 }
+                    if mapped < 0 {
+                        let esc = str_slice(text, i, i + 2)
+                        fail syn_err("bad_escape:$esc", line, col)
+                    }
+                    out.push_byte(mapped.to_u8())
+                    i += 2
+                    col += 2
+                    continue
+                }
+                if ch < 32u8 { fail syn_err("control_char_in_string", line, col) }
+                // copy one UTF-8 codepoint
+                let clen: u64 = 1
+                if ch >= 240u8 { clen = 4 }
+                else if ch >= 224u8 { clen = 3 }
+                else if ch >= 192u8 { clen = 2 }
+                let t: u64 = 0
+                while t < clen && i + t < bytes.len() {
+                    out.push_byte(bytes[i + t])
+                    t += 1
+                }
+                i += clen
+                col += 1
+            }
+            toks.push(Tok { k: "str", v: out.to_str() ?? "", line: l0, col: c0 })
+            continue
+        }
+        let two = str_slice(text, i, i + 2)
+        if two == "==" || two == "!=" || two == "<=" || two == ">="
+            || two == "&&" || two == "||" {
+            i += 2
+            col += 2
+            toks.push(Tok { k: "punct", v: two, line: l0, col: c0 })
+            continue
+        }
+        if c < 128u8 && contains_sub("+-*/%<>=!(){}[],;", str_slice(text, i, i + 1)) {
+            toks.push(Tok { k: "punct", v: str_slice(text, i, i + 1), line: l0, col: c0 })
+            i += 1
+            col += 1
+            continue
+        }
+        let clen: u64 = 1
+        if c >= 240u8 { clen = 4 }
+        else if c >= 224u8 { clen = 3 }
+        else if c >= 192u8 { clen = 2 }
+        let bad = str_slice(text, i, i + clen)
+        fail syn_err("bad_token:$bad", l0, c0)
+    }
+    toks.push(Tok { k: "eof", v: "", line: line, col: col })
+    toks
+}
+
+// ---- parser ----
+pub struct Parser { toks: Vec<Tok>, pos: u64, nodes: u64 }
+pub fn p_peek(mut p: Parser) -> Tok { p.toks[p.pos].clone() }
+pub fn p_next(mut p: Parser) -> Tok {
+    let t = p.toks[p.pos].clone()
+    if p.pos + 1 < p.toks.len() { p.pos += 1 }
+    t
+}
+pub fn p_err(mut p: Parser, m: str) -> Err {
+    let t = p_peek(mut p)
+    syn_err(m, t.line, t.col)
+}
+pub fn p_node(mut p: Parser) fails { Err } {
+    p.nodes += 1
+    if p.nodes > 100000 { fail p_err(mut p, "too_many_nodes") }
+}
+pub fn is_punct(mut p: Parser, v: str) -> bool {
+    let t = p_peek(mut p)
+    t.k == "punct" && t.v == v
+}
+pub fn is_kw(mut p: Parser, v: str) -> bool {
+    let t = p_peek(mut p)
+    t.k == "id" && t.v == v
+}
+pub fn is_keyword(w: str) -> bool {
+    w == "fn" || w == "let" || w == "array" || w == "push" || w == "while"
+        || w == "if" || w == "else" || w == "return" || w == "true" || w == "false"
+}
+pub fn is_builtin(w: str) -> bool {
+    w == "len" || w == "slen" || w == "sget" || w == "scat" || w == "seq"
+        || w == "trap"
+}
+pub fn expect_punct(mut p: Parser, v: str) fails { Err } {
+    if !is_punct(mut p, v) { fail p_err(mut p, "expected:$v") }
+    let _ = p_next(mut p)
+}
+pub fn expect_name(mut p: Parser, what: str) -> str fails { Err } {
+    let t = p_next(mut p)
+    if t.k != "id" || is_keyword(t.v) {
+        fail syn_err("expected_$what", t.line, t.col)
+    }
+    if starts_with_at(t.v, 0, "__") {
+        fail syn_err("reserved_name:${t.v}", t.line, t.col)
+    }
+    if is_builtin(t.v) {
+        fail syn_err("builtin_name_reserved:${t.v}", t.line, t.col)
+    }
+    t.v
+}
+pub fn parse_block(mut p: Parser, depth: u64) -> Vec<Node> fails { Err } {
+    if depth > 200 { fail p_err(mut p, "too_deep") }
+    expect_punct(mut p, "{")?
+    let body: Vec<Node> = []
+    while !is_punct(mut p, "}") {
+        if p_peek(mut p).k == "eof" { fail p_err(mut p, "unterminated_block") }
+        body.push(parse_stmt(mut p, depth + 1)?)
+    }
+    let _ = p_next(mut p)
+    body
+}
+pub fn parse_stmt(mut p: Parser, depth: u64) -> Node fails { Err } {
+    p_node(mut p)?
+    if is_kw(mut p, "let") {
+        let _ = p_next(mut p)
+        let n = expect_name(mut p, "variable")?
+        expect_punct(mut p, "=")?
+        let e = parse_expr(mut p, depth, 0)?
+        expect_punct(mut p, ";")?
+        return nd("let", n, 0, "", [e])
+    }
+    if is_kw(mut p, "array") {
+        let _ = p_next(mut p)
+        let n = expect_name(mut p, "array")?
+        expect_punct(mut p, "(")?
+        let t = p_next(mut p)
+        if t.k != "num" || t.v.len() > 15 {
+            fail syn_err("array_cap_integer", t.line, t.col)
+        }
+        let cap = std.num.parse_i64(t.v) ?? -1
+        if cap < 0 { fail syn_err("array_cap_integer", t.line, t.col) }
+        expect_punct(mut p, ")")?
+        expect_punct(mut p, ";")?
+        return nd("letarr", n, cap, "", [])
+    }
+    if is_kw(mut p, "push") {
+        let _ = p_next(mut p)
+        expect_punct(mut p, "(")?
+        let n = expect_name(mut p, "array")?
+        expect_punct(mut p, ",")?
+        let e = parse_expr(mut p, depth, 0)?
+        expect_punct(mut p, ")")?
+        expect_punct(mut p, ";")?
+        return nd("push", n, 0, "", [e])
+    }
+    if is_kw(mut p, "while") {
+        let _ = p_next(mut p)
+        expect_punct(mut p, "(")?
+        let c = parse_expr(mut p, depth, 0)?
+        expect_punct(mut p, ")")?
+        let body = parse_block(mut p, depth)?
+        return nd("while", "", 0, "", [c, nd("block", "", 0, "", body)])
+    }
+    if is_kw(mut p, "if") {
+        let _ = p_next(mut p)
+        expect_punct(mut p, "(")?
+        let c = parse_expr(mut p, depth, 0)?
+        expect_punct(mut p, ")")?
+        let then = parse_block(mut p, depth)?
+        let els: Vec<Node> = []
+        if is_kw(mut p, "else") {
+            let _ = p_next(mut p)
+            if is_kw(mut p, "if") { els.push(parse_stmt(mut p, depth + 1)?) }
+            else { els = parse_block(mut p, depth)? }
+        }
+        return nd("if", "", 0, "", [c,
+            nd("block", "", 0, "", then), nd("block", "", 0, "", els)])
+    }
+    if is_kw(mut p, "return") {
+        let _ = p_next(mut p)
+        let e = parse_expr(mut p, depth, 0)?
+        expect_punct(mut p, ";")?
+        return nd("return", "", 0, "", [e.clone()])
+    }
+    let peek = p_peek(mut p)
+    if peek.k == "id" && !is_keyword(peek.v) {
+        let save = p.pos
+        let n = p_next(mut p).v
+        if starts_with_at(n, 0, "__") {
+            fail syn_err("reserved_name:$n", peek.line, peek.col)
+        }
+        if is_punct(mut p, "=") {
+            let _ = p_next(mut p)
+            let e = parse_expr(mut p, depth, 0)?
+            expect_punct(mut p, ";")?
+            return nd("set", n, 0, "", [e])
+        }
+        if is_punct(mut p, "[") {
+            let _ = p_next(mut p)
+            let idx = parse_expr(mut p, depth, 0)?
+            expect_punct(mut p, "]")?
+            if is_punct(mut p, "=") {
+                let _ = p_next(mut p)
+                let e = parse_expr(mut p, depth, 0)?
+                expect_punct(mut p, ";")?
+                return nd("setat", n, 0, "", [idx, e])
+            }
+            fail p_err(mut p, "expected:=_after_index")
+        }
+        p.pos = save
+    }
+    let e = parse_expr(mut p, depth, 0)?
+    expect_punct(mut p, ";")?
+    nd("expr", "", 0, "", [e])
+}
+pub fn prec_ops(level: u64) -> Vec<str> {
+    match level {
+        0 => ["||"],
+        1 => ["&&"],
+        2 => ["==", "!="],
+        3 => ["<", "<=", ">", ">="],
+        4 => ["+", "-"],
+        _ => ["*", "/", "%"],
+    }
+}
+pub fn parse_expr(mut p: Parser, depth: u64, level: u64) -> Node fails { Err } {
+    if depth > 200 { fail p_err(mut p, "too_deep") }
+    if level >= 6 { return parse_unary(mut p, depth)? }
+    let left = parse_expr(mut p, depth, level + 1)?
+    let chain: u64 = 0
+    loop {
+        let t = p_peek(mut p)
+        if t.k != "punct" { break }
+        let ops = prec_ops(level)
+        let hit = false
+        for op in ops { if op == t.v { hit = true } }
+        if !hit { break }
+        chain += 1
+        if depth + chain > 200 { fail p_err(mut p, "too_deep") }
+        let op = p_next(mut p).v
+        p_node(mut p)?
+        let right = parse_expr(mut p, depth + chain, level + 1)?
+        left = n_bin(op, left, right)
+    }
+    left
+}
+pub fn parse_unary(mut p: Parser, depth: u64) -> Node fails { Err } {
+    if is_punct(mut p, "-") {
+        let _ = p_next(mut p)
+        let e = parse_unary(mut p, depth + 1)?
+        p_node(mut p)?
+        if e.kind == "num" {
+            if e.sval != "" {
+                // big literal negated: raw digits with sign;
+                // double negation strips it (never "--digits")
+                if e.sval == "-0" { return n_num(0) }
+                if starts_with_at(e.sval, 0, "-") {
+                    return nd("num", "", 0,
+                        str_slice(e.sval, 1, e.sval.len()), [])
+                }
+                return nd("num", "", 0, "-${e.sval}", [])
+            }
+            if e.num == 0 { return nd("num", "", 0, "-0", []) }
+            return n_num(-e.num)
+        }
+        return n_bin("-", n_num(0), e)
+    }
+    if is_punct(mut p, "!") {
+        let _ = p_next(mut p)
+        p_node(mut p)?
+        let e = parse_unary(mut p, depth + 1)?
+        return n_bin("==", e, n_num(0))
+    }
+    parse_primary(mut p, depth)?
+}
+pub fn num_node(raw: str) -> Node {
+    // candidate: Number if <= 2^53-1 else BigInt
+    if raw.len() < 16 || (raw.len() == 16 && raw <= "9007199254740991") {
+        return n_num(std.num.parse_i64(raw) ?? 0)
+    }
+    let v: Option<i64> = try std.num.parse_i64(raw)
+    match v {
+        .Some(n) => nd("num", "", n, raw, []),
+        .None => nd("num", "", 0, raw, []),
+    }
+}
+pub fn parse_primary(mut p: Parser, depth: u64) -> Node fails { Err } {
+    p_node(mut p)?
+    let t = p_next(mut p)
+    if t.k == "num" { return num_node(t.v) }
+    if t.k == "str" { return nd("str", "", 0, t.v, []) }
+    if t.k == "punct" && t.v == "(" {
+        let e = parse_expr(mut p, depth + 1, 0)?
+        expect_punct(mut p, ")")?
+        return e
+    }
+    if t.k == "id" {
+        if t.v == "true" { return n_num(1) }
+        if t.v == "false" { return n_num(0) }
+        if is_keyword(t.v) {
+            fail syn_err("keyword_as_value:${t.v}", t.line, t.col)
+        }
+        if starts_with_at(t.v, 0, "__") {
+            fail syn_err("reserved_name:${t.v}", t.line, t.col)
+        }
+        if is_punct(mut p, "(") {
+            let _ = p_next(mut p)
+            let args: Vec<Node> = []
+            if !is_punct(mut p, ")") {
+                args.push(parse_expr(mut p, depth + 1, 0)?)
+                while is_punct(mut p, ",") {
+                    let _ = p_next(mut p)
+                    args.push(parse_expr(mut p, depth + 1, 0)?)
+                }
+            }
+            expect_punct(mut p, ")")?
+            if is_builtin(t.v) { return builtin_node(t, args)? }
+            return n_call(t.v, args)
+        }
+        if is_punct(mut p, "[") {
+            let _ = p_next(mut p)
+            let idx = parse_expr(mut p, depth + 1, 0)?
+            expect_punct(mut p, "]")?
+            return nd("get", t.v, 0, "", [idx])
+        }
+        return n_var(t.v)
+    }
+    fail syn_err("expected_expression", t.line, t.col)
+}
+pub fn builtin_node(t: Tok, args: Vec<Node>) -> Node fails { Err } {
+    let arity: u64 = 1
+    if t.v == "sget" || t.v == "scat" || t.v == "seq" { arity = 2 }
+    if args.len() != arity {
+        fail syn_err("builtin_arity:${t.v}", t.line, t.col)
+    }
+    match t.v {
+        "len" => {
+            if args[0].kind != "var" {
+                fail syn_err("len_needs_array_name", t.line, t.col)
+            }
+            nd("len", args[0].name.clone(), 0, "", [])
+        }
+        "slen" => nd("slen", "", 0, "", [args[0].clone()]),
+        "sget" => nd("sget", "", 0, "", [args[0].clone(), args[1].clone()]),
+        "scat" => nd("scat", "", 0, "", [args[0].clone(), args[1].clone()]),
+        "seq" => nd("seq", "", 0, "", [args[0].clone(), args[1].clone()]),
+        _ => {
+            if args[0].kind != "str" {
+                fail syn_err("trap_needs_string", t.line, t.col)
+            }
+            nd("trap", "", 0, args[0].sval.clone(), [])
+        }
+    }
+}
+pub fn parse_source(text: str, stdlib: bool) -> Program fails { Err } {
+    if text.len() > 262144 { fail syn_err("source_too_large", 1, 1) }
+    let toks = tokenize(text)?
+    let p = Parser { toks: toks, pos: 0, nodes: 0 }
+    let funcs: Vec<FnDef> = []
+    let main: Vec<Node> = []
+    while p_peek(mut p).k != "eof" {
+        if is_kw(mut p, "fn") {
+            let _ = p_next(mut p)
+            let name = expect_name(mut p, "function")?
+            for f in funcs {
+                if f.name == name { fail p_err(mut p, "duplicate_fn:$name") }
+            }
+            expect_punct(mut p, "(")?
+            let params: Vec<str> = []
+            if !is_punct(mut p, ")") {
+                params.push(expect_name(mut p, "param")?)
+                while is_punct(mut p, ",") {
+                    let _ = p_next(mut p)
+                    params.push(expect_name(mut p, "param")?)
+                }
+            }
+            expect_punct(mut p, ")")?
+            for a in 0..params.len() {
+                for b in a + 1..params.len() {
+                    if params[a] == params[b] {
+                        fail p_err(mut p, "duplicate_param:$name")
+                    }
+                }
+            }
+            let body = parse_block(mut p, 0)?
+            funcs.push(FnDef { name: name, params: params, body: body })
+        } else {
+            main.push(parse_stmt(mut p, 0)?)
+        }
+    }
+    if main.len() == 0 {
+        let t = p.toks[0].clone()
+        fail syn_err("main_required", t.line, t.col)
+    }
+    let prog = Program { funcs: funcs, main: main }
+    if stdlib { return with_stdlib(prog)? }
+    prog
+}
+
+test "t_parse_bind_shape" {
+    let prog = parse_source("let x = 1 + 2; return x;", false)?
+    assert prog.main.len() == 2
+    assert bind_token(prog).len() == 16
+}
+test "t_parse_stdlib_collision" {
+    let r = try parse_source("fn std_min(a, b) { return a; } return std_min(1, 2);", true)
+    assert r.is_err()
+}

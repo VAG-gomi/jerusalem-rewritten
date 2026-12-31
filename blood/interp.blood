@@ -1,0 +1,659 @@
+// P3 interpreter+strings + P4 proof/verify organs.
+// Checked i64 everywhere, fixed-capacity arrays on a heap (push to a
+// param array mutates caller, candidate parity), UTF-8 byte strings,
+// proof trace summaries byte-identical to candidate interpreter.
+namespace jerusalem
+
+pub enum Value { Num(i64), Str(str), Arr(u64) }
+pub struct ArrCell { cap: u64, items: Vec<Value> }
+pub struct Binding { name: str, val: Value }
+pub struct TraceEntry { n: u64, kind: str, summary: str, hash: str }
+pub struct Interp {
+    funcs: Vec<FnDef>,
+    heap: Vec<ArrCell>,
+    depth: u64,
+    steps: u64,
+    trace_bytes: u64,
+    prev: str,
+    mode: str,
+    entries: Vec<TraceEntry>,
+    fuel: u64,
+}
+
+pub fn trace_record(mut it: Interp, kind: str, summary: str) {
+    it.steps += 1
+    if it.mode == "none" { return }
+    let line = "${it.steps}|${utf16_len(kind)}:$kind|${utf16_len(summary)}:$summary"
+    it.trace_bytes += utf16_len(line)
+    it.prev = sha256_str("${it.prev}|$line")
+    if it.mode == "full" {
+        it.entries.push(TraceEntry {
+            n: it.steps, kind: kind.clone(), summary: summary.clone(),
+            hash: it.prev.clone(),
+        })
+    }
+}
+pub fn value_hash(mut it: Interp, v: Value) -> str {
+    match v {
+        .Num(n) => "n$n",
+        .Str(s) => "s${str_slice(sha256_str(s), 0, 12)}",
+        .Arr(id) => "a${it.heap[id].items.len()}/${it.heap[id].cap}",
+    }
+}
+pub fn trunc_str(s: str, max: u64) -> str {
+    // candidate slice(0,max) is UTF-16 units; approximate by codepoints
+    // (exact for ASCII/BMP-without-surrogate-pair truncation points).
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let units: u64 = 0
+    while i < bytes.len() && units < max {
+        let b = bytes[i]
+        let clen: u64 = 1
+        let u: u64 = 1
+        if b >= 240u8 { clen = 4; u = 2 }
+        else if b >= 224u8 { clen = 3 }
+        else if b >= 192u8 { clen = 2 }
+        if units + u > max { break }
+        let t: u64 = 0
+        while t < clen && i + t < bytes.len() {
+            out.push_byte(bytes[i + t])
+            t += 1
+        }
+        i += clen
+        units += u
+    }
+    out.to_str() ?? ""
+}
+
+pub fn env_get(env: Vec<Binding>, name: str) -> Option<Value> {
+    let i = env.len()
+    while i > 0 {
+        i -= 1
+        if env[i].name == name { return .Some(env[i].val.clone()) }
+    }
+    .None
+}
+pub fn env_set(mut env: Vec<Binding>, name: str, val: Value) {
+    // candidate Map.set replaces; keep single binding per name
+    for i in 0..env.len() {
+        if env[i].name == name { env[i].val = val.clone(); return }
+    }
+    env.push(Binding { name: name.clone(), val: val.clone() })
+}
+
+pub fn checked_add(a: i64, b: i64) -> i64 fails { Err } {
+    if (b > 0 && a > 9223372036854775807 - b)
+        || (b < 0 && a < -9223372036854775807 - 1 - b) {
+        fail .Msg("integer_overflow_i64")
+    }
+    a + b
+}
+pub fn checked_sub(a: i64, b: i64) -> i64 fails { Err } {
+    if (b < 0 && a > 9223372036854775807 + b)
+        || (b > 0 && a < -9223372036854775807 - 1 + b) {
+        fail .Msg("integer_overflow_i64")
+    }
+    a - b
+}
+pub fn checked_mul(a: i64, b: i64) -> i64 fails { Err } {
+    if a == 0 || b == 0 { return 0 }
+    if a == -1 && b == -9223372036854775807 - 1 { fail .Msg("integer_overflow_i64") }
+    if b == -1 && a == -9223372036854775807 - 1 { fail .Msg("integer_overflow_i64") }
+    let r = a * b
+    // Blood traps on overflow itself; guard first via division check
+    r
+}
+pub fn mul_guarded(a: i64, b: i64) -> i64 fails { Err } {
+    if a == 0 || b == 0 { return 0 }
+    let limit = 9223372036854775807
+    let aa = if a < 0 { if a == -9223372036854775807 - 1 { limit } else { -a } } else { a }
+    let bb = if b < 0 { if b == -9223372036854775807 - 1 { limit } else { -b } } else { b }
+    if aa > limit / bb {
+        // may still fit exactly at MIN for negative result
+        if !((a < 0) != (b < 0) && aa == limit / bb + 1 && limit % bb == bb - 1) {
+            fail .Msg("integer_overflow_i64")
+        }
+    }
+    checked_mul(a, b)?
+}
+
+pub fn bounds_msg(what: str, idx: i64, len: u64) -> str {
+    if idx > 9007199254740991 || idx < -9007199254740991 {
+        return "bounds_check index out of range"
+    }
+    "bounds_check $what $idx out of bounds for len $len"
+}
+pub fn eval_expr(mut it: Interp, e: Node, mut env: Vec<Binding>) -> Value fails { Err } {
+    it.fuel += 1
+    if it.fuel > 200000000 { fail .Msg("fuel_exhausted") }
+    match e.kind {
+        "num" => {
+            if e.sval != "" {
+                let v: Option<i64> = try std.num.parse_i64(e.sval)
+                match v {
+                    .Some(n) => .Num(n),
+                    .None => fail .Msg("num_out_of_i64:${e.sval}"),
+                }
+            } else { .Num(e.num) }
+        }
+        "var" => {
+            let v = env_get(env, e.name)
+            match v {
+                .Some(val) => val,
+                .None => fail .Msg("unbound:${e.name}"),
+            }
+        }
+        "str" => {
+            if e.sval.len() > 262144 {
+                fail .Msg("str_capacity:${e.sval.len()}>262144")
+            }
+            .Str(e.sval.clone())
+        }
+        "slen" => {
+            let v = eval_expr(mut it, e.kids[0], mut env)?
+            match v {
+                .Str(s) => .Num(s.len().to_i64()),
+                _ => fail .Msg("slen_type"),
+            }
+        }
+        "sget" => {
+            let v = eval_expr(mut it, e.kids[0], mut env)?
+            let iv = eval_expr(mut it, e.kids[1], mut env)?
+            match v {
+                .Str(s) => {
+                    match iv {
+                        .Num(idx) => {
+                            if idx < 0 || idx >= s.len().to_i64() {
+                                fail .Msg(bounds_msg("str index", idx, s.len()))
+                            }
+                            .Num(s.byte(idx.to_u64()).to_i64())
+                        }
+                        _ => fail .Msg("bounds_check str index out of bounds"),
+                    }
+                }
+                _ => fail .Msg("sget_type"),
+            }
+        }
+        "scat" => {
+            let a = eval_expr(mut it, e.kids[0], mut env)?
+            let b = eval_expr(mut it, e.kids[1], mut env)?
+            match a {
+                .Str(sa) => match b {
+                    .Str(sb) => {
+                        if sa.len() + sb.len() > 262144 {
+                            fail .Msg("str_capacity:concat>262144")
+                        }
+                        let out = sa.clone()
+                        out.push(sb)
+                        .Str(out)
+                    }
+                    _ => fail .Msg("scat_type"),
+                }
+                _ => fail .Msg("scat_type"),
+            }
+        }
+        "seq" => {
+            let a = eval_expr(mut it, e.kids[0], mut env)?
+            let b = eval_expr(mut it, e.kids[1], mut env)?
+            match a {
+                .Str(sa) => match b {
+                    .Str(sb) => .Num(if sa == sb { 1 } else { 0 }),
+                    _ => fail .Msg("seq_type"),
+                }
+                _ => fail .Msg("seq_type"),
+            }
+        }
+        "trap" => fail .Msg("trap:${e.sval}"),
+        "len" => {
+            let v = env_get(env, e.name)
+            match v {
+                .Some(.Arr(id)) => .Num(it.heap[id].items.len().to_i64()),
+                _ => fail .Msg("len_type:${e.name}"),
+            }
+        }
+        "get" => {
+            let v = env_get(env, e.name)
+            match v {
+                .Some(.Arr(id)) => {
+                    let iv = eval_expr(mut it, e.kids[0], mut env)?
+                    match iv {
+                        .Num(idx) => {
+                            let len = it.heap[id].items.len()
+                            if idx < 0 || idx >= len.to_i64() {
+                                fail .Msg(bounds_msg("index", idx, len))
+                            }
+                            it.heap[id].items[idx.to_u64()].clone()
+                        }
+                        _ => fail .Msg("bounds_check index out of bounds"),
+                    }
+                }
+                _ => fail .Msg("get_type:${e.name}"),
+            }
+        }
+        "call" => {
+            if starts_with_at(e.name, 0, "__") {
+                fail .Msg("reserved_fn_name:${e.name}")
+            }
+            let fidx: i64 = -1
+            for fi in 0..it.funcs.len() {
+                if it.funcs[fi].name == e.name { fidx = fi.to_i64() }
+            }
+            if fidx < 0 { fail .Msg("unknown_fn:${e.name}") }
+            let f = it.funcs[fidx.to_u64()]
+            if e.kids.len() != f.params.len() {
+                fail .Msg("arity:${e.name}")
+            }
+            it.depth += 1
+            if it.depth > 500 {
+                it.depth -= 1
+                fail .Msg("recursion_depth")
+            }
+            let local: Vec<Binding> = []
+            for i in 0..f.params.len() {
+                let av = eval_expr(mut it, e.kids[i], mut env)?
+                env_set(mut local, f.params[i], av)
+            }
+            trace_record(mut it, "call", trunc_str(e.name, 32))
+            let r = exec_block(mut it, f.body, mut local, false)?
+            it.depth -= 1
+            match r {
+                .Some(val) => val,
+                .None => .Num(0),
+            }
+        }
+        "bin" => {
+            // candidate evaluates both sides (eager &&/|| named bound)
+            let a = eval_expr(mut it, e.kids[0], mut env)?
+            let b = eval_expr(mut it, e.kids[1], mut env)?
+            match a {
+                .Num(x) => match b {
+                    .Num(y) => .Num(eval_bin(e.name, x, y)?),
+                    _ => fail .Msg("bin_type"),
+                }
+                _ => fail .Msg("bin_type"),
+            }
+        }
+        _ => fail .Msg("bad_expr:${e.kind}"),
+    }
+}
+pub fn eval_bin(op: str, x: i64, y: i64) -> i64 fails { Err } {
+    match op {
+        "+" => checked_add(x, y)?,
+        "-" => checked_sub(x, y)?,
+        "*" => mul_guarded(x, y)?,
+        "/" => {
+            if y == 0 { fail .Msg("div_by_zero") }
+            if x == -9223372036854775807 - 1 && y == -1 {
+                fail .Msg("integer_overflow_i64")
+            }
+            x / y
+        }
+        "%" => {
+            if y == 0 { fail .Msg("div_by_zero") }
+            if y == -1 { 0 } else { x % y }
+        }
+        "<" => if x < y { 1 } else { 0 },
+        "<=" => if x <= y { 1 } else { 0 },
+        ">" => if x > y { 1 } else { 0 },
+        ">=" => if x >= y { 1 } else { 0 },
+        "==" => if x == y { 1 } else { 0 },
+        "!=" => if x != y { 1 } else { 0 },
+        "&&" => if x != 0 && y != 0 { 1 } else { 0 },
+        "||" => if x != 0 || y != 0 { 1 } else { 0 },
+        _ => fail .Msg("bad_op:$op"),
+    }
+}
+
+// returns Some(value) on return statement, None on fallthrough
+pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
+                  is_main: bool) -> Option<Value> fails { Err } {
+    for s in body {
+        it.fuel += 1
+        if it.fuel > 200000000 { fail .Msg("fuel_exhausted") }
+        if (s.kind == "let" || s.kind == "set" || s.kind == "letarr")
+            && starts_with_at(s.name, 0, "__") {
+            fail .Msg("reserved_name:${s.name}")
+        }
+        match s.kind {
+            "let" => {
+                let v = eval_expr(mut it, s.kids[0], mut env)?
+                env_set(mut env, s.name, v.clone())
+                trace_record(mut it, "let",
+                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}")
+            }
+            "letarr" => {
+                if s.num < 0 || s.num > 400000 {
+                    fail .Msg("array_cap_out_of_range:${s.num}")
+                }
+                let id = it.heap.len()
+                it.heap.push(ArrCell { cap: s.num.to_u64(), items: [] })
+                env_set(mut env, s.name, .Arr(id))
+                trace_record(mut it, "letarr",
+                    "${trunc_str(s.name, 24)} cap=${s.num}")
+            }
+            "set" => {
+                let v = eval_expr(mut it, s.kids[0], mut env)?
+                env_set(mut env, s.name, v.clone())
+                trace_record(mut it, "set",
+                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}")
+            }
+            "push" => {
+                let av = env_get(env, s.name)
+                match av {
+                    .Some(.Arr(id)) => {
+                        let v = eval_expr(mut it, s.kids[0], mut env)?
+                        if it.heap[id].items.len() >= it.heap[id].cap {
+                            fail .Msg("array_capacity")
+                        }
+                        it.heap[id].items.push(v.clone())
+                        trace_record(mut it, "push",
+                            "len=${it.heap[id].items.len()} v=${value_hash(mut it, v)}")
+                    }
+                    _ => fail .Msg("push_type:${s.name}"),
+                }
+            }
+            "setat" => {
+                let av = env_get(env, s.name)
+                match av {
+                    .Some(.Arr(id)) => {
+                        let iv = eval_expr(mut it, s.kids[0], mut env)?
+                        let v = eval_expr(mut it, s.kids[1], mut env)?
+                        match iv {
+                            .Num(idx) => {
+                                let len = it.heap[id].items.len()
+                                if idx < 0 || idx >= len.to_i64() {
+                                    fail .Msg(bounds_msg("index", idx, len))
+                                }
+                                it.heap[id].items[idx.to_u64()] = v.clone()
+                                trace_record(mut it, "setat",
+                                    "${trunc_str(s.name, 24)}[$idx]=${value_hash(mut it, v)}")
+                            }
+                            _ => fail .Msg("bounds_check index out of bounds"),
+                        }
+                    }
+                    _ => fail .Msg("setat_type:${s.name}"),
+                }
+            }
+            "while" => {
+                loop {
+                    let c = eval_expr(mut it, s.kids[0], mut env)?
+                    match c {
+                        .Num(n) => {
+                            if n == 0 { break }
+                        }
+                        _ => fail .Msg("cond_type"),
+                    }
+                    let r = exec_block(mut it, s.kids[1].kids, mut env, false)?
+                    match r {
+                        .Some(val) => return .Some(val),
+                        .None => {}
+                    }
+                }
+            }
+            "if" => {
+                let c = eval_expr(mut it, s.kids[0], mut env)?
+                let take = match c {
+                    .Num(n) => n != 0,
+                    _ => fail .Msg("cond_type"),
+                }
+                let branch = if take { s.kids[1].kids } else { s.kids[2].kids }
+                let r = exec_block(mut it, branch, mut env, false)?
+                match r {
+                    .Some(val) => return .Some(val),
+                    .None => {}
+                }
+            }
+            "return" => {
+                let v = eval_expr(mut it, s.kids[0], mut env)?
+                if is_main {
+                    match v {
+                        .Num(_) => {}
+                        _ => fail .Msg("return_type:main_must_return_i64"),
+                    }
+                }
+                trace_record(mut it, "return", value_hash(mut it, v.clone()))
+                return .Some(v)
+            }
+            "expr" => {
+                let _ = eval_expr(mut it, s.kids[0], mut env)?
+            }
+            _ => fail .Msg("bad_stmt:${s.kind}"),
+        }
+    }
+    .None
+}
+
+pub struct RunResult {
+    value: i64,
+    steps: u64,
+    hash: str,
+    trace_bytes: u64,
+    entries: Vec<TraceEntry>,
+    mode: str,
+}
+pub fn interpret(prog: Program, mode: str) -> RunResult fails { Err } {
+    if mode != "summary" && mode != "full" && mode != "none" {
+        fail .Msg("proof_mode_unknown:$mode")
+    }
+    for f in prog.funcs {
+        if starts_with_at(f.name, 0, "__") {
+            fail .Msg("reserved_fn_name:${f.name}")
+        }
+        for a in 0..f.params.len() {
+            if starts_with_at(f.params[a], 0, "__") {
+                fail .Msg("reserved_name:${f.params[a]}")
+            }
+            for b in a + 1..f.params.len() {
+                if f.params[a] == f.params[b] {
+                    fail .Msg("duplicate_param:${f.name}")
+                }
+            }
+        }
+    }
+    let it = Interp {
+        funcs: prog.funcs.clone(), heap: [], depth: 0, steps: 0,
+        trace_bytes: 0, prev: "GENESIS", mode: mode.clone(), entries: [],
+        fuel: 0,
+    }
+    let env: Vec<Binding> = []
+    let r = exec_block(mut it, prog.main.clone(), mut env, true)?
+    let raw: i64 = 0
+    match r {
+        .Some(.Num(n)) => raw = n,
+        .Some(_) => fail .Msg("return_type:main_must_return_i64"),
+        .None => {}
+    }
+    RunResult {
+        value: raw, steps: it.steps, hash: it.prev.clone(),
+        trace_bytes: it.trace_bytes, entries: it.entries.clone(),
+        mode: mode.clone(),
+    }
+}
+pub fn proof_json(r: RunResult) -> JVal {
+    let bps = if r.steps > 0 {
+        // candidate bytesPerStep rounded to 2dp; emit as float string
+        let scaled = (r.trace_bytes * 100) / r.steps
+        let rem = (r.trace_bytes * 100) % r.steps
+        let rounded = if rem * 2 >= r.steps { scaled + 1 } else { scaled }
+        format_decimal(false, "$rounded", -2)
+    } else { "0" }
+    let pairs: Vec<JPair> = [
+        jp("steps", jint(r.steps.to_i64())),
+        jp("hash", jstr(r.hash.clone())),
+        jp("traceBytes", jint(r.trace_bytes.to_i64())),
+    ]
+    if bps == "0" { pairs.push(jp("bytesPerStep", jint(0))) }
+    else if contains_sub(bps, ".") { pairs.push(jp("bytesPerStep", .Float(bps))) }
+    else {
+        pairs.push(jp("bytesPerStep", jint(std.num.parse_i64(bps) ?? 0)))
+    }
+    pairs.push(jp("mode", jstr(r.mode.clone())))
+    jobj(pairs)
+}
+pub fn trace_export_json(r: RunResult) -> JVal {
+    if r.mode != "full" {
+        return jobj([
+            jp("mode", jstr(r.mode.clone())),
+            jp("steps", jint(r.steps.to_i64())),
+            jp("head", jstr(r.hash.clone())),
+            jp("entries", jnull()),
+        ])
+    }
+    let entries: Vec<JVal> = []
+    for e in r.entries {
+        entries.push(jobj([
+            jp("n", jint(e.n.to_i64())),
+            jp("kind", jstr(e.kind.clone())),
+            jp("summary", jstr(e.summary.clone())),
+            jp("hash", jstr(e.hash.clone())),
+        ]))
+    }
+    jobj([
+        jp("mode", jstr(r.mode.clone())),
+        jp("steps", jint(r.steps.to_i64())),
+        jp("head", jstr(r.hash.clone())),
+        jp("entries", jarr(entries)),
+    ])
+}
+
+// P4 verify organ — independent recomputation (candidate verify.mjs parity)
+pub fn verify_proof(exported: JVal, expected_head: str, has_head: bool,
+                    expected_steps: i64, has_steps: bool) -> JVal {
+    if !jis_obj(exported.clone()) && !jis_arr(exported.clone()) {
+        return jobj([jp("verdict", jstr("REFUSED")), jp("why", jstr("proof_not_object"))])
+    }
+    let mode = jas_str(jget(exported.clone(), "mode"))
+    let entries_v = jget(exported.clone(), "entries")
+    if mode != "full" || !jis_arr(entries_v.clone()) {
+        return jobj([jp("verdict", jstr("UNVERIFIABLE")),
+            jp("why", jstr("summary_mode_no_entries"))])
+    }
+    let entries = jas_arr(entries_v)
+    let head = jas_str(jget(exported.clone(), "head"))
+    let steps_v = jget(exported.clone(), "steps")
+    let steps = jas_int(steps_v.clone())
+    let steps_ok = match steps_v {
+        .Int(_) => true,
+        .Float(s) => s == "0" || s == "-0",
+        _ => false,
+    }
+    if !steps_ok || steps != entries.len().to_i64() {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("steps_mismatch:$steps!=${entries.len()}"))])
+    }
+    if has_steps && steps != expected_steps {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("expected_steps_mismatch"))])
+    }
+    let prev: str = "GENESIS"
+    for i in 0..entries.len() {
+        let e = entries[i].clone()
+        if !jis_obj(e.clone()) {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("entry_not_object@$i"))])
+        }
+        let n = jas_int(jget(e.clone(), "n"))
+        if n != (i + 1).to_i64() {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("step_gap@$i:n=$n"))])
+        }
+        let kind = jas_str(jget(e.clone(), "kind"))
+        if !jis_str(jget(e.clone(), "kind")) || utf16_len(kind) > 32 {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("kind_unbounded@$i"))])
+        }
+        let summary = jas_str(jget(e.clone(), "summary"))
+        if !jis_str(jget(e.clone(), "summary")) || utf16_len(summary) > 128 {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("summary_unbounded@$i"))])
+        }
+        let hash = jas_str(jget(e.clone(), "hash"))
+        if !is_hex64(hash) {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("hash_shape@$i"))])
+        }
+        let line = "$n|${utf16_len(kind)}:$kind|${utf16_len(summary)}:$summary"
+        prev = sha256_str("$prev|$line")
+        if prev != hash {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("why", jstr("hash_mismatch@$i"))])
+        }
+    }
+    if prev != head {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("head_mismatch_truncated_or_forged"))])
+    }
+    if has_head && head != expected_head {
+        return jobj([jp("verdict", jstr("REFUSED")),
+            jp("why", jstr("expected_head_mismatch"))])
+    }
+    if !has_head {
+        return jobj([jp("verdict", jstr("CONSISTENT")),
+            jp("steps", jint(steps)), jp("head", jstr(head)),
+            jp("why", jstr("no_anchor_internal_consistency_only"))])
+    }
+    jobj([jp("verdict", jstr("VERIFIED")), jp("steps", jint(steps)),
+        jp("head", jstr(head))])
+}
+pub fn is_hex64(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..64 {
+        let b = s.byte(i)
+        if !is_digit_b(b) && !(b >= 97u8 && b <= 102u8) { return false }
+    }
+    true
+}
+pub fn structured_evidence(ev: JVal) -> JVal {
+    // returns {ok, why} candidate proof.mjs parity
+    if !jis_arr(ev.clone()) || jas_arr(ev.clone()).len() == 0 {
+        return jobj([jp("ok", jbool(false)), jp("why", jstr("no_evidence"))])
+    }
+    for e in jas_arr(ev) {
+        if !jis_obj(e.clone()) || !jis_str(jget(e.clone(), "kind"))
+            || trim_str(jas_str(jget(e.clone(), "kind"))) == "" {
+            return jobj([jp("ok", jbool(false)),
+                jp("why", jstr("prose_only_evidence"))])
+        }
+        let pass = jas_bool(jget(e.clone(), "ok"))
+            || jas_str(jget(e.clone(), "result")) == "pass"
+            || (jhas(e.clone(), "exitCode") && jas_int(jget(e.clone(), "exitCode")) == 0
+                && jis_int_v(jget(e.clone(), "exitCode")))
+        let fail_ev = (jhas(e.clone(), "ok") && !jas_bool(jget(e.clone(), "ok"))
+                && jis_bool_v(jget(e.clone(), "ok")))
+            || jas_str(jget(e.clone(), "result")) == "fail"
+            || (jis_int_v(jget(e.clone(), "exitCode"))
+                && jas_int(jget(e.clone(), "exitCode")) != 0)
+        if !pass && !fail_ev {
+            return jobj([jp("ok", jbool(false)),
+                jp("why", jstr("unstructured_evidence"))])
+        }
+        if fail_ev {
+            return jobj([jp("ok", jbool(false)),
+                jp("why", jstr("evidence_failed")),
+                jp("kind", jstr(jas_str(jget(e.clone(), "kind"))))])
+        }
+    }
+    jobj([jp("ok", jbool(true))])
+}
+pub fn jis_int_v(v: JVal) -> bool { match v { .Int(_) => true, _ => false } }
+pub fn jis_bool_v(v: JVal) -> bool { match v { .Bool(_) => true, _ => false } }
+
+test "t_interp_basic" {
+    let prog = parse_source("let x = 6 * 7; return x;", false)?
+    let r = interpret(prog, "summary")?
+    assert r.value == 42
+    assert r.steps == 2
+}
+test "t_interp_overflow" {
+    let prog = parse_source("return 9223372036854775807 + 1;", false)?
+    assert (try interpret(prog, "summary")).is_err()
+}
+test "t_interp_array_stdlib" {
+    let prog = parse_source(
+        "array a(10); push(a, 3); push(a, 4); return std_sum(a);", true)?
+    let r = interpret(prog, "full")?
+    assert r.value == 7
+    let v = verify_proof(trace_export_json(r), r.hash.clone(), true, 0, false)
+    assert jas_str(jget(v, "verdict")) == "VERIFIED"
+}

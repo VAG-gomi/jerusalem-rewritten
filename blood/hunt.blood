@@ -1,0 +1,797 @@
+// P12 hunt-all organ in Blood: 10 kinds over Jerusalem source /
+// generic source text / html / claims + oracle CASES as data.
+// Candidate executed JS closures via node:vm (host-only surface);
+// oracle-as-data over Jerusalem functions is the pure form (named).
+// UNKNOWN abstain, NO_FINDINGS_BOUNDED never clean, unknowns+nextPrompt.
+namespace jerusalem
+
+pub fn hunt_kinds() -> Vec<str> {
+    ["logic", "safety", "type", "effect", "concurrency", "security",
+        "claims", "ui", "data", "performance"]
+}
+pub fn finding(kind: str, rule: str, evidence: str, cls: str) -> JVal {
+    jobj([jp("kind", jstr(kind)), jp("rule", jstr(rule)),
+        jp("line", jint(0)),
+        jp("evidence", jstr(trunc_str(trim_str(evidence), 200))),
+        jp("class", jstr(cls)), jp("layer", jstr("blood"))])
+}
+pub fn hunt_abstain(why: str, next: str) -> JVal {
+    let next_s = if next == "" {
+        "supply source/html/claims plus a spec/oracle, then re-run"
+    } else { next.clone() }
+    jobj([
+        jp("verdict", jstr("UNKNOWN")), jp("abstain", jbool(true)),
+        jp("detained", jbool(true)), jp("why", jstr(why.clone())),
+        jp("findings", jarr([])), jp("hypotheses", jarr([])),
+        jp("byKind", jobj([])),
+        jp("headline", jstr("UNKNOWN — not hunted, not clean")),
+        jp("unknowns", jarr([jobj([
+            jp("question", jstr(why.clone())),
+            jp("reason", jstr("unprobed or malformed hunt input")),
+            jp("next", jstr(next_s.clone()))])])),
+        jp("nextPrompt", jstr("Resolve UNKNOWN: $why — next: $next_s")),
+        jp("bound", jstr("UNKNOWN abstain/HOLD: unprobed is never PASS, never clean")),
+    ])
+}
+pub fn kind_of_category(cat: str) -> str {
+    match lower_str(cat) {
+        "value" => "logic", "logic" => "logic", "boundary" => "logic",
+        "type" => "type", "coercion" => "type",
+        "trap" => "safety", "safety" => "safety", "crash" => "safety",
+        "guard" => "safety",
+        "data" => "data", "roundtrip" => "data",
+        "serialization" => "data", "parse" => "data", "format" => "data",
+        "effect" => "effect", "purity" => "effect",
+        "cleanup" => "effect", "leak" => "effect",
+        "ordering" => "concurrency", "race" => "concurrency",
+        "concurrency" => "concurrency", "stale" => "concurrency",
+        "auth" => "security", "injection" => "security",
+        "escape" => "security", "security" => "security", "xss" => "security",
+        "claim" => "claims", "claims" => "claims",
+        "ui" => "ui", "accessibility" => "ui", "contrast" => "ui",
+        "scaling" => "performance", "performance" => "performance",
+        "complexity" => "performance",
+        _ => "logic",
+    }
+}
+
+// Run a Jerusalem fn with data args; returns {ok, value:JVal, error, steps,
+// mutated:bool} — value i64/str/array-of-scalars as JSON.
+pub fn call_jerusalem(source: str, fname: str, args: Vec<JVal>,
+                      stdlib: bool) -> JVal {
+    let parsed = try parse_source(ensure_main(source), stdlib)
+    let prog: Program = Program { funcs: [], main: [] }
+    match parsed {
+        .Ok(p) => prog = p,
+        .Err(e) => match e {
+            .Msg(m) => return jobj([jp("ok", jbool(false)),
+                jp("error", jstr(m)), jp("loadFailed", jbool(true))]),
+        },
+    }
+    let exists = false
+    for f in prog.funcs { if f.name == fname { exists = true } }
+    if !exists {
+        return jobj([jp("ok", jbool(false)), jp("missing", jbool(true)),
+            jp("error", jstr("$fname not defined by target"))])
+    }
+    // build main: array args via letarr/push, then return call
+    let main: Vec<Node> = []
+    let call_args: Vec<Node> = []
+    for ai in 0..args.len() {
+        let a = args[ai].clone()
+        if jis_arr(a.clone()) {
+            let aname = "arg$ai"
+            let items = jas_arr(a)
+            main.push(nd("letarr", aname.clone(),
+                (items.len() + 16).to_i64(), "", []))
+            for item in items {
+                main.push(nd("push", aname.clone(), 0, "",
+                    [literal_node(item)]))
+            }
+            call_args.push(n_var(aname))
+        } else {
+            call_args.push(literal_node(a))
+        }
+    }
+    main.push(n_ret(n_call(fname, call_args)))
+    let run_prog = Program { funcs: prog.funcs.clone(), main: main }
+    let it = Interp { funcs: run_prog.funcs.clone(), heap: [], depth: 0,
+        steps: 0, trace_bytes: 0, prev: "GENESIS", mode: "summary",
+        entries: [], fuel: 0 }
+    let env: Vec<Binding> = []
+    let result = try exec_block(mut it, run_prog.main, mut env, false)
+    match result {
+        .Ok(r) => {
+            let value = match r {
+                .Some(v) => value_to_json(mut it, v),
+                .None => jint(0),
+            }
+            // mutation: any arg array cell grew/shrank vs input
+            let mutated = false
+            let cell_idx: u64 = 0
+            for ai in 0..args.len() {
+                if jis_arr(args[ai].clone()) {
+                    if cell_idx < it.heap.len()
+                        && it.heap[cell_idx].items.len()
+                            != jas_arr(args[ai].clone()).len() {
+                        mutated = true
+                    }
+                    cell_idx += 1
+                }
+            }
+            jobj([jp("ok", jbool(true)), jp("value", value),
+                jp("steps", jint(it.steps.to_i64())),
+                jp("mutated", jbool(mutated))])
+        }
+        .Err(e) => match e {
+            .Msg(m) => jobj([jp("ok", jbool(false)),
+                jp("error", jstr(m)), jp("steps", jint(it.steps.to_i64()))]),
+        },
+    }
+}
+pub fn ensure_main(source: str) -> str {
+    // Jerusalem source for hunt may be fns only; candidate JS source
+    // will fail parse and fall to static detectors (named bound).
+    let out = source.clone()
+    out.push("\nreturn 0;\n")
+    out
+}
+pub fn literal_node(v: JVal) -> Node {
+    match v {
+        .Int(n) => n_num(n),
+        .Str(s) => nd("str", "", 0, s.clone(), []),
+        .Bool(b) => n_num(if b { 1 } else { 0 }),
+        _ => n_num(0),
+    }
+}
+pub fn value_to_json(mut it: Interp, v: Value) -> JVal {
+    match v {
+        .Num(n) => jint(n),
+        .Str(s) => jstr(s),
+        .Arr(id) => {
+            let items: Vec<JVal> = []
+            for item in it.heap[id].items {
+                items.push(value_to_json(mut it, item.clone()))
+            }
+            jarr(items)
+        }
+    }
+}
+pub fn json_eq(a: JVal, b: JVal) -> bool {
+    stringify_json(a, true) == stringify_json(b, true)
+}
+pub fn json_type(v: JVal) -> str {
+    match v {
+        .Null => "null",
+        .Bool(_) => "boolean",
+        .Int(_) => "number",
+        .Float(_) => "number",
+        .Str(_) => "string",
+        .Arr(_) => "array",
+        .Obj(_) => "object",
+    }
+}
+
+pub fn hunt_all(input: JVal) -> JVal {
+    if !jis_obj(input.clone()) {
+        return hunt_abstain(
+            "malformed huntAll input (plain object {source, html, claims, specText, oracle} required)", "")
+    }
+    let allowed: Vec<str> = ["source", "html", "claims", "specText",
+        "oracle", "stdlib"]
+    let extra = extra_fields(input.clone(), allowed)
+    if extra.len() > 0 {
+        return hunt_abstain(
+            "unrecognized huntAll fields: ${join_strs(extra, ", ")} (structured-only)", "")
+    }
+    let source = jas_str(jget(input.clone(), "source"))
+    let html = jas_str(jget(input.clone(), "html"))
+    let spec_text = jas_str(jget(input.clone(), "specText"))
+    let claims = jas_arr(jget(input.clone(), "claims"))
+    let oracle = jget(input.clone(), "oracle")
+    let has_oracle = jis_obj(oracle.clone())
+    if (jhas(input.clone(), "source") && !jis_str(jget(input.clone(), "source")))
+        || (jhas(input.clone(), "html") && !jis_str(jget(input.clone(), "html")))
+        || (jhas(input.clone(), "specText") && !jis_str(jget(input.clone(), "specText")))
+        || (jhas(input.clone(), "claims") && !jis_arr(jget(input.clone(), "claims")))
+        || (jhas(input.clone(), "oracle") && !jis_null(oracle.clone())
+            && !has_oracle) {
+        return hunt_abstain(
+            "malformed huntAll field types (source/html/specText strings, claims array, oracle object|null)", "")
+    }
+    if trim_str(source) == "" && trim_str(html) == "" && claims.len() == 0
+        && !has_oracle {
+        return hunt_abstain(
+            "nothing supplied to hunt: execution and shape both UNKNOWN",
+            "supply source/html/claims and a spec/oracle per target, then re-run")
+    }
+    let stdlib = jas_bool(jget(input.clone(), "stdlib"))
+    let findings: Vec<JVal> = []
+    let hypotheses: Vec<JVal> = []
+    let oracle_ran = false
+    let oracle_bound: str = "no oracle supplied: execution UNKNOWN, not clean"
+    let parse_bound: str = ""
+
+    // --- oracle cases over Jerusalem fns ---
+    if has_oracle {
+        let fname = jas_str(jget(oracle.clone(), "fn"))
+        let cases = jas_arr(jget(oracle.clone(), "cases"))
+        if fname != "" && cases.len() > 0 {
+            oracle_ran = true
+            oracle_bound = "oracle coverage is finite by construction"
+            for ci in 0..cases.len() {
+                let c = cases[ci].clone()
+                let args = jas_arr(jget(c.clone(), "input"))
+                let category = jas_str(jget(c.clone(), "category"))
+                let kind = kind_of_category(
+                    if category == "" { "value" } else { category })
+                let r = call_jerusalem(source, fname, args.clone(), stdlib)
+                if jas_bool(jget(r.clone(), "missing")) {
+                    findings.push(finding("logic", "oracle-fn-missing",
+                        "$fname not defined by target", "EDGE"))
+                    break
+                }
+                if jas_bool(jget(r.clone(), "loadFailed")) {
+                    findings.push(finding("safety", "oracle-load-failed",
+                        jas_str(jget(r.clone(), "error")), "EDGE"))
+                    oracle_ran = false
+                    oracle_bound = "target did not load under oracle: execution UNKNOWN"
+                    break
+                }
+                if jas_bool(jget(c.clone(), "expectThrow")) {
+                    if jas_bool(jget(r.clone(), "ok")) {
+                        findings.push(finding("safety",
+                            "expected-trap-missing",
+                            "case $ci did not throw (got ${stringify_json(jget(r.clone(), "value"), false)})",
+                            "REAL"))
+                    }
+                    continue
+                }
+                if !jas_bool(jget(r.clone(), "ok")) {
+                    let k = if kind == "logic" { "safety" } else { kind.clone() }
+                    findings.push(finding(k, "oracle-trap",
+                        "case $ci trapped: ${jas_str(jget(r.clone(), "error"))}",
+                        "REAL"))
+                    continue
+                }
+                if jas_bool(jget(oracle.clone(), "pure"))
+                    && jas_bool(jget(r.clone(), "mutated")) {
+                    findings.push(finding("effect", "pure-mutates-input",
+                        "case $ci mutated its input array", "REAL"))
+                }
+                if jhas(c.clone(), "expectType") {
+                    let want = jas_str(jget(c.clone(), "expectType"))
+                    let got_t = json_type(jget(r.clone(), "value"))
+                    if want != got_t {
+                        findings.push(finding("type", "expect-type",
+                            "case $ci expected type $want got $got_t (${stringify_json(jget(r.clone(), "value"), false)})",
+                            "REAL"))
+                        continue
+                    }
+                }
+                if jhas(c.clone(), "expect")
+                    && !json_eq(jget(r.clone(), "value"),
+                        jget(c.clone(), "expect")) {
+                    findings.push(finding(kind, "oracle-mismatch",
+                        "case $ci expected ${stringify_json(jget(c.clone(), "expect"), false)} got ${stringify_json(jget(r.clone(), "value"), false)}",
+                        "REAL"))
+                }
+            }
+        }
+        // roundtrip
+        let rt = jget(oracle.clone(), "roundtrip")
+        if jis_obj(rt.clone()) {
+            oracle_ran = true
+            oracle_bound = "oracle coverage is finite by construction"
+            let encode = jas_str(jget(rt.clone(), "encode"))
+            let decode = jas_str(jget(rt.clone(), "decode"))
+            for sample in jas_arr(jget(rt.clone(), "samples")) {
+                let enc = call_jerusalem(source, encode, [sample.clone()],
+                    stdlib)
+                if !jas_bool(jget(enc.clone(), "ok")) {
+                    findings.push(finding("data", "roundtrip-encode-trap",
+                        jas_str(jget(enc.clone(), "error")), "REAL"))
+                    continue
+                }
+                let dec = call_jerusalem(source, decode,
+                    [jget(enc.clone(), "value")], stdlib)
+                if !jas_bool(jget(dec.clone(), "ok")) {
+                    findings.push(finding("data", "roundtrip-decode-trap",
+                        jas_str(jget(dec.clone(), "error")), "REAL"))
+                } else if !json_eq(jget(dec.clone(), "value"), sample.clone()) {
+                    findings.push(finding("data", "roundtrip-loss",
+                        "sample ${stringify_json(sample, false)} roundtripped to ${stringify_json(jget(dec.clone(), "value"), false)}",
+                        "REAL"))
+                }
+            }
+        }
+        // scaling by proof steps (deterministic, not wall clock)
+        let scaling = jget(oracle.clone(), "scaling")
+        if jis_obj(scaling.clone()) {
+            oracle_ran = true
+            oracle_bound = "oracle coverage is finite by construction"
+            let sfn = jas_str(jget(scaling.clone(), "fn"))
+            let sizes = jas_arr(jget(scaling.clone(), "sizes"))
+            let max_ratio = jas_int(jget(scaling.clone(), "maxRatio"))
+            if sfn != "" && sizes.len() >= 2 {
+                let steps: Vec<i64> = []
+                for sz in sizes {
+                    let n = jas_int(sz)
+                    let arr: Vec<JVal> = []
+                    for i in 0..n.to_u64() { arr.push(jint(i.to_i64())) }
+                    let r = call_jerusalem(source, sfn, [jarr(arr)], stdlib)
+                    steps.push(jas_int(jget(r.clone(), "steps")))
+                }
+                let first = steps[0]
+                let last = steps[steps.len() - 1]
+                if first > 0 && max_ratio > 0 && last > first * max_ratio {
+                    findings.push(finding("performance", "scaling-steps",
+                        "steps $first -> $last exceeds ratio $max_ratio",
+                        "EDGE"))
+                }
+            }
+        }
+    }
+
+    // --- static detectors over source text / AST ---
+    static_hunt(source, spec_text, mut findings, mut hypotheses)
+    // --- html detectors ---
+    html_hunt(html, mut findings)
+    // --- claims detectors ---
+    for claim in claims {
+        claims_hunt(claim, mut findings)
+    }
+
+    // dedupe findings by kind+rule+evidence
+    let deduped: Vec<JVal> = []
+    for f in findings {
+        let key = "${jas_str(jget(f.clone(), "kind"))}|${jas_str(jget(f.clone(), "rule"))}|${jas_str(jget(f.clone(), "evidence"))}"
+        let seen = false
+        for d in deduped {
+            if "${jas_str(jget(d.clone(), "kind"))}|${jas_str(jget(d.clone(), "rule"))}|${jas_str(jget(d.clone(), "evidence"))}" == key {
+                seen = true
+            }
+        }
+        if !seen { deduped.push(f.clone()) }
+    }
+    let by_kind_pairs: Vec<JPair> = []
+    for kind in hunt_kinds() {
+        let items: Vec<JVal> = []
+        for f in deduped {
+            if jas_str(jget(f.clone(), "kind")) == kind {
+                items.push(f.clone())
+            }
+        }
+        by_kind_pairs.push(jp(kind, jarr(items)))
+    }
+    let real_n: i64 = 0
+    let edge_n: i64 = 0
+    for f in deduped {
+        if jas_str(jget(f.clone(), "class")) == "REAL" { real_n += 1 }
+        else if jas_str(jget(f.clone(), "class")) == "EDGE" { edge_n += 1 }
+    }
+    let unknowns: Vec<JVal> = []
+    if !oracle_ran {
+        unknowns.push(jobj([jp("question", jstr(oracle_bound.clone())),
+            jp("reason", jstr("no executed oracle evidence; static shape only")),
+            jp("next", jstr("supply oracle cases/property/scenarios per target so logic/claims become decidable"))]))
+    } else {
+        unknowns.push(jobj([jp("loadBearing", jbool(false)),
+            jp("question", jstr(oracle_bound.clone())),
+            jp("reason", jstr("oracle coverage is finite by construction")),
+            jp("next", jstr("widen oracle coverage or accept the bound in writing; never claim unprobed behaviour"))]))
+    }
+    let verdict = if deduped.len() > 0 { "FINDINGS" }
+        else { "NO_FINDINGS_BOUNDED" }
+    let next_prompt = if !oracle_ran {
+        "Resolve UNKNOWN: $oracle_bound — next: supply oracle cases/property/scenarios per target so logic/claims become decidable"
+    } else if deduped.len() > 0 {
+        "Fix + re-verify ${deduped.len()} finding(s) (finder != judge), then fresh blind cycle — burned sets never re-scored"
+    } else if hypotheses.len() > 0 {
+        "Reproduce or refute ${hypotheses.len()} THEORETICAL hypotheses (never counted) before owner eye"
+    } else {
+        "No findings within supplied spec/oracle coverage — park for owner eye, or widen the oracle / run a harder fresh blind cycle; absence is not proof"
+    }
+    jobj([
+        jp("verdict", jstr(verdict)), jp("abstain", jbool(false)),
+        jp("findings", jarr(deduped)), jp("hypotheses", jarr(hypotheses)),
+        jp("byKind", jobj(by_kind_pairs)),
+        jp("headline", jstr("$real_n REAL + $edge_n EDGE + ${hypotheses.len()} hypotheses")),
+        jp("parseBound", jstr(parse_bound)),
+        jp("oracleBound", jstr(oracle_bound)),
+        jp("oracleRan", jbool(oracle_ran)),
+        jp("unknowns", jarr(unknowns)),
+        jp("nextPrompt", jstr(next_prompt)),
+        jp("bound", jstr("oracle proves only supplied spec coverage; unprobed = UNKNOWN")),
+    ])
+}
+pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
+                   mut hypotheses: Vec<JVal>) {
+    if trim_str(source) == "" { return }
+    let low = lower_str(source)
+    // security sinks (generic source text)
+    if contains_sub(source, ".innerHTML") && contains_sub(source, "=")
+        && !contains_sub(source, "textContent") {
+        findings.push(finding("security", "innerhtml-sink",
+            "innerHTML assigned from input (XSS sink)", "REAL"))
+    }
+    if contains_sub(source, "eval(") {
+        findings.push(finding("security", "eval-sink",
+            "eval() on dynamic input", "REAL"))
+    }
+    if contains_sub(source, "document.write") {
+        findings.push(finding("security", "document-write",
+            "document.write sink", "REAL"))
+    }
+    if (contains_sub(low, "select ") || contains_sub(low, "insert ")
+            || contains_sub(low, "update ") || contains_sub(low, "delete "))
+        && (contains_sub(source, "+") || contains_sub(source, "$")) {
+        findings.push(finding("security", "sql-concat",
+            "SQL string concatenation", "REAL"))
+    }
+    if contains_sub(source, "catch {}") || contains_sub(source, "catch{}")
+        || contains_sub(source, "catch (e) {}")
+        || contains_sub(source, "catch(e){}") {
+        findings.push(finding("safety", "empty-catch-swallow",
+            "empty catch swallows error", "REAL"))
+        findings.push(finding("effect", "swallowed-error",
+            "empty catch swallows error", "REAL"))
+    }
+    if contains_sub(source, "Math.random()")
+        && (contains_sub(low, "token") || contains_sub(low, "secret")
+            || contains_sub(low, "password") || contains_sub(low, "session")
+            || contains_sub(low, "otp") || contains_sub(low, "auth")) {
+        findings.push(finding("security", "weak-random-secret",
+            "Math.random for secret", "REAL"))
+    }
+    // concurrency: await + shared assignment without guard token
+    if contains_sub(source, "await")
+        && !contains_sub(low, "token") && !contains_sub(low, "generation")
+        && !contains_sub(low, "sequence") {
+        findings.push(finding("concurrency", "stale-await-unguarded",
+            "awaited result assigned without staleness guard", "EDGE"))
+    }
+    // performance: includes/indexOf inside loop text
+    if (contains_sub(source, ".includes(") || contains_sub(source, ".indexOf("))
+        && (contains_sub(source, "for ") || contains_sub(source, "for(")
+            || contains_sub(source, "while")) {
+        findings.push(finding("performance", "linear-scan-in-loop",
+            "linear scan inside loop (quadratic shape)", "EDGE"))
+    }
+    // data: JSON roundtrip dropping fields shape
+    if contains_sub(source, "JSON.stringify({")
+        && contains_sub(source, "JSON.parse") {
+        hypotheses.push(finding("data", "partial-serialize",
+            "serialize picks subset of fields; roundtrip may drop data",
+            "THEORETICAL"))
+    }
+    // Jerusalem AST shapes
+    let parsed = try parse_source(ensure_main(source), false)
+    match parsed {
+        .Ok(prog) => ast_hunt(prog, mut findings, mut hypotheses),
+        .Err(_) => {
+            // generic source: type coercion shape '10' + 5
+            if contains_sub(source, "' + ") || contains_sub(source, "\" + ")
+                || contains_sub(source, "+ '") {
+                hypotheses.push(finding("type", "string-number-concat",
+                    "string + number concatenation shape", "THEORETICAL"))
+            }
+        }
+    }
+    let _ = spec_text
+}
+pub fn ast_hunt(prog: Program, mut findings: Vec<JVal>,
+                mut hypotheses: Vec<JVal>) {
+    for f in prog.funcs {
+        ast_walk(f.body.clone(), f.params.clone(), mut findings,
+            mut hypotheses, 0)
+    }
+    ast_walk(prog.main.clone(), [], mut findings, mut hypotheses, 0)
+}
+pub fn ast_walk(nodes: Vec<Node>, params: Vec<str>,
+                mut findings: Vec<JVal>, mut hypotheses: Vec<JVal>,
+                loop_depth: u64) {
+    for n in nodes {
+        if n.kind == "bin" && (n.name == "+" || n.name == "-" || n.name == "*"
+                || n.name == "/" || n.name == "%") {
+            if n.kids[0].kind == "str" || n.kids[1].kind == "str" {
+                findings.push(finding("type", "string-arithmetic",
+                    "string literal in arithmetic (${n.name}) traps bin_type",
+                    "REAL"))
+            }
+            if (n.name == "/" || n.name == "%")
+                && n.kids[1].kind == "num" && n.kids[1].num == 0 {
+                findings.push(finding("safety", "div-by-literal-zero",
+                    "division by literal zero traps", "REAL"))
+            }
+        }
+        if n.kind == "push" && contains_str(params, n.name) {
+            findings.push(finding("effect", "push-to-param",
+                "push mutates caller array ${n.name}", "EDGE"))
+        }
+        if n.kind == "while" {
+            // nested while = quadratic shape hypothesis
+            if loop_depth >= 1 {
+                hypotheses.push(finding("performance", "nested-loop",
+                    "nested while loops (quadratic shape)", "THEORETICAL"))
+            }
+            ast_walk(n.kids[1].kids.clone(), params.clone(), mut findings,
+                mut hypotheses, loop_depth + 1)
+            continue
+        }
+        if n.kind == "if" {
+            ast_walk(n.kids[1].kids.clone(), params.clone(), mut findings,
+                mut hypotheses, loop_depth)
+            ast_walk(n.kids[2].kids.clone(), params.clone(), mut findings,
+                mut hypotheses, loop_depth)
+            continue
+        }
+        if n.kids.len() > 0 {
+            ast_walk(n.kids.clone(), params.clone(), mut findings,
+                mut hypotheses, loop_depth)
+        }
+    }
+}
+pub fn norm_color(v: str) -> str {
+    let t = trim_str(v)
+    if t.len() == 4 && t.byte(0) == 35u8 {
+        // #rgb -> #rrggbb
+        return "#${str_slice(t,1,2)}${str_slice(t,1,2)}${str_slice(t,2,3)}${str_slice(t,2,3)}${str_slice(t,3,4)}${str_slice(t,3,4)}"
+    }
+    t
+}
+pub fn style_value_spaced(line: str, prop: str) -> str {
+    // prop without colon; allows "color : #fff"
+    let at = find_sub(line, prop)
+    if at < 0 { return "" }
+    // background must not match background-color handled by caller order
+    let rest = trim_str(str_slice(line, at.to_u64() + prop.len(), line.len()))
+    if !starts_with_at(rest, 0, ":") { return "" }
+    let rest = str_slice(rest, 1, rest.len())
+    let stop = rest.len()
+    for sep in [";", "\"", "'"] {
+        let e = find_sub(rest, sep)
+        if e >= 0 && e.to_u64() < stop { stop = e.to_u64() }
+    }
+    norm_color(str_slice(rest, 0, stop))
+}
+pub fn html_hunt(html: str, mut findings: Vec<JVal>) {
+    if trim_str(html) == "" { return }
+    let low = lower_str(html)
+    if contains_sub(low, "<img") && !contains_sub(low, "alt=") {
+        findings.push(finding("ui", "img-no-alt",
+            "img without alt text", "EDGE"))
+    }
+    if contains_sub(low, "<input") && !contains_sub(low, "<label")
+        && !contains_sub(low, "aria-label") {
+        findings.push(finding("ui", "input-no-label",
+            "input without label", "EDGE"))
+    }
+    if (contains_sub(low, "<script>") || contains_sub(low, "<script "))
+        && !contains_sub(low, "<script src") {
+        findings.push(finding("security", "inline-script",
+            "inline script in html", "EDGE"))
+    }
+    let lines = split_lines(low)
+    for line in lines {
+        // invisible text: color == background on same element
+        let segs = split_on(line, 60u8)
+        for seg in segs {
+            let color = style_value_spaced(seg, "color")
+            let bg = style_value_spaced(seg, "background-color")
+            let bg2 = if bg != "" { bg }
+                else { style_value_spaced(seg, "background") }
+            if color != "" && bg2 != "" && color == bg2 {
+                findings.push(finding("ui", "invisible-text-contrast",
+                    "text color equals background ($color)", "REAL"))
+            }
+        }
+        if contains_sub(line, "<a") && contains_sub(line, "href") {
+            let at = find_sub(line, "href")
+            let rest = trim_str(str_slice(line, at.to_u64() + 4, line.len()))
+            if starts_with_at(rest, 0, "=") {
+                let rest = trim_str(str_slice(rest, 1, rest.len()))
+                if starts_with_at(rest, 0, "\"")
+                    || starts_with_at(rest, 0, "'") {
+                    let rest = trim_str(str_slice(rest, 1, rest.len()))
+                    if starts_with_at(rest, 0, "javascript:") {
+                        findings.push(finding("security",
+                            "javascript-href",
+                            "javascript: href in html", "REAL"))
+                    }
+                    if starts_with_at(rest, 0, "#\"")
+                        || starts_with_at(rest, 0, "#'") {
+                        findings.push(finding("ui", "dead-link",
+                            "dead # link", "EDGE"))
+                    }
+                }
+            }
+            if contains_sub(line, "target=")
+                && contains_sub(line, "_blank")
+                && !contains_sub(line, "noopener") {
+                findings.push(finding("security",
+                    "target-blank-no-noopener",
+                    "target _blank without noopener", "EDGE"))
+            }
+        }
+        if contains_sub(line, "<div") && contains_sub(line, "onclick")
+            && !contains_sub(line, "role=") && !contains_sub(line, "role =") {
+            findings.push(finding("ui", "click-div-no-role",
+                "clickable div without role", "REAL"))
+        }
+        if (contains_sub(line, "role=\"button\"")
+                || contains_sub(line, "role='button'")
+                || contains_sub(line, "role = \"button\""))
+            && !contains_sub(line, "tabindex") {
+            findings.push(finding("ui", "role-button-no-keyboard",
+                "role=button without tabindex", "EDGE"))
+        }
+        if contains_sub(line, "<button") && contains_sub(line, "</button>")
+            && !contains_sub(line, "aria-label") {
+            let at = find_sub(line, ">")
+            let end = find_sub(line, "</button>")
+            if at >= 0 && end > at + 1 {
+                let inner = trim_str(str_slice(line, at.to_u64() + 1,
+                    end.to_u64()))
+                if inner == "" {
+                    findings.push(finding("ui", "button-no-label",
+                        "button without label", "REAL"))
+                }
+            }
+        }
+        if contains_sub(line, "tabindex") {
+            let at = find_sub(line, "tabindex")
+            let rest = trim_str(str_slice(line, at.to_u64() + 8, line.len()))
+            if starts_with_at(rest, 0, "=") {
+                let rest = trim_str(str_slice(rest, 1, rest.len()))
+                let rest = if starts_with_at(rest, 0, "\"")
+                    || starts_with_at(rest, 0, "'") {
+                    str_slice(rest, 1, rest.len())
+                } else { rest.clone() }
+                if rest.len() > 0 && rest.byte(0) >= 49u8
+                    && rest.byte(0) <= 57u8 {
+                    findings.push(finding("ui", "positive-tabindex",
+                        "positive tabindex", "EDGE"))
+                }
+            }
+        }
+    }
+}
+pub fn split_on(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur: str = ""
+    let bytes = std.bytes.of_str(s)
+    for i in 0..bytes.len() {
+        if bytes[i] == sep {
+            out.push(cur.clone())
+            cur = ""
+        } else {
+            cur.push(str_slice(s, i, i + 1))
+        }
+    }
+    out.push(cur)
+    out
+}
+pub fn split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur: str = ""
+    let bytes = std.bytes.of_str(s)
+    for i in 0..bytes.len() {
+        if bytes[i] == 10u8 {
+            out.push(cur.clone())
+            cur = ""
+        } else {
+            cur.push(str_slice(s, i, i + 1))
+        }
+    }
+    out.push(cur)
+    out
+}
+pub fn style_value(low_html: str, prop: str) -> str {
+    let at = find_sub(low_html, prop)
+    if at < 0 { return "" }
+    // avoid background matching inside background-color for "background:"
+    let start = at.to_u64() + prop.len()
+    let rest = str_slice(low_html, start, low_html.len())
+    let end = find_sub(rest, ";")
+    let end2 = find_sub(rest, "\"")
+    let stop = rest.len()
+    if end >= 0 && end.to_u64() < stop { stop = end.to_u64() }
+    if end2 >= 0 && end2.to_u64() < stop { stop = end2.to_u64() }
+    trim_str(str_slice(rest, 0, stop))
+}
+pub fn claims_hunt(claim: JVal, mut findings: Vec<JVal>) {
+    if !jis_obj(claim.clone()) {
+        findings.push(finding("claims", "claim-not-object",
+            "claim entry is not an object", "EDGE"))
+        return
+    }
+    let verdict = upper_str(jas_str(jget(claim.clone(), "verdict")))
+    if verdict == "PASS" {
+        let ev = jget(claim.clone(), "evidence")
+        let structured = jis_arr(ev.clone())
+            || (jis_str(jget(claim.clone(), "evidenceKind"))
+                && jas_str(jget(claim.clone(), "evidenceKind")) != "")
+        if !structured {
+            findings.push(finding("claims", "pass-prose-evidence",
+                "PASS claim with prose-only evidence", "REAL"))
+        }
+        let finder = normalize_identity(jas_str(jget(claim.clone(), "finder")))
+        let judge = normalize_identity(jas_str(jget(claim.clone(), "judge")))
+        if finder != "" && finder == judge {
+            findings.push(finding("claims", "finder-equals-judge",
+                "PASS claim finder == judge", "REAL"))
+        }
+    }
+    if upper_str(jas_str(jget(claim.clone(), "claimClass"))) == "THEORETICAL"
+        && upper_str(jas_str(jget(claim.clone(), "countedAs"))) == "REAL" {
+        findings.push(finding("claims", "theoretical-counted-real",
+            "THEORETICAL counted as REAL", "REAL"))
+    }
+}
+
+// Builtin controls: bad/good per kind, Jerusalem-native shapes.
+pub fn hunt_controls() -> JVal {
+    let bad: Vec<JPair> = [
+        jp("logic", parse_json("{\"source\":\"fn clamp(v) { return v; } return 0;\",\"specText\":\"clamp caps at 3\",\"oracle\":{\"fn\":\"clamp\",\"cases\":[{\"input\":[5],\"expect\":3}]}}") ?? jobj([])),
+        jp("safety", parse_json("{\"source\":\"fn first(a) { return a[0]; } return 0;\",\"specText\":\"empty gives trap handled\",\"oracle\":{\"fn\":\"first\",\"cases\":[{\"input\":[[]],\"expect\":0,\"category\":\"safety\"}]}}") ?? jobj([])),
+        jp("type", parse_json("{\"source\":\"fn total() { return \\\"10\\\" + 5; } return 0;\",\"specText\":\"total number\"}") ?? jobj([])),
+        jp("effect", parse_json("{\"source\":\"fn f(a) { push(a, 1); return len(a); } return 0;\",\"specText\":\"f pure\",\"oracle\":{\"fn\":\"f\",\"pure\":true,\"cases\":[{\"input\":[[1]],\"expect\":2}]}}") ?? jobj([])),
+        jp("concurrency", parse_json("{\"source\":\"async function load(id, fetchIt){ const v=await fetchIt(id); result=v; return result; }\",\"specText\":\"latest wins\"}") ?? jobj([])),
+        jp("security", parse_json("{\"source\":\"function show(el, userInput){ el.innerHTML = userInput; }\",\"specText\":\"plain text\"}") ?? jobj([])),
+        jp("claims", parse_json("{\"source\":\"fn clean(s) { return s; } return 0;\",\"claims\":[{\"claim\":\"clean trims\",\"verdict\":\"PASS\",\"evidence\":\"run 1\"}]}") ?? jobj([])),
+        jp("ui", parse_json("{\"html\":\"<p style=\\\"color:#ffffff;background:#ffffff\\\">Error</p>\",\"specText\":\"visible\"}") ?? jobj([])),
+        jp("data", parse_json("{\"source\":\"fn save(x) { return 0; } fn load(x) { return x; } return 0;\",\"oracle\":{\"roundtrip\":{\"encode\":\"save\",\"decode\":\"load\",\"samples\":[7]}}}") ?? jobj([])),
+        jp("performance", parse_json("{\"source\":\"function f(xs,ys){ let n=0; for (const x of xs) { if (ys.includes(x)) n++; } return n; }\",\"specText\":\"near-linear\"}") ?? jobj([])),
+    ]
+    let good: Vec<JPair> = [
+        jp("logic", parse_json("{\"source\":\"fn clamp(v) { if (v > 3) { return 3; } return v; } return 0;\",\"oracle\":{\"fn\":\"clamp\",\"cases\":[{\"input\":[5],\"expect\":3},{\"input\":[2],\"expect\":2}]}}") ?? jobj([])),
+        jp("safety", parse_json("{\"source\":\"fn first(a) { if (len(a) == 0) { return 0; } return a[0]; } return 0;\",\"oracle\":{\"fn\":\"first\",\"cases\":[{\"input\":[[]],\"expect\":0,\"category\":\"safety\"},{\"input\":[[9]],\"expect\":9,\"category\":\"safety\"}]}}") ?? jobj([])),
+        jp("type", parse_json("{\"source\":\"fn total() { return 10 + 5; } return 0;\"}") ?? jobj([])),
+        jp("effect", parse_json("{\"source\":\"fn f(a) { return len(a) + 1; } return 0;\",\"oracle\":{\"fn\":\"f\",\"pure\":true,\"cases\":[{\"input\":[[1]],\"expect\":2}]}}") ?? jobj([])),
+        jp("concurrency", parse_json("{\"source\":\"let token=0; async function load(id, fetchIt){ const mine=++token; const v=await fetchIt(id); if (mine===token) result=v; return result; }\"}") ?? jobj([])),
+        jp("security", parse_json("{\"source\":\"function show(el, userInput){ el.textContent = userInput; }\"}") ?? jobj([])),
+        jp("claims", parse_json("{\"source\":\"fn clean(s) { return s; } return 0;\",\"claims\":[{\"claim\":\"clean\",\"verdict\":\"PASS\",\"evidence\":[{\\\"kind\\\":\\\"test\\\",\\\"ok\\\":true}],\"finder\":\"a\",\"judge\":\"b\"}]}") ?? jobj([])),
+        jp("ui", parse_json("{\"html\":\"<p style=\\\"color:#111111;background:#ffffff\\\">Error</p><label for=\\\"n\\\">Name</label><input id=\\\"n\\\">\"}") ?? jobj([])),
+        jp("data", parse_json("{\"source\":\"fn save(x) { return x; } fn load(x) { return x; } return 0;\",\"oracle\":{\"roundtrip\":{\"encode\":\"save\",\"decode\":\"load\",\"samples\":[7]}}}") ?? jobj([])),
+        jp("performance", parse_json("{\"source\":\"function f(xs,ys){ const s=new Set(ys); let n=0; for (const x of xs) { if (s.has(x)) n++; } return n; }\"}") ?? jobj([])),
+    ]
+    let bad_found: i64 = 0
+    let good_flagged: i64 = 0
+    let detail_pairs: Vec<JPair> = []
+    for kind in hunt_kinds() {
+        let b = hunt_all(jget(jobj(bad.clone()), kind))
+        let g = hunt_all(jget(jobj(good.clone()), kind))
+        let b_items = jas_arr(jget(jget(b.clone(), "byKind"), kind))
+        let g_findings = jas_arr(jget(g.clone(), "findings"))
+        if b_items.len() > 0 { bad_found += 1 }
+        if g_findings.len() > 0 { good_flagged += 1 }
+        let good_rules: Vec<JVal> = []
+        for f in g_findings {
+            good_rules.push(jstr("${jas_str(jget(f.clone(), "kind"))}/${jas_str(jget(f.clone(), "rule"))}"))
+        }
+        detail_pairs.push(jp(kind, jobj([
+            jp("bad", jbool(b_items.len() > 0)),
+            jp("goodClean", jbool(g_findings.len() == 0)),
+            jp("goodFindings", jarr(good_rules))])))
+    }
+    jobj([
+        jp("badFound", jint(bad_found)), jp("badTotal", jint(10)),
+        jp("goodFlagged", jint(good_flagged)), jp("goodTotal", jint(10)),
+        jp("detail", jobj(detail_pairs)),
+        jp("pass", jbool(bad_found == 10 && good_flagged == 0)),
+        jp("verdict", jstr(if bad_found == 10 && good_flagged == 0 {
+            "CONTROLS_PASS_BOUNDED"
+        } else { "UNKNOWN" })),
+        jp("bound", jstr("controls prove the detector fires on seeded shapes only; they do not predict blind difficulty")),
+    ])
+}
+
+test "t_hunt_controls" {
+    let c = hunt_controls()
+    assert jas_bool(jget(c.clone(), "pass"))
+}
+test "t_hunt_abstain_empty" {
+    let r = hunt_all(jobj([]))
+    assert jas_str(jget(r, "verdict")) == "UNKNOWN"
+}

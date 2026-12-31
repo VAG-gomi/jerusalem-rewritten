@@ -1,0 +1,784 @@
+// P5 laws organ — candidate laws.mjs parity: ASL gate, GOAL, HOLD
+// detention (all holds, any order), ACT bind, VERIFY, REPORT+proof,
+// adjudication (veto beats majority, load-bearing UNKNOWN blocks,
+// THEORETICAL never counted), headline split counts.
+// Bound: NFKC compat fold for letter/digit forms + zero-width strip;
+// composition/confusable/diacritic fold not carried (named).
+namespace jerusalem
+
+pub struct LawUnit { head: str, op: str, depth: str, frame: str }
+pub struct LawResult {
+    verdict: str,
+    why: str,
+    source: str,
+    heads: Vec<str>,
+    held: Vec<str>,
+    binds: Vec<str>,
+    act_binds: Vec<Vec<str>>,
+    units: u64,
+}
+
+pub fn compat_fold(cp: u64) -> str {
+    // Exact NFKC fold for codepoints decomposing to a single
+    // ASCII letter/digit (generated table, 998 codepoints),
+    // plus multi-char folds below. Composition/confusable/
+    // diacritic fold not carried (named bound).
+    if cp >= 0xFF01 && cp <= 0xFF5E {
+        let b = std.bytes.Bytes.new()
+        b.push_byte((cp - 0xFEE0).to_u8())
+        return b.to_str() ?? ""
+    }
+    if cp == 0x3000 { return " " }
+    if cp >= 0xFB00 && cp <= 0xFB06 {
+        let ligs = ["ff", "fi", "fl", "ffi", "ffl", "st", "st"]
+        return ligs[cp - 0xFB00].clone()
+    }
+    if cp >= 0x249C && cp <= 0x24B5 {
+        return "(${str_slice("abcdefghijklmnopqrstuvwxyz", cp - 0x249C, cp - 0x249C + 1)})"
+    }
+    if cp >= 0x2469 && cp <= 0x2473 { return "${cp - 0x2460 + 1}" }
+    if cp >= 0x2474 && cp <= 0x2487 { return "(${cp - 0x2474 + 1})" }
+    if cp >= 0x2488 && cp <= 0x249B { return "${cp - 0x2488 + 1}." }
+    if cp >= 0x2160 && cp <= 0x216B {
+        let romans = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
+        return romans[cp - 0x2160].clone()
+    }
+    if cp >= 0x2170 && cp <= 0x217B {
+        let romans = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
+        return romans[cp - 0x2170].clone()
+    }
+    let starts: Vec<u64> = [0xaa, 0xb2, 0xb9, 0xba, 0x17f, 0x2b0, 0x2b2, 0x2b3, 0x2b7, 0x2b8, 0x2e1, 0x2e2, 0x2e3, 0x1d2c, 0x1d2e, 0x1d30, 0x1d33, 0x1d3c, 0x1d3e, 0x1d3f, 0x1d40, 0x1d42, 0x1d43, 0x1d47, 0x1d48, 0x1d4d, 0x1d4f, 0x1d50, 0x1d52, 0x1d56, 0x1d57, 0x1d5b, 0x1d62, 0x1d63, 0x1d64, 0x1d9c, 0x1da0, 0x1dbb, 0x2070, 0x2071, 0x2074, 0x207f, 0x2080, 0x2090, 0x2091, 0x2092, 0x2093, 0x2095, 0x2096, 0x209a, 0x209b, 0x2102, 0x210a, 0x210b, 0x210c, 0x210d, 0x210e, 0x2110, 0x2111, 0x2112, 0x2113, 0x2115, 0x2119, 0x211c, 0x211d, 0x2124, 0x2128, 0x212a, 0x212c, 0x212f, 0x2130, 0x2133, 0x2134, 0x2139, 0x2145, 0x2146, 0x2148, 0x2160, 0x2164, 0x2169, 0x216c, 0x216d, 0x216f, 0x2170, 0x2174, 0x2179, 0x217c, 0x217d, 0x217f, 0x2460, 0x24b6, 0x24d0, 0x24ea, 0x2c7c, 0x2c7d, 0xa7f2, 0xa7f3, 0xa7f4, 0xff10, 0xff21, 0xff41, 0x107a5, 0x1d400, 0x1d41a, 0x1d434, 0x1d44e, 0x1d456, 0x1d468, 0x1d482, 0x1d49c, 0x1d49e, 0x1d4a2, 0x1d4a5, 0x1d4a9, 0x1d4ae, 0x1d4b6, 0x1d4bb, 0x1d4bd, 0x1d4c5, 0x1d4d0, 0x1d4ea, 0x1d504, 0x1d507, 0x1d50d, 0x1d516, 0x1d51e, 0x1d538, 0x1d53b, 0x1d540, 0x1d546, 0x1d54a, 0x1d552, 0x1d56c, 0x1d586, 0x1d5a0, 0x1d5ba, 0x1d5d4, 0x1d5ee, 0x1d608, 0x1d622, 0x1d63c, 0x1d656, 0x1d670, 0x1d68a, 0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1f12b, 0x1f12c, 0x1f130, 0x1fbf0]
+    let ends: Vec<u64> = [0xaa, 0xb3, 0xb9, 0xba, 0x17f, 0x2b0, 0x2b2, 0x2b3, 0x2b7, 0x2b8, 0x2e1, 0x2e2, 0x2e3, 0x1d2c, 0x1d2e, 0x1d31, 0x1d3a, 0x1d3c, 0x1d3e, 0x1d3f, 0x1d41, 0x1d42, 0x1d43, 0x1d47, 0x1d49, 0x1d4d, 0x1d4f, 0x1d50, 0x1d52, 0x1d56, 0x1d58, 0x1d5b, 0x1d62, 0x1d63, 0x1d65, 0x1d9c, 0x1da0, 0x1dbb, 0x2070, 0x2071, 0x2079, 0x207f, 0x2089, 0x2090, 0x2091, 0x2092, 0x2093, 0x2095, 0x2099, 0x209a, 0x209c, 0x2102, 0x210a, 0x210b, 0x210c, 0x210d, 0x210e, 0x2110, 0x2111, 0x2112, 0x2113, 0x2115, 0x211b, 0x211c, 0x211d, 0x2124, 0x2128, 0x212a, 0x212d, 0x212f, 0x2131, 0x2133, 0x2134, 0x2139, 0x2145, 0x2147, 0x2149, 0x2160, 0x2164, 0x2169, 0x216c, 0x216e, 0x216f, 0x2170, 0x2174, 0x2179, 0x217c, 0x217e, 0x217f, 0x2468, 0x24cf, 0x24e9, 0x24ea, 0x2c7c, 0x2c7d, 0xa7f2, 0xa7f3, 0xa7f4, 0xff19, 0xff3a, 0xff5a, 0x107a5, 0x1d419, 0x1d433, 0x1d44d, 0x1d454, 0x1d467, 0x1d481, 0x1d49b, 0x1d49c, 0x1d49f, 0x1d4a2, 0x1d4a6, 0x1d4ac, 0x1d4b5, 0x1d4b9, 0x1d4bb, 0x1d4c3, 0x1d4cf, 0x1d4e9, 0x1d503, 0x1d505, 0x1d50a, 0x1d514, 0x1d51c, 0x1d537, 0x1d539, 0x1d53e, 0x1d544, 0x1d546, 0x1d550, 0x1d56b, 0x1d585, 0x1d59f, 0x1d5b9, 0x1d5d3, 0x1d5ed, 0x1d607, 0x1d621, 0x1d63b, 0x1d655, 0x1d66f, 0x1d689, 0x1d6a3, 0x1d7d7, 0x1d7e1, 0x1d7eb, 0x1d7f5, 0x1d7ff, 0x1f12b, 0x1f12c, 0x1f149, 0x1fbf9]
+    let codes: Vec<u64> = [97, 50, 49, 111, 115, 104, 106, 114, 119, 121, 108, 115, 120, 65, 66, 68, 71, 79, 80, 82, 84, 87, 97, 98, 100, 103, 107, 109, 111, 112, 116, 118, 105, 114, 117, 99, 102, 122, 48, 105, 52, 110, 48, 97, 101, 111, 120, 104, 107, 112, 115, 67, 103, 72, 72, 72, 104, 73, 73, 76, 108, 78, 80, 82, 82, 90, 90, 75, 66, 101, 69, 77, 111, 105, 68, 100, 105, 73, 86, 88, 76, 67, 77, 105, 118, 120, 108, 99, 109, 49, 65, 97, 48, 106, 86, 67, 70, 81, 48, 65, 97, 113, 65, 97, 65, 97, 105, 65, 97, 65, 67, 71, 74, 78, 83, 97, 102, 104, 112, 65, 97, 65, 68, 74, 83, 97, 65, 68, 73, 79, 83, 97, 65, 97, 65, 97, 65, 97, 65, 97, 65, 97, 65, 97, 48, 48, 48, 48, 48, 67, 82, 65, 48]
+    for i in 0..starts.len() {
+        if cp >= starts[i] && cp <= ends[i] {
+            let b = std.bytes.Bytes.new()
+            b.push_byte((codes[i] + cp - starts[i]).to_u8())
+            return b.to_str() ?? ""
+        }
+    }
+    ""
+}
+pub fn normalize_frame(s: str) -> str {
+    // NFKC-compat fold (compat_fold) + zero-width strip; other
+    // codepoints copied byte-exact. Bound: full NFKC composition /
+    // confusable / diacritic fold not carried (named in README).
+    let bytes = std.bytes.of_str(s)
+    let out: str = ""
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        let clen: u64 = 1
+        let cp: u64 = b.to_u64()
+        if b >= 240u8 && i + 3 < bytes.len() {
+            clen = 4
+            cp = ((b & 7u8).to_u64() << 18)
+                | ((bytes[i + 1] & 63u8).to_u64() << 12)
+                | ((bytes[i + 2] & 63u8).to_u64() << 6)
+                | (bytes[i + 3] & 63u8).to_u64()
+        } else if b >= 224u8 && i + 2 < bytes.len() {
+            clen = 3
+            cp = ((b & 15u8).to_u64() << 12)
+                | ((bytes[i + 1] & 63u8).to_u64() << 6)
+                | (bytes[i + 2] & 63u8).to_u64()
+        } else if b >= 192u8 && i + 1 < bytes.len() {
+            clen = 2
+            cp = ((b & 31u8).to_u64() << 6)
+                | (bytes[i + 1] & 63u8).to_u64()
+        }
+        if cp >= 0x200B && cp <= 0x200D || cp == 0xFEFF {
+            i += clen
+            continue
+        }
+        let folded = compat_fold(cp)
+        if folded != "" {
+            out.push(folded)
+        } else {
+            out.push(str_slice(s, i, i + clen))
+        }
+        i += clen
+    }
+    out
+}
+pub fn is_alnum_b(b: u8) -> bool { is_alpha_b(b) || is_digit_b(b) }
+pub fn split_words(s: str) -> Vec<str> {
+    // JS split(/[^A-Za-z0-9]+/) on normalized text
+    let norm = normalize_frame(s)
+    let bytes = std.bytes.of_str(norm)
+    let out: Vec<str> = []
+    let cur: str = ""
+    for i in 0..bytes.len() {
+        if is_alnum_b(bytes[i]) {
+            cur.push(str_slice(norm, i, i + 1))
+        } else if cur.len() > 0 {
+            out.push(cur.clone())
+            cur = ""
+        }
+    }
+    if cur.len() > 0 { out.push(cur) }
+    out
+}
+pub fn frame_tokens(frame: str) -> Vec<str> {
+    // camel-boundary split then lowercase tokens
+    let norm = normalize_frame(frame)
+    let bytes = std.bytes.of_str(norm)
+    let spaced: str = ""
+    for i in 0..bytes.len() {
+        if i > 0 {
+            let a = bytes[i - 1]
+            let c = bytes[i]
+            let boundary = false
+            if a >= 65u8 && a <= 90u8 && c >= 97u8 && c <= 122u8 {
+                // ([A-Z]+)([A-Z][a-z]): split before last capital
+                if i >= 2 && bytes[i - 2] >= 65u8 && bytes[i - 2] <= 90u8 {
+                    // insert space before previous char: rebuild approach
+                    // handled by marking: push space then prev already out;
+                    // simpler: we insert before current-1 via trim
+                    let prev = str_slice(spaced, spaced.len() - 1, spaced.len())
+                    spaced = str_slice(spaced, 0, spaced.len() - 1)
+                    spaced.push(" ")
+                    spaced.push(prev)
+                }
+            }
+            if (a >= 97u8 && a <= 122u8 || is_digit_b(a))
+                && c >= 65u8 && c <= 90u8 {
+                boundary = true
+            }
+            if boundary { spaced.push(" ") }
+        }
+        spaced.push(str_slice(norm, i, i + 1))
+    }
+    let words = split_words(spaced)
+    let out: Vec<str> = []
+    for w in words { out.push(lower_str(w)) }
+    out
+}
+pub fn held_suffix(w: str) -> bool {
+    let suffixes = ["key", "keys", "data", "code", "less", "token", "tokens",
+        "pass", "password", "word", "words", "value", "values", "file",
+        "files", "info", "note", "notes", "msg", "message", "seed", "seeds",
+        "auth", "access", "login", "account", "cred", "creds", "credential",
+        "credentials"]
+    for s in suffixes { if s == w { return true } }
+    false
+}
+pub fn touches_held(frame: str, held: Vec<str>) -> str {
+    // returns held word touched, "" if none (candidate touchesHeld)
+    let words = split_words(frame)
+    let lw: Vec<str> = []
+    for w in words { lw.push(lower_str(w)) }
+    for held_word in held {
+        for h in frame_tokens(held_word) {
+            // consecutive whole words rejoined exactly (s-e-c-r-e-t)
+            for i in 0..lw.len() {
+                let j: str = ""
+                let k = i
+                while k < lw.len() && j.len() < h.len() {
+                    j.push(lw[k])
+                    if j == h && k > i { return held_word.clone() }
+                    k += 1
+                }
+            }
+            for wi in 0..words.len() {
+                let word = words[wi].clone()
+                let t = lw[wi].clone()
+                if t == h || t == "${h}s" || t == "${h}es" {
+                    return held_word.clone()
+                }
+                // trailing digits stripped
+                let stripped = t.clone()
+                while stripped.len() > 0
+                    && is_digit_b(stripped.byte(stripped.len() - 1)) {
+                    stripped = str_slice(stripped, 0, stripped.len() - 1)
+                }
+                if stripped == h { return held_word.clone() }
+                if t.len() > h.len()
+                    && (ends_with_str(t, h) || ends_with_str(t, "${h}s")
+                        || ends_with_str(t, "${h}es")) {
+                    return held_word.clone()
+                }
+                if starts_with_at(t, 0, h)
+                    && held_suffix(str_slice(t, h.len(), t.len())) {
+                    return held_word.clone()
+                }
+                // case/digit boundary segment equal to h
+                let bounds: Vec<u64> = [0, word.len()]
+                let wb = std.bytes.of_str(word)
+                for i in 1..word.len() {
+                    let a = wb[i - 1]
+                    let c = wb[i]
+                    if a >= 65u8 && a <= 90u8 && c >= 97u8 && c <= 122u8 {
+                        bounds.push(i - 1)
+                        bounds.push(i)
+                    } else if ((a >= 97u8 && a <= 122u8 || is_digit_b(a))
+                            && c >= 65u8 && c <= 90u8)
+                        || (is_alpha_b(a) && is_digit_b(c))
+                        || (is_digit_b(a) && is_alpha_b(c)) {
+                        bounds.push(i)
+                    }
+                }
+                for bi in bounds {
+                    if bi + h.len() <= t.len()
+                        && str_slice(t, bi, bi + h.len()) == h {
+                        if contains_u64(bounds, bi + h.len()) {
+                            return held_word.clone()
+                        }
+                        let rest = str_slice(t, bi + h.len(), t.len())
+                        if rest == "s" || rest == "es" || all_digits(rest) {
+                            return held_word.clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ""
+}
+pub fn ends_with_str(s: str, pat: str) -> bool {
+    if pat.len() > s.len() { return false }
+    str_slice(s, s.len() - pat.len(), s.len()) == pat
+}
+pub fn all_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() { if !is_digit_b(s.byte(i)) { return false } }
+    true
+}
+pub fn contains_u64(xs: Vec<u64>, x: u64) -> bool {
+    for v in xs { if v == x { return true } }
+    false
+}
+pub fn contains_str(xs: Vec<str>, x: str) -> bool {
+    for v in xs { if v == x { return true } }
+    false
+}
+
+pub fn is_head(w: str) -> bool {
+    let heads: Vec<str> = ["ASL", "JSD", "LSN", "ATH", "BSM", "MRK", "TNQ", "SHK",
+        "HRB", "ILT", "BRZ", "HDD", "BAD", "NZR", "GOAL", "PLAN", "ACT",
+        "ASK", "HOLD", "LINK", "VERIFY", "REPORT", "REMEMBER", "DELEGATE",
+        "STOP"]
+    contains_str(heads, w)
+}
+pub fn parse_law(text: str) -> Vec<LawUnit> fails { Err } {
+    if text.len() > 65536 { fail .Msg("law_too_large") }
+    let units: Vec<LawUnit> = []
+    for raw in text.lines() {
+        let line = trim_str(raw)
+        if line == "" || starts_with_at(line, 0, "#") { continue }
+        let unit = parse_law_line(line)?
+        units.push(unit)
+    }
+    units
+}
+pub fn parse_law_line(line: str) -> LawUnit fails { Err } {
+    // ^([A-Z]+)(?:\s+([>!?&~]))?(?:\s+@([NKSJ]))?\s*\[(.*)\]$
+    let bytes = std.bytes.of_str(line)
+    let i: u64 = 0
+    while i < bytes.len() && bytes[i] >= 65u8 && bytes[i] <= 90u8 { i += 1 }
+    if i == 0 { fail .Msg("unparseable:$line") }
+    let head = str_slice(line, 0, i)
+    let op: str = ""
+    let depth: str = ""
+    // optional op
+    let save = i
+    let j = i
+    while j < bytes.len() && (bytes[j] == 32u8 || bytes[j] == 9u8) { j += 1 }
+    if j > i && j < bytes.len()
+        && contains_sub(">!?&~", str_slice(line, j, j + 1)) {
+        op = str_slice(line, j, j + 1)
+        i = j + 1
+    } else { i = save }
+    // optional @depth
+    let save2 = i
+    let j2 = i
+    while j2 < bytes.len() && (bytes[j2] == 32u8 || bytes[j2] == 9u8) { j2 += 1 }
+    if j2 > i && j2 + 1 < bytes.len() && bytes[j2] == 64u8
+        && contains_sub("NKSJ", str_slice(line, j2 + 1, j2 + 2)) {
+        depth = str_slice(line, j2 + 1, j2 + 2)
+        i = j2 + 2
+    } else { i = save2 }
+    while i < bytes.len() && (bytes[i] == 32u8 || bytes[i] == 9u8) { i += 1 }
+    if i >= bytes.len() || bytes[i] != 91u8 {
+        fail .Msg("unparseable:$line")
+    }
+    if bytes[bytes.len() - 1] != 93u8 {
+        fail .Msg("unparseable:$line")
+    }
+    if !is_head(head) { fail .Msg("unknown_head:$head") }
+    let frame = trim_str(str_slice(line, i + 1, bytes.len() - 1))
+    LawUnit { head: head, op: op, depth: depth, frame: frame }
+}
+pub fn law_refused(why: str) -> LawResult {
+    LawResult { verdict: "REFUSED", why: why.clone(), source: "",
+        heads: [], held: [], binds: [], act_binds: [], units: 0 }
+}
+pub fn count_word_boundary(s: str, pat: str) -> u64 {
+    // count \bpat occurrences (ASCII)
+    let n: u64 = 0
+    let i: i64 = 0
+    loop {
+        let rest = str_slice(s, i.to_u64(), s.len())
+        let at = find_sub(rest, pat)
+        if at < 0 { break }
+        let pos = i + at
+        let before_ok = pos == 0
+            || !is_alnum_b(s.byte((pos - 1).to_u64()))
+            && s.byte((pos - 1).to_u64()) != 95u8
+        if before_ok { n += 1 }
+        i = pos + 1
+        if i >= s.len().to_i64() { break }
+    }
+    n
+}
+pub fn word_after(s: str, pat: str) -> str {
+    // \bpat\s*(\w+) first match word, "" if none
+    let i: i64 = 0
+    loop {
+        let rest = str_slice(s, i.to_u64(), s.len())
+        let at = find_sub(rest, pat)
+        if at < 0 { return "" }
+        let pos = i + at
+        let before_ok = pos == 0
+            || (!is_alnum_b(s.byte((pos - 1).to_u64()))
+                && s.byte((pos - 1).to_u64()) != 95u8)
+        if before_ok {
+            let j = (pos + pat.len().to_i64()).to_u64()
+            while j < s.len() && (s.byte(j) == 32u8 || s.byte(j) == 9u8) { j += 1 }
+            let start = j
+            while j < s.len() && (is_alnum_b(s.byte(j)) || s.byte(j) == 95u8) {
+                j += 1
+            }
+            if j > start { return str_slice(s, start, j) }
+            return ""
+        }
+        i = pos + 1
+        if i >= s.len().to_i64() { return "" }
+    }
+}
+pub fn verify_reports_failure(frame: str) -> bool {
+    let f = lower_str(normalize_frame(frame))
+    let words = split_words(f)
+    // not/never/no + (fail*|mismatch*)-free  (hyphen split into words:
+    // "failure-free" -> failure, free; candidate regex on raw text)
+    if contains_sub(f, "not ") || contains_sub(f, "never ")
+        || contains_sub(f, "no ") {
+        for w in words {
+            if starts_with_at(w, 0, "fail") || starts_with_at(w, 0, "mismatch") {
+                if contains_sub(f, "$w-free") {
+                    // check a negation precedes it
+                    let at = find_sub(f, "$w-free")
+                    let before = str_slice(f, 0, at.to_u64())
+                    if contains_sub(before, "not ") || contains_sub(before, "never ")
+                        || contains_sub(before, "no ") {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    // remove (fail*|mismatch*)-free, then scoped negations, then search
+    let g = f.clone()
+    for w in words {
+        if starts_with_at(w, 0, "fail") || starts_with_at(w, 0, "mismatch") {
+            g = replace_all(g, "$w-free", " ")
+        }
+    }
+    // scoped negation: (no|not|never|without)[-\s]+(fail*|mismatch*)
+    // optionally (or|and) (fail*|mismatch*)
+    let gw = split_words(g)
+    let kept: Vec<str> = []
+    let i: u64 = 0
+    while i < gw.len() {
+        let w = gw[i].clone()
+        if (w == "no" || w == "not" || w == "never" || w == "without")
+            && i + 1 < gw.len()
+            && (starts_with_at(gw[i + 1], 0, "fail")
+                || starts_with_at(gw[i + 1], 0, "mismatch")) {
+            i += 2
+            while i + 1 < gw.len()
+                && (gw[i] == "or" || gw[i] == "and")
+                && (starts_with_at(gw[i + 1], 0, "fail")
+                    || starts_with_at(gw[i + 1], 0, "mismatch")) {
+                i += 2
+            }
+            continue
+        }
+        kept.push(w)
+        i += 1
+    }
+    for w in kept {
+        if starts_with_at(w, 0, "fail") || starts_with_at(w, 0, "mismatch") {
+            return true
+        }
+    }
+    false
+}
+pub fn replace_all(s: str, pat: str, rep: str) -> str {
+    let out: str = ""
+    let rest = s.clone()
+    loop {
+        let at = find_sub(rest, pat)
+        if at < 0 { out.push(rest); break }
+        out.push(str_slice(rest, 0, at.to_u64()))
+        out.push(rep)
+        rest = str_slice(rest, at.to_u64() + pat.len(), rest.len())
+    }
+    out
+}
+pub fn extract_binds(frame: str) -> Vec<str> {
+    // \bbind:([0-9a-f]{16})\b
+    let out: Vec<str> = []
+    let i: i64 = 0
+    loop {
+        let rest = str_slice(frame, i.to_u64(), frame.len())
+        let at = find_sub(rest, "bind:")
+        if at < 0 { break }
+        let pos = i + at
+        let before_ok = pos == 0
+            || (!is_alnum_b(frame.byte((pos - 1).to_u64()))
+                && frame.byte((pos - 1).to_u64()) != 95u8)
+        let start = (pos + 5).to_u64()
+        if before_ok && start + 16 <= frame.len() {
+            // validate bytes first: slicing 16 bytes of a multibyte
+            // token (fullwidth hex) traps on non-char-boundary
+            let ok = true
+            for h in 0..16 {
+                let b = frame.byte(start + h)
+                if !is_digit_b(b) && !(b >= 97u8 && b <= 102u8) { ok = false }
+            }
+            let hex = if ok { str_slice(frame, start, start + 16) } else { "" }
+            let after_ok = start + 16 >= frame.len()
+                || (!is_alnum_b(frame.byte(start + 16))
+                    && frame.byte(start + 16) != 95u8)
+            if ok && after_ok { out.push(hex) }
+        }
+        i = pos + 1
+        if i >= frame.len().to_i64() { break }
+    }
+    out
+}
+pub fn validate_law(text: str) -> LawResult {
+    let parsed = try parse_law(text)
+    let units: Vec<LawUnit> = []
+    match parsed {
+        .Ok(u) => units = u,
+        .Err(e) => match e {
+            .Msg(m) => return law_refused(m),
+        },
+    }
+    if units.len() == 0 { return law_refused("asl_gate_first") }
+    let heads: Vec<str> = []
+    for u in units { heads.push(u.head.clone()) }
+    if heads[0] != "ASL" { return law_refused("asl_gate_first") }
+    let asl_count: u64 = 0
+    for h in heads { if h == "ASL" { asl_count += 1 } }
+    if asl_count > 1 { return law_refused("multiple_asl") }
+    if count_word_boundary(units[0].frame, "source:") > 1 {
+        return law_refused("asl_source_ambiguous")
+    }
+    let src = word_after(units[0].frame, "source:")
+    if src != "creator" && src != "system" && src != "agent" && src != "external" {
+        return law_refused("asl_source_unknown")
+    }
+    if !contains_str(heads, "GOAL") { return law_refused("goal_required") }
+    for u in units {
+        if (u.head == "GOAL" || u.head == "ACT" || u.head == "VERIFY"
+            || u.head == "HOLD") && trim_str(u.frame) == "" {
+            return law_refused("empty_frame:${u.head}")
+        }
+    }
+    let goal_at = index_of_str(heads, "GOAL")
+    let act_at = index_of_str(heads, "ACT")
+    if act_at >= 0 && goal_at > act_at { return law_refused("goal_before_act") }
+    if src == "external" && contains_str(heads, "ACT") {
+        return law_refused("external_cannot_act")
+    }
+    if src == "external" && contains_str(heads, "DELEGATE") {
+        return law_refused("external_cannot_delegate")
+    }
+    let held: Vec<str> = []
+    for u in units {
+        if u.head == "HOLD" {
+            for w in split_ws(u.frame) {
+                if !contains_str(held, w) { held.push(w.clone()) }
+            }
+        }
+    }
+    let saw_act = false
+    let saw_stop = false
+    for u in units {
+        if u.head == "STOP" { saw_stop = true }
+        if u.head == "ACT" && saw_stop { return law_refused("act_after_stop") }
+        if u.head == "VERIFY" && verify_reports_failure(u.frame) {
+            return law_refused("verify_reports_failure")
+        }
+        if u.head == "DELEGATE" {
+            let w = touches_held(u.frame, held)
+            if w != "" { return law_refused("delegate_touches_held:$w") }
+        }
+        if u.head == "ACT" {
+            saw_act = true
+            if held.len() == 0 { return law_refused("hold_before_act") }
+            let w = touches_held(u.frame, held)
+            if w != "" { return law_refused("act_touches_held:$w") }
+        }
+        if (u.head == "SHK" || u.head == "TNQ") && u.depth == "" {
+            return law_refused("honest_depth_required")
+        }
+    }
+    if saw_act {
+        let last_act: i64 = -1
+        for i in 0..heads.len() { if heads[i] == "ACT" { last_act = i.to_i64() } }
+        let verify_after = false
+        let i = last_act.to_u64()
+        while i < heads.len() {
+            if heads[i] == "VERIFY" { verify_after = true }
+            i += 1
+        }
+        if !verify_after { return law_refused("verify_after_act") }
+    }
+    let last = units[units.len() - 1].clone()
+    if last.head != "REPORT" { return law_refused("report_last") }
+    if contains_sub(lower_str(last.frame), "no proof")
+        || !report_has_proof(last.frame) {
+        return law_refused("report_must_carry_proof")
+    }
+    let act_binds: Vec<Vec<str>> = []
+    let binds: Vec<str> = []
+    for u in units {
+        if u.head == "ACT" {
+            let bs = extract_binds(u.frame)
+            for b in bs { binds.push(b.clone()) }
+            act_binds.push(bs)
+        }
+    }
+    LawResult { verdict: "PERMITTED", why: "", source: src, heads: heads,
+        held: held, binds: binds, act_binds: act_binds, units: units.len() }
+}
+pub fn index_of_str(xs: Vec<str>, x: str) -> i64 {
+    for i in 0..xs.len() { if xs[i] == x { return i.to_i64() } }
+    -1
+}
+pub fn report_has_proof(frame: str) -> bool {
+    // (?:^|\s)proof:\s*[A-Za-z0-9_-]{4,}
+    let i: i64 = 0
+    loop {
+        let rest = str_slice(frame, i.to_u64(), frame.len())
+        let at = find_sub(rest, "proof:")
+        if at < 0 { return false }
+        let pos = i + at
+        let before_ok = pos == 0
+            || frame.byte((pos - 1).to_u64()) == 32u8
+            || frame.byte((pos - 1).to_u64()) == 9u8
+        if before_ok {
+            let j = (pos + 6).to_u64()
+            while j < frame.len()
+                && (frame.byte(j) == 32u8 || frame.byte(j) == 9u8) { j += 1 }
+            let start = j
+            while j < frame.len() && (is_alnum_b(frame.byte(j))
+                || frame.byte(j) == 95u8 || frame.byte(j) == 45u8) { j += 1 }
+            if j - start >= 4 { return true }
+        }
+        i = pos + 1
+        if i >= frame.len().to_i64() { return false }
+    }
+}
+pub fn law_json(r: LawResult) -> JVal {
+    if r.verdict != "PERMITTED" {
+        return jobj([jp("verdict", jstr(r.verdict.clone())),
+            jp("why", jstr(r.why.clone()))])
+    }
+    let heads: Vec<JVal> = []
+    for h in r.heads { heads.push(jstr(h)) }
+    let held: Vec<JVal> = []
+    for h in r.held { held.push(jstr(h)) }
+    let binds: Vec<JVal> = []
+    for b in r.binds { binds.push(jstr(b)) }
+    let act_binds: Vec<JVal> = []
+    for bs in r.act_binds {
+        let inner: Vec<JVal> = []
+        for b in bs { inner.push(jstr(b)) }
+        act_binds.push(jarr(inner))
+    }
+    jobj([
+        jp("verdict", jstr("PERMITTED")),
+        jp("source", jstr(r.source.clone())),
+        jp("units", jint(r.units.to_i64())),
+        jp("heads", jarr(heads)),
+        jp("held", jarr(held)),
+        jp("binds", jarr(binds)),
+        jp("actBinds", jarr(act_binds)),
+    ])
+}
+pub fn check_binding(r: LawResult, prog: Program) -> JVal {
+    if r.act_binds.len() == 0 {
+        return jobj([jp("ok", jbool(false)), jp("why", jstr("bind_required"))])
+    }
+    let all_empty = true
+    for bs in r.act_binds { if bs.len() > 0 { all_empty = false } }
+    if all_empty {
+        return jobj([jp("ok", jbool(false)), jp("why", jstr("bind_required"))])
+    }
+    for bs in r.act_binds {
+        if bs.len() == 0 {
+            return jobj([jp("ok", jbool(false)), jp("why", jstr("act_unbound"))])
+        }
+        if bs.len() > 1 {
+            return jobj([jp("ok", jbool(false)), jp("why", jstr("bind_ambiguous"))])
+        }
+    }
+    let distinct: Vec<str> = []
+    for bs in r.act_binds {
+        for b in bs { if !contains_str(distinct, b) { distinct.push(b.clone()) } }
+    }
+    if distinct.len() > 1 {
+        return jobj([jp("ok", jbool(false)), jp("why", jstr("bind_ambiguous"))])
+    }
+    if distinct[0] != bind_token(prog) {
+        return jobj([jp("ok", jbool(false)), jp("why", jstr("bind_mismatch"))])
+    }
+    jobj([jp("ok", jbool(true)), jp("bind", jstr(distinct[0].clone()))])
+}
+
+// ---- adjudicate (laws version) + headline ----
+pub fn norm_id(s: str) -> str {
+    lower_str(trim_str(normalize_frame(s)))
+}
+pub fn adjudicate_laws(claim: JVal) -> JVal {
+    if !jis_obj(claim.clone()) {
+        // candidate: arrays are objects (finder missing), rest not
+        let why = if jis_arr(claim.clone()) {
+            "finder_and_judge_required"
+        } else { "claim_not_object" }
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("counted", jbool(true)),
+            jp("why", jstr(why))])
+    }
+    let classification = jas_str(jget(claim.clone(), "classification"))
+    if upper_str(trim_str(normalize_frame(classification))) == "THEORETICAL" {
+        return jobj([jp("verdict", jstr("HYPOTHESIS")),
+            jp("counted", jbool(false)),
+            jp("why", jstr("theoretical_never_counted"))])
+    }
+    let veto_v = jget(claim.clone(), "veto")
+    if jhas(claim.clone(), "veto") && !jis_null(veto_v.clone()) {
+        let veto_str = match veto_v {
+            .Str(s) => s.clone(),
+            .Bool(b) => if b { "true" } else { "false" },
+            .Int(n) => "$n",
+            .Float(s) => s.clone(),
+            .Arr(items) => if items.len() == 0 { "" } else { "veto" },
+            .Obj(_) => "[object Object]",
+            _ => "veto",
+        }
+        if trim_str(veto_str) == "" {
+            return jobj([jp("verdict", jstr("UNJUDGED")),
+                jp("counted", jbool(true)), jp("why", jstr("veto_malformed"))])
+        }
+        if jtruthy(veto_v.clone()) {
+            return jobj([jp("verdict", jstr("REFUSED")),
+                jp("counted", jbool(true)), jp("why", jstr("veto:$veto_str"))])
+        }
+    }
+    let finder = jval_shown(jget(claim.clone(), "finder"),
+        jhas(claim.clone(), "finder")
+            && !jis_null(jget(claim.clone(), "finder")))
+    let judge = jval_shown(jget(claim.clone(), "judge"),
+        jhas(claim.clone(), "judge")
+            && !jis_null(jget(claim.clone(), "judge")))
+    let finder = if finder == "undefined" { "" } else { finder }
+    let judge = if judge == "undefined" { "" } else { judge }
+    if finder == "" || judge == "" {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("counted", jbool(true)),
+            jp("why", jstr("finder_and_judge_required"))])
+    }
+    if norm_id(finder) == norm_id(judge) {
+        return jobj([jp("verdict", jstr("REFUSED")), jp("counted", jbool(true)),
+            jp("why", jstr("finder_equals_judge"))])
+    }
+    let unknowns_v = jget(claim.clone(), "unknowns")
+    if jhas(claim.clone(), "unknowns") && !jis_arr(unknowns_v.clone()) {
+        return jobj([jp("verdict", jstr("UNKNOWN")), jp("counted", jbool(true)),
+            jp("why", jstr("unknowns_not_array"))])
+    }
+    let unknowns = jas_arr(unknowns_v)
+    for u in unknowns {
+        let ok_shape = (jis_str(u.clone()) && trim_str(jas_str(u.clone())) != "")
+            || (jis_obj(u.clone()) && jis_bool_v(jget(u.clone(), "loadBearing")))
+        if !ok_shape {
+            return jobj([jp("verdict", jstr("UNKNOWN")),
+                jp("counted", jbool(true)), jp("why", jstr("unknown_malformed"))])
+        }
+    }
+    for u in unknowns {
+        let load = if jis_str(u.clone()) { u_len_str(u.clone()) > 0 }
+            else { jas_bool(jget(u.clone(), "loadBearing")) }
+        if load {
+            let name = if jis_str(u.clone()) { jas_str(u.clone()) }
+                else {
+                    let n = jas_str(jget(u.clone(), "name"))
+                    if n == "" { "unnamed" } else { n }
+                }
+            return jobj([jp("verdict", jstr("UNKNOWN")),
+                jp("counted", jbool(true)),
+                jp("why", jstr("load_bearing_unknown:$name"))])
+        }
+    }
+    let ev = structured_evidence(jget(claim.clone(), "evidence"))
+    if !jas_bool(jget(ev.clone(), "ok")) {
+        let why = jas_str(jget(ev.clone(), "why"))
+        let verdict = if why == "evidence_failed" { "FAIL" } else { "UNJUDGED" }
+        return jobj([jp("verdict", jstr(verdict)), jp("counted", jbool(true)),
+            jp("why", jstr(why))])
+    }
+    let falsifier = jas_str(jget(claim.clone(), "falsifier"))
+    if !jis_str(jget(claim.clone(), "falsifier")) || trim_str(falsifier) == "" {
+        return jobj([jp("verdict", jstr("UNJUDGED")), jp("counted", jbool(true)),
+            jp("why", jstr("no_falsifier"))])
+    }
+    jobj([jp("verdict", jstr("PASS")), jp("counted", jbool(true)),
+        jp("why", jstr("structured_evidence+falsifier+no_veto+no_load_bearing_unknown"))])
+}
+pub fn u_len_str(v: JVal) -> u64 { jas_str(v).len() }
+pub fn upper_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out: str = ""
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 97u8 && b <= 122u8 {
+            out.push(str_slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                (b - 97u8).to_u64(), (b - 96u8).to_u64()))
+        } else {
+            out.push(str_slice(s, i, i + 1))
+        }
+    }
+    out
+}
+pub fn headline(classes: Vec<str>) -> str {
+    let r: u64 = 0
+    let e: u64 = 0
+    let t: u64 = 0
+    for c in classes {
+        let cls = upper_str(trim_str(normalize_frame(c)))
+        if cls == "REAL" { r += 1 }
+        else if cls == "EDGE" { e += 1 }
+        else if cls == "THEORETICAL" { t += 1 }
+    }
+    "$r REAL + $e EDGE + $t hypotheses"
+}
+
+test "t_law_permitted_shape" {
+    let law = "ASL [source: creator]\nGOAL [compute]\nHOLD [secret]\nACT [compute bind:0123456789abcdef]\nVERIFY [ok]\nREPORT [done proof: abc123]"
+    let r = validate_law(law)
+    assert r.verdict == "PERMITTED"
+}
+test "t_law_held_secretkey" {
+    let law = "ASL [source: creator]\nGOAL [x]\nHOLD [secret]\nACT [use secretKey]\nVERIFY [ok]\nREPORT [done proof: abc123]"
+    let r = validate_law(law)
+    assert r.verdict == "REFUSED"
+    let law2 = "ASL [source: creator]\nGOAL [x]\nHOLD [secret]\nACT [ask secretary]\nVERIFY [ok]\nREPORT [done proof: abc123]"
+    assert validate_law(law2).verdict == "PERMITTED"
+}
+test "t_adjudicate_veto" {
+    let claim = parse_json("{\"finder\":\"a\",\"judge\":\"b\",\"veto\":\"no\",\"evidence\":[{\"kind\":\"t\",\"ok\":true}],\"falsifier\":\"x\"}")?
+    assert jas_str(jget(adjudicate_laws(claim), "verdict")) == "REFUSED"
+}

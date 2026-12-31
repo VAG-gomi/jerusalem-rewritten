@@ -1,3 +1,37 @@
+# STATUS — pure Blood/Wasm complete version v0.5.0-candidate (2026-12-31)
+Owner order: complete pure Blood/Wasm, Council singularity organ-by-organ
+no skip, card first (CARD-PURE.md), JS thin host only, CLI, differential
+vs candidate, blind refuter, push CI release candidate when verified,
+Apache-2.0. Runtime Council live during build.
+Built: blood/*.blood organs P1-P14 (sha256+binding, syntax,
+interpreter+strings+stdlib, proof+verify, laws+adjudicate,
+ownership+effects+property, json, plus-core/council/detect/bughunt/
+packet, hunt-all, bridge+CLI) -> dist/jerusalem.wasm; host 101 lines.
+Evidence builder-side: Blood tests 27/27; differential 760 cases pass;
+full node suite 166/166 (incl. refute-pure1 regressions); hunt controls 10/10 bad, 0 good flagged;
+bench exact, pure slower than candidate codegen (proof-hashing
+interpreter-in-wasm bound named in README). Refuter round 1 (4 blind family finders, controls PASS each):
+8 REAL sections ledger-fixed + regressions test/refute-pure1.test.mjs
+(NFKC-compat held/failure/identity fold, fullwidth bind trap,
+veto-shape/array-claim parity, i64 value precision, JSON float
+shortest+range, json-stringify payload refusal, error-text parity,
+malformed-shape parity + javascript-href/click-div detectors).
+Fresh blind refuter (4 families, controls PASS) found further
+REAL roots (type-coercion fail-open in proof/effects/ownership,
+JSON integer-float + key order, -0 bind, payload caps, plus
+adjudicate/proofGate caps, identity fold, hunt html detectors);
+ledger-fixed + regressions, builder-verified 166/166. Remaining
+named bounds: lone surrogates cannot cross the UTF-8 protocol
+(host replaces with U+FFFD; candidate JS strings can carry them),
+hunt detector parity is bounded (comment/string-context false
+positives and some candidate rules not carried), json-stringify
+wrapper payload caps (depth/bytes) tighter than candidate direct
+stringify. Verdict pending final fresh blind refuter + CI green
+on pushed head; owner eye UNJUDGED, not production,
+not world language, no npm publish. Sections below are candidate
+0.4.0 history, superseded for runtime path by this section.
+
+---
 # STATUS — Apache-2.0 licence + candidate prerelease (2026-12-31)
 Owner ruling: Apache-2.0 for jerusalem-rewritten. Added LICENSE
 (Apache License 2.0, Copyright 2026 Shariya Kabir);

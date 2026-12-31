@@ -1,0 +1,1 @@
+{"source": "array a(10); push(a, 3); push(a, 4); return std_sum(a);", "stdlib": true}

@@ -1,3 +1,63 @@
+# Jerusalem Rewritten — pure Blood/Wasm v0.5.0-candidate
+
+Owner order 2026-12-31: complete version, pure Blood/Wasm, organ-by-organ
+no skip (CARD-PURE.md). Every organ of the JS candidate below (0.4.0)
+is rewritten in Blood 0.0.28 (`blood/*.blood`, ~5900 lines) and compiled
+to one `dist/jerusalem.wasm`. JS remains only as thin host
+(`host/host.mjs` + `host/cli.mjs`, 101 lines: load wasm, move bytes,
+argv/files/print/exit — no Jerusalem semantics). Candidate JS in `src/`
+is differential oracle + historical record only; it is not in the
+shipped runtime path or package `files`.
+
+**Not production. Not world language. Owner eye UNJUDGED.**
+Apache-2.0. No npm publish (`private: true`).
+
+## Run (pure route)
+```sh
+node host/cli.mjs version
+echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
+node host/cli.mjs laws law.txt
+node host/cli.mjs controls
+# rebuild from Blood source (Blood 0.0.28):
+cd blood && blood test . && blood build jerusalem.main \
+  --target wasm32-unknown-unknown --emit cdylib --release \
+  --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
+node --test --test-concurrency=1   # candidate suite + differential
+node bench/bench-pure.mjs
+```
+Commands: version laws bind eval run adjudicate headline ownership
+effects property json-parse json-stringify proof-verify hunt controls
+plus sha. Guarded `run` payload: `{law, source, stdlib, claim, action,
+heldActions}` — detention, law PERMIT, claim gate, exact bind, then
+execute in Wasm; proof hash/steps identical to candidate interpreter.
+
+## Evidence (builder-side; refuter verdict in STATUS.md)
+- Blood organ tests 27/27. Differential vs candidate: 760 counted cases
+  (120 seeded programs value+proof-hash+steps+bind exact, laws,
+  adjudicate, ownership/effects, JSON, proof-verify, Plus
+  proofGate/council/packet/ledger/hash53, hunt) — all pass.
+- Hunt controls 10/10 bad kinds found, 0/10 good flagged.
+- Bench exact T1/T3/T4; pure medians ~1478/301/242ms vs candidate
+  per-program Wasm codegen ~1.5/0.7/0.3ms same-day. Bound named: pure
+  route is a proof-hashing interpreter inside Wasm (SHA-256 per trace
+  step, candidate-identical proof), not per-program codegen; the
+  candidate `compileToWasm` byte-emission API is the one named
+  non-carried surface. Speed claim: none beyond tasks run.
+
+## Bounds (named, not hidden)
+Complete = complete against candidate organ inventory (CARD-PURE.md),
+not all of Jerusalem 0.52.0 (JEPA/MCP/ecosystem/packages absent).
+Oracle-as-data for hunt (candidate executed JS closures via node:vm —
+host-only surface). Stateful Plus objects are plain-data state in/out.
+Normalize = NFKC compatibility fold for letter/digit forms
+(math alphanumeric, circled, parenthesized, fullwidth, ligatures,
+long-s, super/subscripts, roman numerals) + zero-width strip + case
+fold; full NFKC composition/confusable/diacritic fold not carried.
+Result `value` is a JSON number only inside ±(2^53-1); larger i64
+results travel as exact strings in both `value` and `valueStr`. Blood is pre-alpha. Recursion cap 500, fuel cap named
+in interpreter. Next gate: owner eye.
+
+---
 # Jerusalem Rewritten ◆ — Wasm+Blood v0.4.0 candidate (Plus organs bridged in)
 
 Owner lifted the Jerusalem pause (2026-12-30), ordered the rewrite

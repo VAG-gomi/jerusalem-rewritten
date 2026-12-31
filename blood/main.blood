@@ -1,0 +1,365 @@
+// P13 bridge + protocol + Wasm export + native CLI entry.
+// JS host is thin only: load wasm, move bytes, argv/files/print/exit.
+// All Jerusalem semantics live in Blood organs.
+namespace jerusalem
+
+pub fn version_str() -> str { "0.5.0-candidate" }
+
+pub fn value_json(v: i64) -> JVal {
+    // JSON numbers are f64: exact only to 2^53-1. Unsafe i64 values
+    // travel as strings (valueStr carries the same digits) instead
+    // of a silently rounded number.
+    if v <= 9007199254740991 && v >= -9007199254740991 {
+        return jint(v)
+    }
+    jstr("$v")
+}
+pub fn err_json(msg: str) -> JVal {
+    jobj([jp("ok", jbool(false)), jp("error", jstr(msg))])
+}
+pub fn dispatch(input: str) -> str {
+    let nl = find_sub(input, "\n")
+    let cmd = if nl < 0 { trim_str(input) }
+        else { trim_str(str_slice(input, 0, nl.to_u64())) }
+    let payload = if nl < 0 { "" }
+        else { str_slice(input, nl.to_u64() + 1, input.len()) }
+    let result = dispatch_cmd(cmd, payload)
+    stringify_json(result, false)
+}
+pub fn payload_json(payload: str) -> JVal {
+    // protocol payloads carry source/law/claims up to candidate caps
+    // (source 256KiB); json-parse command keeps candidate JSON caps
+    let parsed = try parse_json_limits(payload, 1048576, 256)
+    match parsed {
+        .Ok(v) => v,
+        .Err(_) => jobj([jp("__parse_error", jbool(true))]),
+    }
+}
+pub fn dispatch_cmd(cmd: str, payload: str) -> JVal {
+    match cmd {
+        "version" => jobj([
+            jp("version", jstr(version_str())),
+            jp("plusVersion", jstr("0.15.0")),
+            jp("blood", jstr("0.0.28")),
+            jp("engine", jstr("blood-wasm")),
+            jp("organs", jarr([
+                jstr("sha256+binding"), jstr("syntax"),
+                jstr("interpreter+strings+stdlib"), jstr("proof+verify"),
+                jstr("laws+adjudicate"), jstr("ownership+effects+property"),
+                jstr("json"), jstr("plus-core"), jstr("plus-council"),
+                jstr("plus-detect+bughunt"), jstr("plus-packet"),
+                jstr("hunt-all"), jstr("bridge+cli")])),
+        ]),
+        "sha" => jobj([jp("ok", jbool(true)),
+            jp("hash", jstr(sha256_str(payload)))]),
+        "laws" => law_json(validate_law(payload)),
+        "bind" => {
+            let arg = payload_json(payload)
+            if jas_bool(jget(arg.clone(), "__parse_error")) {
+                return err_json("bind payload must be JSON {source, stdlib}")
+            }
+            let parsed = try parse_source(jas_str(jget(arg.clone(), "source")),
+                jas_bool(jget(arg.clone(), "stdlib")))
+            match parsed {
+                .Ok(prog) => jobj([jp("ok", jbool(true)),
+                    jp("bind", jstr(bind_token(prog)))]),
+                .Err(e) => match e {
+                    .Msg(m) => err_json(m),
+                },
+            }
+        }
+        "eval" => {
+            let arg = payload_json(payload)
+            eval_cmd(arg)
+        }
+        "run" => {
+            let arg = payload_json(payload)
+            run_cmd(arg)
+        }
+        "adjudicate" => claim_gate(payload_json(payload)),
+        "adjudicate-laws" => adjudicate_laws(payload_json(payload)),
+        "adjudicate-plus" => adjudicate_plus(payload_json(payload)),
+        "headline" => {
+            let arg = payload_json(payload)
+            let classes: Vec<str> = []
+            for c in jas_arr(jget(arg.clone(), "classes")) {
+                if jis_str(c.clone()) { classes.push(jas_str(c)) }
+                else { classes.push(jas_str(jget(c.clone(), "class"))) }
+            }
+            jobj([jp("headline", jstr(headline(classes)))])
+        }
+                "ownership" => {
+            let arg = payload_json(payload)
+            if jas_bool(jget(arg.clone(), "__parse_error")) {
+                return jobj([jp("verdict", jstr("REFUSED")),
+                    jp("why", jstr("payload_not_bounded_json"))])
+            }
+            check_ownership(jget(arg, "ops"))
+        }
+                "effects" => {
+            let arg = payload_json(payload)
+            if jas_bool(jget(arg.clone(), "__parse_error")) {
+                return jobj([jp("verdict", jstr("REFUSED")),
+                    jp("why", jstr("payload_not_bounded_json"))])
+            }
+            check_effects(arg)
+        }
+        "property" => {
+            let arg = payload_json(payload)
+            check_property(jas_str(jget(arg.clone(), "name")),
+                jas_int(jget(arg.clone(), "seed")).to_u64(),
+                jas_int(jget(arg.clone(), "trials")).to_u64())
+        }
+        "json-parse" => {
+            let parsed = try parse_json(payload)
+            match parsed {
+                .Ok(v) => jobj([jp("ok", jbool(true)), jp("value", v),
+                    jp("canonical", jstr(stringify_json(v.clone(), true))),
+                    jp("summary", json_summary(v))]),
+                .Err(e) => match e {
+                    .Msg(m) => err_json(m),
+                },
+            }
+        }
+        "json-stringify" => {
+            let arg = payload_json(payload)
+            if jas_bool(jget(arg.clone(), "__parse_error")) {
+                return err_json("json-stringify payload must be bounded JSON {value, canonical}")
+            }
+            if !jhas(arg.clone(), "value") {
+                return err_json("json_unstringifiable:undefined")
+            }
+            let v = jget(arg.clone(), "value")
+            jobj([jp("ok", jbool(true)),
+                jp("text", jstr(stringify_json(v.clone(),
+                    jtruthy(jget(arg.clone(), "canonical"))))),
+                jp("summary", json_summary(v))])
+        }
+        "proof-verify" => {
+            let arg = payload_json(payload)
+            let exp_steps_v = jget(arg.clone(), "expectedSteps")
+            let exp_steps_ok = match exp_steps_v {
+                .Int(_) => true,
+                .Float(s) => s == "0" || s == "-0",
+                _ => false,
+            }
+            verify_proof(jget(arg.clone(), "exported"),
+                jas_str(jget(arg.clone(), "expectedHead")),
+                jhas(arg.clone(), "expectedHead"),
+                if exp_steps_ok {
+                    jas_int(jget(arg.clone(), "expectedSteps"))
+                } else { -1 },
+                jhas(arg.clone(), "expectedSteps"))
+        }
+        "hunt" => hunt_all(payload_json(payload)),
+        "controls" => hunt_controls(),
+        "plus" => plus_cmd(payload_json(payload)),
+        _ => err_json("unknown_command:$cmd"),
+    }
+}
+pub fn eval_cmd(arg: JVal) -> JVal {
+    let mode = jas_str(jget(arg.clone(), "mode"))
+    let mode_s = if mode == "" { "summary" } else { mode }
+    let parsed = try parse_source(jas_str(jget(arg.clone(), "source")),
+        jas_bool(jget(arg.clone(), "stdlib")))
+    let prog: Program = Program { funcs: [], main: [] }
+    match parsed {
+        .Ok(p) => prog = p,
+        .Err(e) => match e {
+            .Msg(m) => return jobj([jp("ran", jbool(false)),
+                jp("why", jstr(m))]),
+        },
+    }
+    let result = try interpret(prog.clone(), mode_s)
+    match result {
+        .Ok(r) => jobj([
+            jp("ran", jbool(true)),
+            jp("value", value_json(r.value)),
+            jp("valueStr", jstr("${r.value}")),
+            jp("proof", proof_json(r.clone())),
+            jp("trace", trace_export_json(r)),
+            jp("bind", jstr(bind_token(prog))),
+        ]),
+        .Err(e) => match e {
+            .Msg(m) => jobj([jp("ran", jbool(true)),
+                jp("trapped", jbool(true)), jp("error", jstr(m))]),
+        },
+    }
+}
+pub fn run_cmd(arg: JVal) -> JVal {
+    // Guarded run: detention (named action) -> law PERMIT + ACT ->
+    // claim gate -> bind exact program -> execute. Candidate parity.
+    let action = jas_str(jget(arg.clone(), "action"))
+    if action != "" {
+        for held in jas_arr(jget(arg.clone(), "heldActions")) {
+            if normalize_cell(jas_str(held)) == normalize_cell(action) {
+                return jobj([jp("ran", jbool(false)),
+                    jp("held", jbool(true)), jp("action", jstr(action)),
+                    jp("why", jstr("action_detained_hold"))])
+            }
+        }
+    }
+    let law_text = jas_str(jget(arg.clone(), "law"))
+    let law = validate_law(law_text)
+    if law.verdict != "PERMITTED" {
+        return jobj([jp("ran", jbool(false)), jp("law", law_json(law))])
+    }
+    if !contains_str(law.heads, "ACT") {
+        return jobj([jp("ran", jbool(false)), jp("law", law_json(law.clone())),
+            jp("why", jstr("no_act_authorization"))])
+    }
+    let route = jas_str(jget(arg.clone(), "route"))
+    if route != "" && route != "wasm" && route != "interp" {
+        return jobj([jp("ran", jbool(false)), jp("law", law_json(law.clone())),
+            jp("why", jstr("unknown_route:$route"))])
+    }
+    if jhas(arg.clone(), "claim") {
+        let gate = claim_gate(jget(arg.clone(), "claim"))
+        if jas_str(jget(gate.clone(), "verdict")) != "PASS" {
+            return jobj([jp("ran", jbool(false)),
+                jp("law", law_json(law.clone())),
+                jp("adjudication", gate)])
+        }
+    }
+    let parsed = try parse_source(jas_str(jget(arg.clone(), "source")),
+        jas_bool(jget(arg.clone(), "stdlib")))
+    let prog: Program = Program { funcs: [], main: [] }
+    match parsed {
+        .Ok(p) => prog = p,
+        .Err(e) => match e {
+            .Msg(m) => return jobj([jp("ran", jbool(false)),
+                jp("why", jstr(m))]),
+        },
+    }
+    let bind = check_binding(law.clone(), prog.clone())
+    if !jas_bool(jget(bind.clone(), "ok")) {
+        return jobj([jp("ran", jbool(false)), jp("law", law_json(law.clone())),
+            jp("why", jstr(jas_str(jget(bind.clone(), "why"))))])
+    }
+    let mode = jas_str(jget(arg.clone(), "mode"))
+    let mode_s = if mode == "" { "summary" } else { mode }
+    let result = try interpret(prog, mode_s)
+    match result {
+        .Ok(r) => jobj([
+            jp("ran", jbool(true)), jp("law", law_json(law)),
+            jp("route", jstr("wasm")),
+            jp("bind", jstr(jas_str(jget(bind.clone(), "bind")))),
+            jp("value", value_json(r.value)),
+            jp("valueStr", jstr("${r.value}")),
+            jp("proof", proof_json(r.clone())),
+            jp("trace", trace_export_json(r)),
+        ]),
+        .Err(e) => match e {
+            .Msg(m) => jobj([jp("ran", jbool(true)),
+                jp("trapped", jbool(true)), jp("law", law_json(law)),
+                jp("route", jstr("wasm")),
+                jp("bind", jstr(jas_str(jget(bind.clone(), "bind")))),
+                jp("error", jstr(m))]),
+        },
+    }
+}
+pub fn plus_cmd(arg: JVal) -> JVal {
+    let op = jas_str(jget(arg.clone(), "op"))
+    match op {
+        "normalize" => jobj([
+            jp("identity", jstr(normalize_identity(jas_str(jget(arg.clone(), "value"))))),
+            jp("cell", jstr(normalize_cell(jas_str(jget(arg.clone(), "value")))))]),
+        "hash53" => jobj([jp("hash", jstr(hash53(jas_str(jget(arg.clone(), "value")))))]),
+        "ledger-append" => {
+            let entries = jas_arr(jget(arg.clone(), "entries"))
+            let entry = ledger_append(entries.clone(),
+                jas_str(jget(arg.clone(), "type")), jget(arg.clone(), "data"))
+            entries.push(entry.clone())
+            jobj([jp("entry", entry), jp("entries", jarr(entries)),
+                jp("head", jobj([
+                    jp("entries", jint(entries.len().to_i64())),
+                    jp("hash", jstr(jas_str(jget(entry.clone(), "hash"))))]))])
+        }
+        "ledger-verify" => ledger_verify(jas_arr(jget(arg.clone(), "entries")),
+            jget(arg.clone(), "expected")),
+        "proofGate" => proof_gate(jget(arg.clone(), "input")),
+        "detention" => detention_op(jas_arr(jget(arg.clone(), "cells")),
+            jas_str(jget(arg.clone(), "detentionOp")),
+            jget(arg.clone(), "arg")),
+        "unknown" => unknown_op(jas_arr(jget(arg.clone(), "items")),
+            jas_str(jget(arg.clone(), "unknownOp")),
+            jget(arg.clone(), "arg")),
+        "council" => run_council(jget(arg.clone(), "arg")),
+        "checkMode" => check_mode(jas_str(jget(arg.clone(), "mode")),
+            jget(arg.clone(), "gates")),
+        "packet" => packet_op(jget(arg.clone(), "state"),
+            jas_str(jget(arg.clone(), "packetOp")), jget(arg.clone(), "arg")),
+        "bughunt" => bughunt_op(jget(arg.clone(), "state"),
+            jas_str(jget(arg.clone(), "huntOp")), jget(arg.clone(), "arg")),
+        "seats" => jobj([
+            jp("seats", jarr([
+                jobj([jp("id", jstr("modder")), jp("duty", jstr("scope, paradox (both truths), kill criterion"))]),
+                jobj([jp("id", jstr("agi-way")), jp("duty", jstr("purpose, sketch/target first, reality feedback"))]),
+                jobj([jp("id", jstr("ebi")), jp("duty", jstr("evidence labels OBSERVED/INFERRED/UNKNOWN; veto claim inflation"))]),
+                jobj([jp("id", jstr("ledger-safety")), jp("duty", jstr("snapshot, privacy, licence; veto safety breach"))]),
+                jobj([jp("id", jstr("tools-unknown")), jp("duty", jstr("interchange, performance, UNKNOWN bounds, cheapest experiment"))])])),
+            jp("rotating", jarr([jstr("reproducer"), jstr("refuter"),
+                jstr("owner-eye-advocate"), jstr("seed-keeper")])),
+        ]),
+        _ => err_json("unknown_plus_op:$op"),
+    }
+}
+
+@export("jerusalem_run")
+pub fn jerusalem_run(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) ?? ""
+    let result = dispatch(text)
+    let bytes = std.bytes.of_str(result)
+    if bytes.len() > out.len() { return -1 }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_i32()
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0 {
+            let _: Option<()> = try std.sys.Stdio.write_out("jerusalem ${version_str()} (pure Blood/Wasm)\nusage: jerusalem <command> [file]\ncommands: version laws bind eval run adjudicate headline ownership effects property json-parse hunt controls plus\npayload: file contents or stdin, protocol = command line + payload\n")
+            return 0
+        }
+        let cmd = args[0].clone()
+        let payload: str = ""
+        if args.len() > 1 {
+            let read: Option<str> = try std.sys.Fs.read_text(args[1])
+            match read {
+                .Some(text) => payload = text,
+                .None => {
+                    let _: Option<()> = try std.sys.Stdio.write_out("{\"ok\":false,\"error\":\"cannot read file\"}\n")
+                    return 1
+                }
+            }
+        } else if cmd != "version" && cmd != "controls" {
+            let bytes = std.bytes.Bytes.new()
+            let read: Option<std.bytes.Bytes> = try std.sys.Stdio.read_all_bytes(std.u64.MAX)
+            match read {
+                .Some(b) => payload = b.to_str() ?? "",
+                .None => payload = "",
+            }
+            let _ = bytes
+        }
+        let out = dispatch("$cmd\n$payload")
+        let _: Option<()> = try std.sys.Stdio.write_out("$out\n")
+        // honest exit: refused/trapped/error payloads exit 1
+        if contains_sub(out, "\"ran\":false")
+            || contains_sub(out, "\"trapped\":true")
+            || contains_sub(out, "\"ok\":false")
+            || contains_sub(out, "\"verdict\":\"REFUSED\"") {
+            return 1
+        }
+        0
+    }
+}
+
+test "t_dispatch_version" {
+    let out = dispatch("version")
+    assert contains_sub(out, "0.5.0-candidate")
+}
+test "t_dispatch_eval" {
+    let out = dispatch("eval\n{\"source\":\"return 6 * 7;\"}")
+    assert contains_sub(out, "\"value\":42")
+}
