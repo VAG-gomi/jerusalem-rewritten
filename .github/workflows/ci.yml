@@ -13,19 +13,11 @@ jobs:
         with:
           node-version: 20
       - name: Install Blood 0.0.28
-        run: |
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-          for i in 1 2 3 4 5; do
-            curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
-            if "$HOME/.blood/bin/blood" build --help 2>&1 | grep -q -- '--wasm-abi'; then
-              echo "Blood build supports --wasm-abi (attempt $i)"
-              break
-            fi
-            echo "Blood build lacks --wasm-abi (attempt $i); reinstalling"
-            sleep 5
-          done
-          "$HOME/.blood/bin/blood" --version || true
-          "$HOME/.blood/bin/blood" build --help 2>&1 | grep -i wasm || true
+        uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+        with:
+          version: '0.0.28'
+      - name: Embedded drift check
+        run: node tools/gen-embedded.mjs --check
       - name: Build native standalone binary
         run: |
           mkdir -p native
@@ -37,7 +29,7 @@ jobs:
       - name: Build dist/jerusalem.wasm
         run: |
           mkdir -p dist
-          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-abi scalar -o ../dist/jerusalem.wasm
+          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
       - name: Node tests
         run: node --test --test-concurrency=1 test/*.test.mjs
       - name: CLI smoke
@@ -60,3 +52,4 @@ jobs:
             jerusalem-linux-x86_64
             jerusalem-linux-x86_64.sha256
           if-no-files-found: error
+
