@@ -63,10 +63,16 @@ SETF, MODULE, IMPORT, INTERFACE.
   `IMPORT [name]` expands a std/package module; imports are
   declaration-only — an import that prints or acts is detained.
   Import cycles are refused.
-- `ACT [tool: args]` — the pure engine registers no host tools,
-  so ACT detains as unregistered after the held-name check
-  (same as the original runtime with no tools). The language
-  itself has no hands.
+- `ACT [tool: args]` / `DELEGATE [name: args]` — only
+  host-registered, capability-classified tools run, and only
+  after Blood detention passes (held name, unregistered,
+  unclassified, held capability all refused before host code).
+  Demo tools echo/add/upper/count run in the engine. The
+  language itself has no hands. See [ACT.md](ACT.md).
+- `CONTEXT` / `TARGET` / `COST` / `PREDICT` / `ROLLOUT` /
+  `ENERGY` — JEPA verbs in program when weights are injected
+  (`jepaWeights`); without weights they fail closed. See
+  [JEPA.md](JEPA.md).
 - `VERIFY [expr]`, `VERIFY [last == x]`, `VERIFY [contains: x]`.
   Failure is status FAIL with reason, never a warning.
 - Caps fail closed: step cap (default 1,000,000), call-depth

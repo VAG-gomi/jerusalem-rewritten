@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Jerusalem Rewritten — playground</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto;
+    max-width: 52rem; padding: 0 1rem; line-height: 1.45; }
+  textarea { width: 100%; min-height: 14rem; font-family: ui-monospace,
+    monospace; font-size: 0.95rem; }
+  pre { background: #111; color: #eee; padding: 1rem; overflow: auto;
+    white-space: pre-wrap; word-break: break-word; }
+  button { margin-right: 0.5rem; padding: 0.4rem 1rem; }
+  .bound { color: #555; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>Jerusalem Rewritten — playground</h1>
+<p>JEPA foresees, Jerusalem reasons and detains, proof judges.
+The pure Blood/Wasm engine runs in this page; no code leaves
+your browser. Demo tools only (echo/add/upper/count, classified
+compute, detained by HOLD law in the engine).</p>
+<textarea id="program">ASL [creator: playground]
+GOAL [greet and compute]
+HOLD [delete, spend, send]
+ACT [echo: fate locked]
+PRINT [6 * 7]
+VERIFY [last == 42]
+REPORT [ledger, proof]</textarea>
+<p>
+  <button id="run">Run program</button>
+  <button id="debug">Debug (walk steps)</button>
+  <button id="eval">Eval compute source</button>
+</p>
+<pre id="out">loading engine…</pre>
+<p class="bound">Bounds: browser route registers demo tools only —
+no file/clock/host tools in a web page; stdlib IMPORT modules are
+not bundled into this page (paste self-contained programs);
+outside user / production / world language UNKNOWN, not claimed.
+Serve the repository root statically so
+<code>../dist/jerusalem.wasm</code> resolves.</p>
+<script type="module">
+import { createEngine } from "./playground.mjs";
+const out = document.getElementById("out");
+const text = () => document.getElementById("program").value;
+let engine = null;
+async function ready() {
+  if (!engine) engine = await createEngine();
+  return engine;
+}
+async function show(fn) {
+  out.textContent = "running…";
+  try {
+    const result = await fn(await ready());
+    out.textContent = JSON.stringify(result, null, 2);
+  } catch (err) {
+    out.textContent = `error: ${err.message}`;
+  }
+}
+document.getElementById("run").onclick = () =>
+  show((e) => e.program(text()));
+document.getElementById("debug").onclick = () =>
+  show((e) => e.debug(text()));
+document.getElementById("eval").onclick = () =>
+  show((e) => e.evalSource(text()));
+ready().then(async (e) => {
+  const v = await e.version();
+  out.textContent =
+    `engine ${v.version} (${v.engine}, Blood ${v.blood}) ready`;
+}).catch((err) => {
+  out.textContent = `engine load failed: ${err.message}`;
+});
+</script>
+</body>
+</html>

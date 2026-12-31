@@ -89,3 +89,193 @@ export async function compileRun(source, opts = {}) {
       bind: c.bind, byteLength: c.byteLength, sha256: c.sha256 };
   }
 }
+
+// ---- Host ACT / debugger / JEPA-in-program (v1.6.0) ----
+// Detention decisions are Blood's: the host sends only a tool
+// manifest {name: capabilities}; Blood validates held name,
+// registration, canonical capabilities and held capability
+// before it ever returns NEED_TOOL. Only then does the host
+// execute the registered function (once), supply the JSON
+// result, and Blood replays deterministically. A detained,
+// unregistered or unclassified tool never reaches host code.
+export const CANONICAL_CAPABILITIES = Object.freeze(
+  ["compute", "read", "write", "delete", "spend", "send",
+   "delegate", "reveal"]);
+export function validateCapabilities(capabilities) {
+  if (!Array.isArray(capabilities) || capabilities.length === 0 ||
+      capabilities.some((c) => typeof c !== "string" ||
+        !CANONICAL_CAPABILITIES.includes(c))) return null;
+  return [...new Set(capabilities)];
+}
+export function classifyTool(fn, capabilities) {
+  if (typeof fn !== "function")
+    throw new Error("classifyTool needs a function");
+  const caps = validateCapabilities(capabilities);
+  if (!caps) throw new Error(
+    `classifyTool needs non-empty canonical capabilities: ${CANONICAL_CAPABILITIES.join("/")}`);
+  Object.defineProperty(fn, "capabilities",
+    { value: Object.freeze(caps), enumerable: true });
+  return fn;
+}
+// Demo tools run in Blood (demo:true entries are not executed
+// host-side); this registry mirrors the oracle shape so hosts
+// can pass demoTools as opts.tools.
+export const demoTools = {
+  echo: classifyTool((args) => args.join(", "), ["compute"]),
+  add: classifyTool((args) =>
+    args.reduce((a, x) => a + Number(x), 0), ["compute"]),
+  upper: classifyTool((args) =>
+    args.join(" ").toUpperCase(), ["compute"]),
+  count: classifyTool((args) => args.join(" ").length, ["compute"]),
+};
+const DEMO_NAMES = new Set(Object.keys(demoTools));
+// Detention-gated file tools (oracle fileTools semantics): paths
+// cannot escape the given directory, symlink components below
+// the root are refused. Registered by the host, detained by
+// Blood capability law before any filesystem touch.
+export function fileTools(dir) {
+  return {
+    readfile: classifyTool(async (args) => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      return fs.readFileSync(safeFilePath(fs, path, dir, args[0]),
+        "utf8");
+    }, ["read"]),
+    writefile: classifyTool(async (args) => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const file = safeFilePath(fs, path, dir, args[0]);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, args.slice(1).join(" "));
+      return "written";
+    }, ["write"]),
+    listfiles: classifyTool(async () => {
+      const fs = await import("node:fs");
+      return fs.existsSync(dir) ? fs.readdirSync(dir).join(",") : "";
+    }, ["read"]),
+  };
+}
+function safeFilePath(fs, path, dir, name) {
+  const root = path.resolve(String(dir));
+  const file = path.resolve(root, String(name));
+  if (file !== root && !file.startsWith(root + path.sep))
+    throw new Error("path escapes file directory");
+  let cur = root;
+  try { cur = fs.realpathSync(root); } catch { return file; }
+  for (const part of path.relative(root, file).split(path.sep)) {
+    if (!part) continue;
+    cur = path.join(cur, part);
+    let st;
+    try { st = fs.lstatSync(cur); } catch { break; }
+    if (st.isSymbolicLink())
+      throw new Error("path escapes file directory");
+  }
+  return file;
+}
+export function clockTools(now = () => new Date()) {
+  return {
+    today: classifyTool(() => now().toISOString().slice(0, 10),
+      ["read"]),
+    nowms: classifyTool(() => now().getTime(), ["read"]),
+  };
+}
+// Snapshot the registry at run start (oracle snapReg): the
+// function executed is the function that was classified, even
+// if the host mutates its registry object during the run.
+function snapshotRegistry(registry) {
+  const snap = new Map();
+  for (const [name, entry] of Object.entries(registry || {})) {
+    const caps = typeof entry === "function"
+      ? entry.capabilities : entry?.capabilities;
+    snap.set(name, {
+      fn: typeof entry === "function" ? entry : entry?.run,
+      capabilities: Array.isArray(caps) ? [...caps] : caps ?? null,
+    });
+  }
+  return snap;
+}
+function toolManifest(snap) {
+  const manifest = {};
+  for (const [name, entry] of snap)
+    manifest[name] = { capabilities: entry.capabilities };
+  return manifest;
+}
+// Run a bracket program. opts: {modules, tools, delegates,
+// demoTools, jepaWeights, maxSteps, timeoutMs}. tools/delegates
+// are oracle-shaped registries {name: fn|{capabilities, run}}.
+export async function runProgram(text, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? 5000;
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs)
+      || timeoutMs < 0)
+    throw new Error(
+      `createRuntime: timeoutMs must be a finite non-negative number, got ${typeof timeoutMs === "string" ? JSON.stringify(timeoutMs) : String(timeoutMs)}`);
+  const tools = snapshotRegistry(opts.tools);
+  const delegates = snapshotRegistry(opts.delegates);
+  // Demo tools in Blood only when explicitly requested or the
+  // exact full demoTools registry is passed; a subset registry
+  // stays exact (unregistered demo names remain unregistered).
+  const demo = opts.demoTools === true ||
+    (opts.demoTools !== false && tools.size === DEMO_NAMES.size &&
+     [...DEMO_NAMES].every((n) => tools.get(n)?.fn === demoTools[n]));
+  const payload = {
+    text,
+    modules: opts.modules || {},
+    tools: toolManifest(tools),
+    delegates: toolManifest(delegates),
+    demoTools: demo,
+  };
+  if (opts.maxSteps !== undefined) payload.maxSteps = opts.maxSteps;
+  if (opts.jepaWeights !== undefined)
+    payload.jepaWeights = opts.jepaWeights;
+  const toolResults = [];
+  for (;;) {
+    const result = await call("program",
+      JSON.stringify({ ...payload, toolResults }));
+    if (result.status !== "NEED_TOOL") return result;
+    const need = result.needTool;
+    const registry = need.kind === "delegate" ? delegates : tools;
+    const fn = registry.get(need.name)?.fn;
+    if (typeof fn !== "function") {
+      toolResults.push({ ok: false,
+        error: `tool ${need.name} has no runnable function` });
+      continue;
+    }
+    let timer;
+    try {
+      const value = await Promise.race([
+        fn(need.args, { memory: need.memory, held: need.held }),
+        new Promise((_, rej) => {
+          timer = setTimeout(() => rej(new Error(
+            `tool timeout ${timeoutMs}ms`)), timeoutMs);
+        }),
+      ]);
+      // Tool results must be JSON values (replay protocol bound).
+      toolResults.push({ ok: true,
+        value: value === undefined ? null
+          : JSON.parse(JSON.stringify(value)) });
+    } catch (err) {
+      toolResults.push({ ok: false,
+        error: err && err.message ? err.message : String(err) });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+// Debugger (oracle debugProgram): demo tools by default, walkable
+// steps {i, head, frame, result} plus status/output/proof.
+export async function debugProgram(text, opts = {}) {
+  const runOpts = { ...opts };
+  if (runOpts.tools === undefined && runOpts.demoTools === undefined)
+    runOpts.demoTools = true;
+  const r = await runProgram(text, runOpts);
+  return {
+    status: r.status,
+    reason: r.reason ?? null,
+    output: r.output,
+    outputText: r.outputText,
+    proof: r.proof,
+    steps: (r.trace || []).map((e) => ({ i: e.i, head: e.head,
+      frame: e.frame, result: e.result })),
+    results: r.results || [],
+  };
+}

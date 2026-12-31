@@ -22,7 +22,8 @@ const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "hunt", "controls", "plus", "sha", "agent-validate", "agent-parse",
   "agent-narrate", "agent-format", "jepa", "ml", "pkg", "registry",
   "ecosystem", "mcp-server", "program", "lsp", "lsp-diagnostics",
-  "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format", "compile"];
+  "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format", "compile",
+  "debug"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
   console.log(`jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten
 usage: jerusalem-rewritten <command> [payload-file]
@@ -62,7 +63,7 @@ if (cmd === "lsp" && file) {
   process.exitCode = 0;
 } else {
 let payload = "";
-if (cmd === "program" && file && !file.endsWith(".json")) {
+if ((cmd === "program" || cmd === "debug") && file && !file.endsWith(".json")) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const modules = {};
   for (const dir of ["std", "packages"]) {
@@ -90,7 +91,7 @@ if (cmd === "program" && file && !file.endsWith(".json")) {
       { ok: false, error: `cannot read program file: ${err.code || err.message}` }));
     process.exit(1);
   }
-  payload = JSON.stringify({ text: programText, modules });
+  payload = JSON.stringify({ text: programText, modules, demoTools: true });
 } else if (file) {
   try {
     payload = await readFile(file, "utf8");
@@ -116,7 +117,8 @@ const failed = result?.ran === false || result?.trapped === true
   || result?.abstain === true
   || ["REFUSED", "UNKNOWN", "FAIL", "UNJUDGED", "UNVERIFIABLE",
     "FINDINGS", "REPAIR"].includes(result?.verdict)
-  || ["FAIL", "REPAIR"].includes(result?.status)
+  || ["FAIL", "REPAIR", "NEED_TOOL", "WAITING", "STOPPED"]
+      .includes(result?.status)
   || result?.diagnostics?.some((d) => d.severity === "error")
   || result?.warnings?.some((w) => w.level === "error");
 process.exitCode = failed ? 1 : 0;

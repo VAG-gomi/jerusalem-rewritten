@@ -16,7 +16,7 @@ pub fn cli_commands() -> Vec<str> {
         "agent-narrate", "agent-format", "jepa", "ml", "pkg",
         "registry", "ecosystem", "mcp-server", "program", "lsp",
         "lsp-diagnostics", "lsp-lint", "lsp-completions",
-        "lsp-explain", "lsp-format", "compile"]
+        "lsp-explain", "lsp-format", "compile", "debug"]
 }
 pub fn cli_help() -> str {
     let cmds: str = ""
@@ -109,7 +109,9 @@ pub fn result_failed(r: JVal) -> bool {
         if verdict == bad { return true }
     }
     let status = jas_str(jget(r.clone(), "status"))
-    if status == "FAIL" || status == "REPAIR" { return true }
+    if status == "FAIL" || status == "REPAIR"
+        || status == "NEED_TOOL" || status == "WAITING"
+        || status == "STOPPED" { return true }
     for d in jas_arr(jget(r.clone(), "diagnostics")) {
         if jas_str(jget(d, "severity")) == "error" { return true }
     }
@@ -753,7 +755,8 @@ pub fn native_main() -> u8
             return native_mcp_server()
         }
         let result = jnull()
-        if cmd == "program" && file.len() > 0
+        if (cmd == "program" || cmd == "debug")
+                && file.len() > 0
                 && !file.ends_with(".json") {
             let read = native_read_file(file)
             if !read.ok {
@@ -761,10 +764,14 @@ pub fn native_main() -> u8
                     "cannot read program file: ${read.code}")
                 return 1
             }
-            result = program_cmd(jobj([
+            let file_arg = jobj([
                 jp("text", jstr(read.text)),
                 jp("modules", jobj(embedded_modules())),
-            ]))
+                jp("demoTools", jbool(true)),
+            ])
+            result = if cmd == "debug" {
+                debug_cmd(file_arg)
+            } else { program_cmd(file_arg) }
         } else {
             let payload: str = ""
             if file.len() > 0 {
@@ -794,7 +801,7 @@ test "t_native_pretty_and_exit" {
     assert result_failed(jobj([jp("status", jstr("REPAIR"))]))
     assert result_failed(jobj([jp("ok", jbool(false))]))
     assert !result_failed(jobj([jp("status", jstr("DONE"))]))
-    assert cli_commands().len() == 37
+    assert cli_commands().len() == 38
 }
 test "t_native_lsp_frame" {
     let buf = std.bytes.Bytes.new()

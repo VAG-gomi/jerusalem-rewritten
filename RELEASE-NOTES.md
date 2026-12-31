@@ -1,3 +1,24 @@
+# Jerusalem Rewritten — pure Blood/Wasm v1.6.0 (remaining surfaces)
+
+Owner yes (2026-12-31): debugger, differential, blind, push,
+CI, Latest if pass; remaining host ACT + JEPA-in-program;
+browser/playground last; npm publish owner-last. Debugger
+walks executed lines with proof; ACT/DELEGATE detention is
+decided in Blood before any host tool runs (demo tools in
+Blood, custom tools via NEED_TOOL replay); JEPA verbs run
+inside programs with injected weights; browser playground is
+a static page (demo tools only, no external resources).
+Evidence: Blood 78/78, node 233/233, differential 17+3 exact
+vs 0.52.0 oracle incl. proof, blind R1/R2 FAIL kept +
+ledger-fixed, fresh R3 PASS BOUNDED (~366 checks, controls pass, 0 REAL, EDGE named bounds). Wasm 1961712 bytes SHA-256
+dd11ad04f141b22a50cbef0ef98bef1ec443b6833162dbdc1fc7bcd304f6bf76
+(CI rebuilds from Blood; native Linux x86_64 is a Release
+asset). Bounds: host-call cap 128, manifest cap 256, JSON
+tool results, browser demo-only/no stdlib bundle, npm
+registry publish owner step. Outside user / production /
+world language UNKNOWN, not claimed. History below.
+
+---
 # Jerusalem Rewritten — pure Blood/Wasm v1.5.0 (compiler codegen)
 
 Owner yes (2026-12-31): compiler codegen execution,

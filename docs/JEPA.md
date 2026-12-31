@@ -15,10 +15,18 @@ echo '{"op":"create","dim":16,"seed":7}' | node host/cli.mjs jepa
 echo '{"op":"evaluate","yTrue":["a","b"],"yPred":["a","a"]}' | node host/cli.mjs ml
 ```
 
+JEPA verbs inside a bracket program (v1.6.0): inject weights
+from `jepa` create/train as `jepaWeights` in the program payload
+(or `runProgram(text, {jepaWeights})` host-side) and
+CONTEXT/TARGET/COST/PREDICT/ROLLOUT/ENERGY run in Blood with
+oracle context accumulation, candidate form, COST/ENERGY gates
+and proof trace. Without injected weights they fail closed
+exactly as the oracle without JEPA. JEPA proposes by energy;
+HOLD detention still disposes — a held ACT is refused whatever
+its energy.
+
 Differential-tested against Jerusalem 0.52.0 oracle vectors
-(floats rel. tol 1e-9, rank exact). Bounds named: JEPA/ML are
-synthetic/small-data organs as in the original; they are not
-evidence of general intelligence, and PREDICT/ROLLOUT/ENERGY
-verbs inside a bracket program fail closed in the pure engine
-(no trained JEPA is injected into `program` runs — use the
-`jepa` command). Protocol caps fail closed.
+(floats rel. tol 1e-9, rank exact; in-program trace/proof exact).
+Bounds named: JEPA/ML are synthetic/small-data organs as in the
+original; they are not evidence of general intelligence.
+Protocol caps fail closed.

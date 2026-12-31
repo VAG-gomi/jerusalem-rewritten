@@ -6,11 +6,12 @@
 // modules map; validate gate, import declaration-only/cannot-act,
 // detention, execution and hash-chained proof trace are Blood.
 //
-// Named bounds (not hidden): no host tools are registered in the
-// pure engine, so ACT/DELEGATE detain as unregistered after the
-// held-name check (oracle with no tools behaves the same); JEPA
-// verbs PREDICT/ROLLOUT/ENERGY fail as oracle-without-jepa (JEPA
-// organ is the separate `jepa` command); call-depth cap 400
+// v1.6.0 remaining surfaces: debugger (debug_cmd), host
+// ACT/DELEGATE (detention in Blood; demo tools in Blood; custom
+// host tools via NEED_TOOL replay, cap 128 calls), JEPA verbs
+// in program with injected jepaWeights (without weights, exact
+// oracle-without-jepa failure).
+// Named bounds (not hidden): call-depth cap 400
 // (Wasm stack) vs oracle 50000, fail-closed same message shape;
 // upper/lower ASCII fold (oracle Unicode); text index builtins
 // (tlen/indexof/charat/substr/codeat/chr) are codepoint-consistent
@@ -62,6 +63,17 @@ pub struct PLoop {
     endv: f64,
     expr: str,
 }
+pub struct PTool {
+    name: str,
+    caps: Vec<str>,
+    caps_valid: bool,
+    demo: bool,
+}
+pub struct PResult {
+    tool: str,
+    args: Vec<str>,
+    val: PVal,
+}
 pub struct Prog {
     lines: Vec<AgentLine>,
     match_of: Vec<i64>,
@@ -82,6 +94,24 @@ pub struct Prog {
     memory: Vec<PPair>,
     links: Vec<PPair>,
     held: Vec<str>,
+    tools: Vec<PTool>,
+    delegates: Vec<PTool>,
+    tool_results: Vec<JVal>,
+    tool_calls: u64,
+    pending: bool,
+    pending_kind: str,
+    pending_name: str,
+    pending_args: Vec<str>,
+    results: Vec<PResult>,
+    context: Vec<str>,
+    last_energy: f64,
+    has_energy: bool,
+    cost_budget: f64,
+    has_cost: bool,
+    target_spec: str,
+    has_target: bool,
+    jepa: JepaW,
+    has_jepa: bool,
 }
 pub enum PSignal { SNone, SReturn(PVal), SHalt }
 
@@ -1124,6 +1154,236 @@ pub fn p_match_key(frame: str) -> AgentAssign {
         rest: str_slice(frame, agent_skip_ws(frame, p + 1),
             frame.len()) }
 }
+// JS Number.prototype.toFixed(d), exact: decompose the f64
+// into mantissa x 2^shift and expand decimal digits exactly,
+// so large energies format identically to the oracle (blind
+// R4: floor(x*10^d+0.5) loses integer precision near 1e15).
+pub fn p_fixed(x: f64, d: u64) -> str {
+    if x != x { return "NaN" }
+    if x == 1.0 / 0.0 { return "Infinity" }
+    if x == -1.0 / 0.0 { return "-Infinity" }
+    if x >= 1000000000000000000000.0
+        || x <= -1000000000000000000000.0 {
+        return p_num_str(x)
+    }
+    let neg = x < 0.0
+    let ax = if neg { 0.0 - x } else { x }
+    if ax == 0.0 {
+        let out: str = "0"
+        if d > 0 {
+            out.push(".")
+            for _i in 0..d { out.push("0") }
+        }
+        return if neg { "-$out" } else { out }
+    }
+    // normalize ax = norm * 2^exp, norm in [1, 2)
+    let norm = ax
+    let exp: i64 = 0
+    while norm >= 2.0 { norm = norm / 2.0; exp += 1 }
+    while norm < 1.0 { norm = norm * 2.0; exp -= 1 }
+    // mantissa integer m = norm * 2^52 (< 2^53, exact)
+    let scale52: f64 = 1.0
+    for _i in 0..52 { scale52 = scale52 * 2.0 }
+    let m = std.f64.to_u64(norm * scale52)
+    let shift = exp - 52
+    // decimal digits of m, most significant first
+    let rev: Vec<u64> = []
+    let mm = m
+    while mm > 0 { rev.push(mm % 10); mm = mm / 10 }
+    let digits: Vec<u64> = []
+    let ri = rev.len()
+    while ri > 0 { ri -= 1; digits.push(rev[ri]) }
+    let int_len = digits.len()
+    let sticky = false
+    if shift > 0 {
+        for _s in 0..shift.to_u64() {
+            let carry: u64 = 0
+            let i = digits.len()
+            while i > 0 {
+                i -= 1
+                let v = digits[i] * 2 + carry
+                digits[i] = v % 10
+                carry = v / 10
+            }
+            if carry > 0 {
+                let grown: Vec<u64> = [carry]
+                for dg in digits.clone() { grown.push(dg) }
+                digits = grown
+                int_len += 1
+            }
+        }
+    } else if shift < 0 {
+        for _s in 0..(0 - shift).to_u64() {
+            let rem: u64 = 0
+            for i in 0..digits.len() {
+                let v = rem * 10 + digits[i]
+                digits[i] = v / 2
+                rem = v % 2
+            }
+            if rem > 0 {
+                // extend one fractional digit if precision left
+                if digits.len() < int_len + d + 3 {
+                    digits.push(rem * 5)
+                } else {
+                    sticky = true
+                }
+            }
+        }
+    }
+    // fractional digits padded to d+1 for the rounding decision
+    let frac: Vec<u64> = []
+    for i in 0..d + 1 {
+        let at = int_len + i
+        frac.push(if at < digits.len() { digits[at] } else { 0 })
+    }
+    let rest_nonzero = sticky
+    for i in int_len + d + 1..digits.len() {
+        if digits[i] > 0 { rest_nonzero = true }
+    }
+    let round_up = frac[d] > 5
+        || (frac[d] == 5 && (rest_nonzero || true))
+    let int_digits: Vec<u64> = []
+    for i in 0..int_len { int_digits.push(digits[i]) }
+    if round_up {
+        let carry: u64 = 1
+        let i = d
+        while i > 0 && carry > 0 {
+            i -= 1
+            let v = frac[i] + carry
+            frac[i] = v % 10
+            carry = v / 10
+        }
+        let j = int_digits.len()
+        while j > 0 && carry > 0 {
+            j -= 1
+            let v = int_digits[j] + carry
+            int_digits[j] = v % 10
+            carry = v / 10
+        }
+        if carry > 0 {
+            let grown: Vec<u64> = [carry]
+            for dg in int_digits.clone() { grown.push(dg) }
+            int_digits = grown
+        }
+    }
+    // strip leading zeros of integer part, keep at least one
+    let lead: u64 = 0
+    while lead + 1 < int_digits.len() && int_digits[lead] == 0 {
+        lead += 1
+    }
+    let out: str = ""
+    for i in lead..int_digits.len() {
+        out.push("${int_digits[i]}")
+    }
+    if d > 0 {
+        out.push(".")
+        for i in 0..d { out.push("${frac[i]}") }
+    }
+    if neg { "-$out" } else { out }
+}
+// JS Number(string): whitespace-trimmed, empty 0, hex/binary/
+// octal prefixes, Infinity, decimal with exponent; else NaN.
+pub fn p_js_number(s_in: str) -> f64 {
+    let s = agent_trim(s_in)
+    if s == "" { return 0.0 }
+    if s == "Infinity" || s == "+Infinity" { return 1.0 / 0.0 }
+    if s == "-Infinity" { return -1.0 / 0.0 }
+    // Blood parse_f64 accepts inf/infinity lexemes; JS Number
+    // does not (blind round 2 REAL-1).
+    let lowered = lower_str(s)
+    if lowered == "inf" || lowered == "+inf" || lowered == "-inf"
+        || lowered == "infinity" || lowered == "+infinity"
+        || lowered == "-infinity" {
+        return 0.0 / 0.0
+    }
+    if s.len() > 2 && s.byte(0) == 48u8 {
+        let kind = s.byte(1)
+        let base: u64 = 0
+        if kind == 120u8 || kind == 88u8 { base = 16 }
+        if kind == 98u8 || kind == 66u8 { base = 2 }
+        if kind == 111u8 || kind == 79u8 { base = 8 }
+        if base > 0 {
+            let total: f64 = 0.0
+            for i in 2..s.len() {
+                let b = s.byte(i)
+                let digit: i64 = -1
+                if b >= 48u8 && b <= 57u8 {
+                    digit = (b - 48u8).to_i64()
+                } else if b >= 97u8 && b <= 102u8 {
+                    digit = (b - 97u8).to_i64() + 10
+                } else if b >= 65u8 && b <= 70u8 {
+                    digit = (b - 65u8).to_i64() + 10
+                }
+                if digit < 0 || digit >= base.to_i64() {
+                    return 0.0 / 0.0
+                }
+                total = total * base.to_f64() + digit.to_f64()
+            }
+            return total
+        }
+    }
+    std.num.parse_f64(s) ?? (0.0 / 0.0)
+}
+// Oracle candidate(spec): ^([A-Z]+)\s+(.+)$ -> "HEAD [words]".
+pub struct PCand { ok: bool, text: str }
+pub fn p_candidate(spec: str) -> PCand {
+    let t = agent_trim(spec.clone())
+    let i: u64 = 0
+    while i < t.len() && t.byte(i) >= 65u8 && t.byte(i) <= 90u8 {
+        i += 1
+    }
+    if i == 0 || i >= t.len() { return PCand { ok: false, text: "" } }
+    let j = agent_skip_ws(t, i)
+    if j == i || j >= t.len() { return PCand { ok: false, text: "" } }
+    PCand { ok: true,
+        text: "${str_slice(t, 0, i)} [${str_slice(t, j, t.len())}]" }
+}
+pub fn p_jepa_energy(mut rt: Prog, context: Vec<str>, cand: str)
+    -> f64 fails { Err } {
+    let ctx_feats: Vec<Vec<u64>> = []
+    for line in context {
+        let f = jepa_line_features(line)
+        if !f.ok { fail .Msg(f.err) }
+        ctx_feats.push(f.feats)
+    }
+    let tf = jepa_line_features(cand)
+    if !tf.ok { fail .Msg(tf.err) }
+    jepa_energy_feats(rt.jepa.clone(), ctx_feats, tf.feats)
+}
+pub fn p_context_or_empty(rt: Prog) -> Vec<str> {
+    if rt.context.len() > 0 { rt.context.clone() }
+    else { ["JSD [empty]"] }
+}
+// Oracle demoTools (classified compute), run in Blood.
+pub fn p_demo_tool(name: str, args: Vec<str>) -> PVal {
+    match name {
+        "echo" => .PStr(join_strs(args, ", ")),
+        "add" => {
+            let total: f64 = 0.0
+            for a in args {
+                total = total + p_js_number(a)
+            }
+            .PNum(total)
+        }
+        "upper" => .PStr(upper_str(join_strs(args, " "))),
+        "count" => .PNum(p_codepoints(join_strs(args, " "))
+            .len().to_f64()),
+        _ => .PNull,
+    }
+}
+// JS String.split(",") exactly (oracle ACT arg split).
+pub fn p_split_comma(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == 44u8 {
+            out.push(str_slice(s, start, i))
+            start = i + 1
+        }
+    }
+    out.push(str_slice(s, start, s.len()))
+    out
+}
 pub fn p_exec_range(mut rt: Prog, start: u64, end: u64, env: u64,
                     module_id: i64) -> PSignal fails { Err } {
     let loops: Vec<PLoop> = []
@@ -1137,6 +1397,19 @@ pub fn p_exec_range(mut rt: Prog, start: u64, end: u64, env: u64,
             return .SHalt
         }
         let line = rt.lines[pc].clone()
+        // Oracle contextLines: every executed line except the
+        // JEPA verbs themselves feeds PREDICT/ROLLOUT context.
+        if !contains_str(["CONTEXT", "TARGET", "PREDICT",
+            "ENERGY", "ROLLOUT", "COST"], line.head.clone()) {
+            rt.context.push("${line.head} [${line.frame}]")
+            if rt.context.len() > 64 {
+                let kept: Vec<str> = []
+                for i in 32..rt.context.len() {
+                    kept.push(rt.context[i].clone())
+                }
+                rt.context = kept
+            }
+        }
         let r = try p_exec_one(mut rt, pc, env, module_id,
             mut loops)
         match r {
@@ -1146,7 +1419,10 @@ pub fn p_exec_range(mut rt: Prog, start: u64, end: u64, env: u64,
             }
             .Err(e) => match e {
                 .Msg(msg) => {
-                    if msg == "\u{1}halt" { return .SHalt }
+                    if msg == "\u{1}halt"
+                        || msg == "\u{1}needtool" {
+                        return .SHalt
+                    }
                     p_record(mut rt, line.head.clone(),
                         line.frame.clone(), "error: $msg", true)
                     rt.status = "FAIL"
@@ -1468,10 +1744,74 @@ pub fn p_exec_one(mut rt: Prog, pc: u64, env: u64, module_id: i64,
         if bad.len() > 0 {
             fail .Msg("detention: tool ${m.name} is held")
         }
-        // Pure engine registers no host tools (named bound);
-        // oracle with no tools detains the same way.
         let kind = if head == "ACT" { "tool" } else { "delegate" }
-        fail .Msg("unregistered $kind ${m.name}")
+        let registry = if head == "ACT" {
+            rt.tools.clone()
+        } else { rt.delegates.clone() }
+        let entry: PTool = PTool { name: "", caps: [],
+            caps_valid: false, demo: false }
+        let found = false
+        for t in registry {
+            if t.name == m.name { entry = t.clone(); found = true }
+        }
+        if !found {
+            fail .Msg("unregistered $kind ${m.name}")
+        }
+        if !entry.caps_valid {
+            fail .Msg("detention: tool ${m.name} has no capability classification (valid canonical capabilities required); unclassified tools are detained under HOLD (declare non-empty canonical capabilities, e.g. [\"compute\"])")
+        }
+        let bad_caps: Vec<str> = []
+        for c in entry.caps.clone() {
+            if contains_str(rt.held.clone(), agent_stem(c)) {
+                bad_caps.push(c.clone())
+            }
+        }
+        if bad_caps.len() > 0 {
+            fail .Msg("detention: tool ${m.name} capability ${join_strs(bad_caps, ",")} is held")
+        }
+        let args: Vec<str> = []
+        if m.rest != "" {
+            for part in p_split_comma(m.rest.clone()) {
+                args.push(agent_trim(part))
+            }
+        }
+        if entry.demo {
+            let val = p_demo_tool(m.name.clone(), args.clone())
+            rt.last = val.clone()
+            rt.results.push(PResult { tool: m.name.clone(),
+                args: args, val: val.clone() })
+            p_record(mut rt, head, frame,
+                p_display(mut rt, val), true)
+            return p_step(pc + 1)
+        }
+        // Host tool: detention passed in Blood; only now may the
+        // host execute it. Replay protocol: supplied results are
+        // consumed in call order; the first unsupplied call halts
+        // as NEED_TOOL without recording (final replay records).
+        if rt.tool_calls >= 128 {
+            fail .Msg("host tool call cap 128 exceeded (replay bound)")
+        }
+        let idx = rt.tool_calls
+        rt.tool_calls += 1
+        if idx < rt.tool_results.len() {
+            let supplied = rt.tool_results[idx].clone()
+            if !jas_bool(jget(supplied.clone(), "ok")) {
+                fail .Msg(jas_str(jget(supplied, "error")))
+            }
+            let val = p_from_jval(mut rt,
+                jget(supplied, "value"))
+            rt.last = val.clone()
+            rt.results.push(PResult { tool: m.name.clone(),
+                args: args, val: val.clone() })
+            p_record(mut rt, head, frame,
+                p_display(mut rt, val), true)
+            return p_step(pc + 1)
+        }
+        rt.pending = true
+        rt.pending_kind = kind
+        rt.pending_name = m.name.clone()
+        rt.pending_args = args
+        fail .Msg("\u{1}needtool")
     }
     if head == "REMEMBER" {
         let m = p_match_key(frame.clone())
@@ -1533,24 +1873,97 @@ pub fn p_exec_one(mut rt: Prog, pc: u64, env: u64, module_id: i64,
         return p_step(pc + 1)
     }
     if head == "CONTEXT" {
+        rt.context.push("JSD [$frame]")
         p_record(mut rt, head, frame, "context", true)
         return p_step(pc + 1)
     }
     if head == "TARGET" {
+        rt.target_spec = frame.clone()
+        rt.has_target = true
         p_record(mut rt, head, frame, "target", true)
         return p_step(pc + 1)
     }
     if head == "COST" {
+        rt.cost_budget = p_first_number(frame.clone())
+        rt.has_cost = true
         p_record(mut rt, head, frame,
-            p_num_str(p_first_number(frame.clone())), true)
+            p_num_str(rt.cost_budget), true)
         return p_step(pc + 1)
     }
-    if head == "PREDICT" || head == "ROLLOUT" {
-        fail .Msg(
-            "JEPA verbs need a trained JEPA injected into runtime")
+    if head == "PREDICT" {
+        if !rt.has_jepa {
+            fail .Msg(
+                "JEPA verbs need a trained JEPA injected into runtime")
+        }
+        let spec = if frame == "target" && rt.has_target {
+            rt.target_spec.clone()
+        } else { frame.clone() }
+        let cand = p_candidate(spec.clone())
+        if !cand.ok {
+            fail .Msg("candidate needs HEAD words form: $spec")
+        }
+        let energy = p_jepa_energy(mut rt,
+            p_context_or_empty(rt), cand.text.clone())?
+        rt.last_energy = energy
+        rt.has_energy = true
+        rt.last = .PNum(energy)
+        rt.results.push(PResult { tool: "PREDICT",
+            args: [cand.text.clone()], val: .PNum(energy) })
+        p_record(mut rt, head, frame, p_fixed(energy, 6), true)
+        if rt.has_cost && energy > rt.cost_budget {
+            rt.status = "FAIL"
+            rt.reason = "COST exceeded: energy ${p_fixed(energy, 4)} > ${p_num_str(rt.cost_budget)}"
+            rt.has_reason = true
+            return p_sig_step(.SHalt)
+        }
+        return p_step(pc + 1)
+    }
+    if head == "ROLLOUT" {
+        if !rt.has_jepa {
+            fail .Msg(
+                "JEPA verbs need a trained JEPA injected into runtime")
+        }
+        let ctx = p_context_or_empty(rt)
+        let total: f64 = 0.0
+        for spec in l.items.clone() {
+            let cand = p_candidate(spec.clone())
+            if !cand.ok {
+                fail .Msg(
+                    "candidate needs HEAD words form: $spec")
+            }
+            total = total + p_jepa_energy(mut rt, ctx.clone(),
+                cand.text.clone())?
+            ctx.push(cand.text.clone())
+        }
+        rt.last_energy = total
+        rt.has_energy = true
+        rt.last = .PNum(total)
+        rt.results.push(PResult { tool: "ROLLOUT",
+            args: l.items.clone(), val: .PNum(total) })
+        p_record(mut rt, head, frame, p_fixed(total, 6), true)
+        if rt.has_cost && total > rt.cost_budget {
+            rt.status = "FAIL"
+            rt.reason = "COST exceeded: rollout energy ${p_fixed(total, 4)} > ${p_num_str(rt.cost_budget)}"
+            rt.has_reason = true
+            return p_sig_step(.SHalt)
+        }
+        return p_step(pc + 1)
     }
     if head == "ENERGY" {
-        fail .Msg("ENERGY before PREDICT")
+        if !rt.has_energy {
+            fail .Msg("ENERGY before PREDICT")
+        }
+        let max_e = p_first_number(frame.clone())
+        let ok = rt.last_energy <= max_e
+        p_record(mut rt, head, frame,
+            if ok { "pass" } else { "surprise" }, true)
+        if !ok {
+            rt.status = "FAIL"
+            rt.reason = "ENERGY surprise ${p_fixed(rt.last_energy, 4)} > ${p_num_str(max_e)}: SHK, ask or replan"
+            rt.has_reason = true
+            return p_sig_step(.SHalt)
+        }
+        return p_step(pc + 1)
     }
     if head == "ASK" {
         p_record(mut rt, head, frame, "waiting", true)
@@ -1675,9 +2088,50 @@ pub fn p_empty_result(status: str, reason: str) -> JVal {
         jp("vars", jobj([])),
         jp("proof", jnull()),
         jp("trace", jarr([])),
+        jp("results", jarr([])),
         jp("steps", jint(0)),
         jp("traceValid", jbool(false)),
     ])
+}
+// Tool manifest {name: {capabilities:[...]} | [...]} -> registry.
+// Canonical capabilities only (oracle validateCapabilities);
+// anything else registers as unclassified and detains at ACT.
+pub fn p_parse_tools(v: JVal) -> Vec<PTool> {
+    let out: Vec<PTool> = []
+    if !jis_obj(v.clone()) { return out }
+    for name in jkeys(v.clone()) {
+        let entry = jget(v.clone(), name.clone())
+        let caps_v = if jis_arr(entry.clone()) {
+            entry.clone()
+        } else { jget(entry, "capabilities") }
+        let caps: Vec<str> = []
+        let valid = jis_arr(caps_v.clone())
+            && jas_arr(caps_v.clone()).len() > 0
+        if jis_arr(caps_v.clone()) {
+            for c in jas_arr(caps_v) {
+                if !jis_str(c.clone())
+                    || !contains_str(["compute", "read", "write",
+                        "delete", "spend", "send", "delegate",
+                        "reveal"], jas_str(c.clone())) {
+                    valid = false
+                } else if !contains_str(caps.clone(),
+                    jas_str(c.clone())) {
+                    caps.push(jas_str(c))
+                }
+            }
+        }
+        out.push(PTool { name: name.clone(), caps: caps,
+            caps_valid: valid, demo: false })
+    }
+    out
+}
+pub fn p_demo_tools() -> Vec<PTool> {
+    let out: Vec<PTool> = []
+    for name in ["echo", "add", "upper", "count"] {
+        out.push(PTool { name: name.clone(), caps: ["compute"],
+            caps_valid: true, demo: true })
+    }
+    out
 }
 pub fn program_cmd(arg: JVal) -> JVal {
     if jas_bool(jget(arg.clone(), "__parse_error")) {
@@ -1717,6 +2171,62 @@ pub fn program_cmd(arg: JVal) -> JVal {
     if text.len() > 1048576 {
         return p_empty_result("FAIL",
             "program too large (cap 1048576 bytes)")
+    }
+    // Host ACT manifest + supplied results + JEPA injection.
+    if jhas(arg.clone(), "tools")
+        && !jis_obj(jget(arg.clone(), "tools")) {
+        return p_empty_result("FAIL",
+            "program tools must be an object manifest")
+    }
+    if jhas(arg.clone(), "delegates")
+        && !jis_obj(jget(arg.clone(), "delegates")) {
+        return p_empty_result("FAIL",
+            "program delegates must be an object manifest")
+    }
+    if jkeys(jget(arg.clone(), "tools")).len() > 256
+        || jkeys(jget(arg.clone(), "delegates")).len() > 256 {
+        return p_empty_result("FAIL",
+            "program tool manifest cap 256 entries exceeded")
+    }
+    let tools = p_parse_tools(jget(arg.clone(), "tools"))
+    if jas_bool(jget(arg.clone(), "demoTools")) {
+        for demo in p_demo_tools() {
+            let overridden = false
+            for t in tools.clone() {
+                if t.name == demo.name { overridden = true }
+            }
+            if !overridden { tools.push(demo.clone()) }
+        }
+    }
+    let delegates = p_parse_tools(jget(arg.clone(), "delegates"))
+    let tool_results: Vec<JVal> = []
+    if jhas(arg.clone(), "toolResults") {
+        let tr = jget(arg.clone(), "toolResults")
+        if !jis_arr(tr.clone()) || jas_arr(tr.clone()).len() > 128 {
+            return p_empty_result("FAIL",
+                "program toolResults must be an array of at most 128")
+        }
+        for entry in jas_arr(tr) {
+            if !jis_obj(entry.clone())
+                || (jas_bool(jget(entry.clone(), "ok"))
+                    && !jhas(entry.clone(), "value"))
+                || (!jas_bool(jget(entry.clone(), "ok"))
+                    && !jis_str(jget(entry.clone(), "error"))) {
+                return p_empty_result("FAIL",
+                    "program toolResults entries must be {ok:true,value} or {ok:false,error}")
+            }
+            tool_results.push(entry.clone())
+        }
+    }
+    let jepa_w = jepa_w_fail("")
+    let has_jepa = false
+    if jhas(arg.clone(), "jepaWeights") {
+        jepa_w = jepa_parse_weights(
+            jget(arg.clone(), "jepaWeights"))
+        if !jepa_w.ok {
+            return p_empty_result("FAIL", jepa_w.err)
+        }
+        has_jepa = true
     }
     let verdict = agent_validate(text.clone())
     if jas_str(jget(verdict.clone(), "verdict")) != "PASS" {
@@ -1793,6 +2303,24 @@ pub fn program_cmd(arg: JVal) -> JVal {
         memory: [],
         links: [],
         held: held,
+        tools: tools,
+        delegates: delegates,
+        tool_results: tool_results,
+        tool_calls: 0,
+        pending: false,
+        pending_kind: "",
+        pending_name: "",
+        pending_args: [],
+        results: [],
+        context: [],
+        last_energy: 0.0,
+        has_energy: false,
+        cost_budget: 0.0,
+        has_cost: false,
+        target_spec: "",
+        has_target: false,
+        jepa: jepa_w,
+        has_jepa: has_jepa,
     }
     let sig_r = try p_exec_range(mut rt, 0, expanded.len(), 0, -1)
     match sig_r {
@@ -1860,8 +2388,43 @@ pub fn program_cmd(arg: JVal) -> JVal {
         }
         trace_valid = ok && prev == rt.prev
     }
+    let result_vals: Vec<JVal> = []
+    for r in rt.results.clone() {
+        let arg_vals: Vec<JVal> = []
+        for a in r.args.clone() { arg_vals.push(jstr(a)) }
+        let conv = try p_to_jval(mut rt, r.val.clone(), [])
+        let val_j = jstr(p_display(mut rt, r.val.clone()))
+        match conv {
+            .Ok(jv) => val_j = jv,
+            .Err(_) => {}
+        }
+        result_vals.push(jobj([
+            jp("tool", jstr(r.tool.clone())),
+            jp("args", jarr(arg_vals)),
+            jp("result", val_j),
+        ]))
+    }
+    let need_tool = jnull()
+    if rt.pending {
+        let arg_vals: Vec<JVal> = []
+        for a in rt.pending_args.clone() {
+            arg_vals.push(jstr(a))
+        }
+        let held_vals: Vec<JVal> = []
+        for h in rt.held.clone() { held_vals.push(jstr(h)) }
+        need_tool = jobj([
+            jp("index", jint(rt.tool_calls.to_i64() - 1)),
+            jp("kind", jstr(rt.pending_kind.clone())),
+            jp("name", jstr(rt.pending_name.clone())),
+            jp("args", jarr(arg_vals)),
+            jp("memory", jobj(mem_pairs.clone())),
+            jp("held", jarr(held_vals)),
+        ])
+    }
     jobj([
-        jp("status", jstr(rt.status.clone())),
+        jp("status", jstr(if rt.pending {
+            "NEED_TOOL"
+        } else { rt.status.clone() })),
         jp("reason", if rt.has_reason {
             jstr(rt.reason.clone())
         } else { jnull() }),
@@ -1871,8 +2434,52 @@ pub fn program_cmd(arg: JVal) -> JVal {
         jp("vars", jobj(var_pairs)),
         jp("proof", jstr(rt.prev.clone())),
         jp("trace", jarr(trace_vals)),
+        jp("results", jarr(result_vals)),
+        jp("needTool", need_tool),
         jp("steps", jint(rt.steps.to_i64())),
         jp("traceValid", jbool(trace_valid)),
+    ])
+}
+// Debugger (oracle debugProgram): same run, walkable steps.
+// Demo tools on unless a tools manifest replaces them or
+// demoTools:false is explicit.
+pub fn debug_cmd(arg: JVal) -> JVal {
+    let payload = arg.clone()
+    if jis_obj(payload.clone())
+        && !jhas(payload.clone(), "demoTools")
+        && !jhas(payload.clone(), "tools") {
+        match payload {
+            .Obj(pairs) => {
+                let out: Vec<JPair> = pairs.clone()
+                out.push(jp("demoTools", jbool(true)))
+                payload = .Obj(out)
+            }
+            _ => {}
+        }
+    }
+    let r = program_cmd(payload)
+    if jhas(r.clone(), "ok")
+        && !jas_bool(jget(r.clone(), "ok")) {
+        return r
+    }
+    let steps: Vec<JVal> = []
+    for t in jas_arr(jget(r.clone(), "trace")) {
+        steps.push(jobj([
+            jp("i", jget(t.clone(), "i")),
+            jp("head", jget(t.clone(), "head")),
+            jp("frame", jget(t.clone(), "frame")),
+            jp("result", jget(t, "result")),
+        ]))
+    }
+    jobj([
+        jp("status", jget(r.clone(), "status")),
+        jp("reason", jget(r.clone(), "reason")),
+        jp("output", jget(r.clone(), "output")),
+        jp("outputText", jget(r.clone(), "outputText")),
+        jp("proof", jget(r.clone(), "proof")),
+        jp("steps", jarr(steps)),
+        jp("results", jget(r.clone(), "results")),
+        jp("needTool", jget(r, "needTool")),
     ])
 }
 
@@ -1895,4 +2502,39 @@ test "t_program_verify_fail_and_div_zero" {
     assert contains_sub(bad, "division by zero")
     let vf = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nVERIFY [1 == 2]\\nREPORT [ledger, proof]\",\"modules\":{}}")
     assert contains_sub(vf, "VERIFY failed")
+}
+test "t_debug_and_demo_act" {
+    let out = dispatch("debug\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nACT [add: 20, 22]\\nVERIFY [last == 42]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(out, "\"status\":\"DONE\"")
+    assert contains_sub(out, "\"head\":\"ACT\"")
+    assert contains_sub(out, "\"result\":\"42\"")
+    let held = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nACT [clean: all]\\nVERIFY [1 == 1]\\nREPORT [ledger, proof]\",\"modules\":{},\"tools\":{\"clean\":{\"capabilities\":[\"delete\"]}}}")
+    assert contains_sub(held, "capability delete is held")
+    let need = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nACT [greet: world]\\nVERIFY [1 == 1]\\nREPORT [ledger, proof]\",\"modules\":{},\"tools\":{\"greet\":{\"capabilities\":[\"compute\"]}}}")
+    assert contains_sub(need, "\"status\":\"NEED_TOOL\"")
+}
+test "t_jepa_verbs_fail_closed_without_weights" {
+    let out = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nCONTEXT [ready]\\nHOLD [delete]\\nPREDICT [ACT compile code]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(out, "JEPA verbs need a trained JEPA")
+    assert contains_sub(out, "\"status\":\"FAIL\"")
+}
+test "t_fixed_exact_and_js_number" {
+    assert p_fixed(999999999999999.875, 4)
+        == "999999999999999.8750"
+    assert p_fixed(999999999999999.875, 6)
+        == "999999999999999.875000"
+    assert p_fixed(15241578802522114.0, 6)
+        == "15241578802522114.000000"
+    assert p_fixed(0.009657120331886895, 6) == "0.009657"
+    assert p_fixed(1.005, 2) == "1.00"
+    assert p_fixed(2.675, 2) == "2.67"
+    assert p_fixed(0.125, 2) == "0.13"
+    assert p_fixed(0.375, 2) == "0.38"
+    assert p_fixed(0.0, 6) == "0.000000"
+    assert p_js_number("0x10") == 16.0
+    assert p_js_number("0b101") == 5.0
+    assert p_js_number("0o17") == 15.0
+    assert p_js_number("") == 0.0
+    assert p_js_number(" 3.5 ") == 3.5
+    assert p_js_number("0x") != p_js_number("0x")
 }

@@ -19,8 +19,16 @@ Blood/Wasm engine; the host moves bytes.
   imports/detention/execution/proof. Result: `status`
   (DONE/FAIL/REPAIR/WAITING/STOPPED), `reason`, `output`,
   `outputText`, `memory`, `vars`, `proof`, `trace`, `steps`,
-  `traceValid`. Also accepts a JSON payload file or stdin:
-  `{"text": "...", "modules": {"math": "..."}, "maxSteps": 1000000}`.
+  `traceValid`, `results`. CLI file route registers demo tools
+  (echo/add/upper/count), oracle CLI parity. Also accepts a JSON
+  payload file or stdin: `{"text": "...", "modules": {...},
+  "maxSteps": 1000000, "demoTools": true, "tools": {"greet":
+  {"capabilities": ["compute"]}}, "jepaWeights": {...}}` — a bare
+  JSON payload registers no tools; custom host tools need the
+  library `runProgram` (NEED_TOOL replay, see [ACT.md](ACT.md)).
+- `debug <file.jerusalem>` — debugger: walkable `steps`
+  [{i, head, frame, result}] + status/output/proof; demo tools
+  by default. See [DEBUGGER.md](DEBUGGER.md).
 - `agent-validate` / `agent-parse` / `agent-narrate` /
   `agent-format` — `{"text": "..."}` gate, parse tree, plain
   narration, canonical formatting.

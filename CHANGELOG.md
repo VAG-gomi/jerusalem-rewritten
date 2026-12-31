@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0 — 2026-12-31 (debugger + host ACT + JEPA-in-program + browser; npm owner publish last; outside UNKNOWN)
+Owner yes: remaining named surfaces closed in sequence —
+debugger (`debug`/`debugProgram`), host ACT/DELEGATE
+(detention in Blood before host code; demo tools in Blood;
+custom tools NEED_TOOL replay, registry snapshot, file/clock
+adapters), JEPA verbs in program with injected weights,
+browser playground last (static, demo only). Differential
+17 ACT/JEPA + 3 debugger exact vs 0.52.0 oracle incl. proof;
+Blood 78/78, node 233/233. Blind R1 FAIL (6 REAL) + R2 FAIL
+(2 REAL) kept, ledger-fixed with regressions; fresh R3 PASS BOUNDED (~366 checks, controls pass, 0 REAL, EDGE named bounds).
+Bounds: host-call cap 128, manifest cap 256, JSON tool
+results, ASCII/codepoint upper/count, browser demo-only,
+npm registry publish owner step. Outside/production/world
+UNKNOWN.
+
 ## 1.5.0 — 2026-12-31 (compiler codegen; npm owner publish later; browser last; outside UNKNOWN)
 Owner yes: per-program Wasm compiler in pure Blood
 (`blood/codegen.blood`, `compile` command Node+native,

@@ -8,7 +8,15 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** v1.5.0 adds the compiler: `compile` emits a real
+claimed.** v1.6.0 closes the remaining named surfaces: debugger
+(`debug` command, walkable steps), host ACT/DELEGATE (detention
+decided in Blood before any host tool runs; demo tools in Blood,
+custom tools via NEED_TOOL replay), JEPA verbs inside program
+runs (CONTEXT/TARGET/COST/PREDICT/ROLLOUT/ENERGY with injected
+weights), and the browser playground (`browser/index.html`,
+static, demo tools only) — see [docs/DEBUGGER.md](docs/DEBUGGER.md),
+[docs/ACT.md](docs/ACT.md), [docs/JEPA.md](docs/JEPA.md).
+v1.5.0 added the compiler: `compile` emits a real
 per-program `.wasm` module directly from Blood (no imports,
 checked i64, byte-identical to candidate codegen on the
 differential suite; compiled run T1/T3/T4
@@ -21,7 +29,8 @@ Node/Wasm route; registry publish is the owner's step. The
 native standalone binary (no Node, Linux x86_64) is a GitHub
 Release asset, not in the tarball. Apache-2.0, with
 std/packages/examples adapted from Jerusalem 0.52.0 under
-MIT (see NOTICE). Browser/playground last/later.
+MIT (see NOTICE). Browser playground: `browser/index.html`
+(serve repo root statically).
 
 ## Install and run
 
@@ -54,6 +63,7 @@ the language has no hands of its own.
 [docs/NATIVE.md](docs/NATIVE.md) ·
 [docs/CLI.md](docs/CLI.md) ·
 [docs/COMPILER.md](docs/COMPILER.md) ·
+[docs/DEBUGGER.md](docs/DEBUGGER.md) · [docs/ACT.md](docs/ACT.md) ·
 [docs/MIGRATION.md](docs/MIGRATION.md) ·
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
 [examples](examples/README.md) ·
@@ -138,7 +148,8 @@ regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
 9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
 (CI rebuilds from Blood source).
 
-Bounds named: no host tools registered (ACT detains
+Bounds named (host ACT + JEPA-in-program closed in v1.6.0,
+see top; rest still applies): no host tools registered (ACT detains
 unregistered, as oracle with no tools); JEPA verbs fail closed
 inside program runs (`jepa` command instead); call-depth cap
 400 vs oracle 50000; ASCII upper/lower; codepoint text indexes

@@ -1,3 +1,38 @@
+# STATUS — v1.6.0 remaining surfaces (2026-12-31)
+Owner yes (execution authorized): debugger, differential,
+blind, push, CI, Latest if pass; remaining host ACT + JEPA
+in program; browser/playground last in sequence; npm publish
+owner-last (CARD-REMAINING.md). Built: `debug` command +
+debugProgram (walkable steps, demo tools default); host
+ACT/DELEGATE with detention decided in Blood (held name,
+registered, canonical capabilities, held capability — oracle
+order/text), demo tools echo/add/upper/count in Blood, custom
+host tools via NEED_TOOL replay (host executes once, only
+after detention passes; registry snapshotted; file/clock tool
+adapters); JEPA verbs CONTEXT/TARGET/COST/PREDICT/ROLLOUT/
+ENERGY in program with injected jepaWeights (without weights
+exact oracle failure); browser playground static page +
+protocol module (demo tools only, no external resources).
+Evidence: Blood tests 78/78; node suite 233/233; differential
+vs 0.52.0 oracle 17 ACT/JEPA + 3 debugger cases exact
+(status/reason/output/proof/trace/results/steps/memory) +
+controls (detained tool host counter 0). Wasm 1961712 bytes
+SHA-256 dd11ad04f141b22a50cbef0ef98bef1ec443b6833162dbdc1fc7bcd304f6bf76;
+native 2039208 bytes (CI rebuilds both from Blood source).
+Blind refuter: R1 FAIL kept (6 REAL: demo-subset widening,
+add Number parsing, registry swap, p_fixed large energy,
+manifest quadratic, NEED_TOOL exit 0), ledger-fixed +
+regressions; R2 FAIL kept (2 REAL: inf lexemes, WAITING/
+STOPPED exit 0), ledger-fixed + regressions; fresh R3 PASS BOUNDED (~366 checks, controls pass, 0 REAL, EDGE named bounds).
+Bounds named: host calls cap 128 + manifest cap 256 (replay
+O(calls x program), weights re-parse per replay); tool
+results JSON values (NaN/Infinity -> null); upper/count
+ASCII/codepoint; browser demo-only, no stdlib IMPORT bundle,
+live-browser eye owner step; npm registry publish owner step;
+outside user/production/world language UNKNOWN, not claimed.
+History below.
+
+---
 # STATUS — v1.5.0 compiler codegen (2026-12-31)
 Owner yes (execution authorized): compiler codegen, differential,
 blind, push, CI, Latest if pass; npm publish owner later;
