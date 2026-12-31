@@ -53,3 +53,52 @@ jobs:
             jerusalem-linux-x86_64.sha256
           if-no-files-found: error
 
+  windows-native:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28 (pinned, SHA-256 verified)
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip'
+          $expected = '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b'
+          Invoke-WebRequest -Uri $url -OutFile blood.zip
+          $actual = (Get-FileHash blood.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Blood zip SHA-256 mismatch: $actual" }
+          Expand-Archive blood.zip -DestinationPath blood-toolchain -Force
+          $blood = Get-ChildItem blood-toolchain -Recurse -Filter blood.exe | Select-Object -First 1
+          if (-not $blood) { throw 'blood.exe not found in pinned Blood archive' }
+          $blood.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          foreach ($llvm in @('C:\Program Files\LLVM\bin', 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin')) {
+            if (Test-Path (Join-Path $llvm 'clang.exe')) { $llvm | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+          }
+          & $blood.FullName --version
+      - name: Build native Windows exe
+        shell: pwsh
+        run: |
+          Get-Command clang.exe, lld-link.exe -ErrorAction SilentlyContinue | Format-Table Name, Source
+          New-Item -ItemType Directory -Force native | Out-Null
+          Push-Location blood
+          try {
+            blood build jerusalem.main --emit exe --release -o ../native/jerusalem.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          if (-not (Test-Path native/jerusalem.exe)) { throw 'native/jerusalem.exe was not produced' }
+          .\native\jerusalem.exe version
+      - name: Package native Windows exe
+        if: always()
+        shell: pwsh
+        run: |
+          Copy-Item native/jerusalem.exe jerusalem-windows-x86_64.exe
+          $hash = (Get-FileHash jerusalem-windows-x86_64.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  jerusalem-windows-x86_64.exe" | Set-Content jerusalem-windows-x86_64.exe.sha256 -Encoding ascii
+          Get-Content jerusalem-windows-x86_64.exe.sha256
+      - name: Upload native Windows exe artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerusalem-windows-x86_64
+          path: |
+            jerusalem-windows-x86_64.exe
+            jerusalem-windows-x86_64.exe.sha256
+          if-no-files-found: error
