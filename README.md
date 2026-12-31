@@ -15,6 +15,8 @@ adapted from Jerusalem 0.52.0 under MIT (see NOTICE).
 ## Run
 
 ```sh
+./jerusalem version   # native standalone binary, no Node
+./jerusalem program examples/stdlib.jerusalem
 node host/cli.mjs version
 node host/cli.mjs program examples/stdlib.jerusalem
 node host/cli.mjs program examples/detention-refused.jerusalem
@@ -36,11 +38,50 @@ the language has no hands of its own.
 [docs/PACKAGES.md](docs/PACKAGES.md) ·
 [docs/JEPA.md](docs/JEPA.md) · [docs/MCP.md](docs/MCP.md) ·
 [docs/EDITOR.md](docs/EDITOR.md) ·
+[docs/NATIVE.md](docs/NATIVE.md) ·
 [docs/CLI.md](docs/CLI.md) ·
 [docs/MIGRATION.md](docs/MIGRATION.md) ·
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
 [examples](examples/README.md) ·
 [docs/FIRST_USER.md](docs/FIRST_USER.md)
+
+## Serial 5 build — native standalone, no Node (owner order, 2026-12-31)
+
+One executable, no Node, no wasm file, no repo checkout:
+`blood/native.blood` carries the full CLI (all 36 commands,
+pretty JSON, honest exit codes), LSP stdio framing and MCP
+stdio framing in Blood; the 110-module stdlib + greet/shopmath
+packages are embedded in the binary (`blood/embedded.blood`,
+generated, CI drift-checked), so `jerusalem program
+file.jerusalem` with `IMPORT [math]` works in an empty
+directory. Release asset `jerusalem-linux-x86_64` + SHA-256;
+see [docs/NATIVE.md](docs/NATIVE.md).
+
+Evidence: Blood tests 72/72; node suite 213/213; native
+differential byte-equal vs Node/Wasm CLI (stdout/stderr/exit)
+on 68 CLI cases + LSP/MCP transcripts + standalone empty-dir
+test (`test/native.test.mjs`). Blind refuter round 1 FAIL kept
+(~350 differential cases, controls 6/6, 2 REAL: LSP UTF-8 BOM
+body refused, empty-string command help stream; builder fuzz
+also found -0 float pretty-print), each ledger-fixed with
+regressions; fresh blind round 2 PASS BOUNDED (~319 differential cases, controls pass, 0 REAL; its LSP 8MiB-frame quadratic latency EDGE ledger-fixed, 37.5s -> 0.2s, re-verified). Native binary 1845224 bytes, dynamically
+linked glibc (libc only); wasm 1753066 bytes SHA-256
+9896a88862686264999c63f8872bddeca4b2231165f19b7cbb585aad0f04eb93
+(CI rebuilds both from Blood source).
+
+Bounds named: Linux x86_64 binary only in this serial (other
+platforms build from Blood source or use Node/Wasm); not
+static/musl; embedded std/packages are the release snapshot
+(JSON program payload can supply own modules); library-only
+Node adapters (registry HTTP/fetch, Ed25519 identity, MCP
+client spawn) stay Node-host surface, not in the binary;
+huge unknown-command stderr truncation and broken-pipe
+(SIGPIPE vs Node EPIPE trace) differ from Node (oracle-side
+artifacts); program trace output at the 1M step cap is
+unbounded on both routes (shared engine bound); browser/
+playground last/later; Serial 6 outside/production, 7
+npm/hosting — not in this build. Outside user/production/
+world language UNKNOWN. No npm (private:true).
 
 ## Serial 4 build — editor/LSP (owner explicit yes, 2026-12-31)
 

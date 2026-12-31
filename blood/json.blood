@@ -202,7 +202,7 @@ pub fn push_utf8(mut out: std.bytes.Bytes, cp: u64) {
 }
 
 // ---- JSON parse ----
-pub struct JParser { bytes: Vec<u8>, pos: u64, nodes: u64, max_depth: u64, max_nodes: u64, allow_big: bool }
+pub struct JParser { bytes: Vec<u8>, pos: u64, nodes: u64, max_depth: u64, max_nodes: u64, allow_big: bool, dup_last_wins: bool }
 
 pub fn parse_json(text: str) -> JVal fails { Err } {
     parse_json_limits(text, 65536, 32)?
@@ -213,9 +213,24 @@ pub fn parse_json_limits(text: str, max_bytes: u64,
 }
 pub fn parse_json_limits_nodes(text: str, max_bytes: u64,
         max_depth: u64, max_nodes: u64, allow_big: bool) -> JVal fails { Err } {
+    parse_json_dup(text, max_bytes, max_depth, max_nodes,
+        allow_big, false)?
+}
+// Duplicate keys last-wins (Node JSON.parse parity) for LSP
+// frame bodies in the native server; every other cap/refusal
+// (depth, nodes, surrogates, trailing garbage) still applies.
+pub fn parse_json_tolerant(text: str, max_bytes: u64,
+        max_depth: u64, max_nodes: u64) -> JVal fails { Err } {
+    parse_json_dup(text, max_bytes, max_depth, max_nodes,
+        true, true)?
+}
+pub fn parse_json_dup(text: str, max_bytes: u64,
+        max_depth: u64, max_nodes: u64, allow_big: bool,
+        dup_last_wins: bool) -> JVal fails { Err } {
     if text.len() > max_bytes { fail .Msg("json_too_large>$max_bytes") }
     let p = JParser { bytes: std.bytes.of_str(text), pos: 0, nodes: 0,
-        max_depth: max_depth, max_nodes: max_nodes, allow_big: allow_big }
+        max_depth: max_depth, max_nodes: max_nodes,
+        allow_big: allow_big, dup_last_wins: dup_last_wins }
     let v = jparse_value(mut p, 0)?
     jparse_ws(mut p)
     if p.pos != p.bytes.len() {
@@ -251,9 +266,13 @@ pub fn jparse_value(mut p: JParser, depth: u64) -> JVal fails { Err } {
                 fail .Msg("json_parse:object_key_string@${p.pos}")
             }
             let key = jparse_string(mut p)?
-            for pr in pairs {
-                if pr.k == key {
-                    fail .Msg("json_parse:duplicate_key:${str_slice(key, 0, 32)}@${p.pos}")
+            let dup_at: i64 = -1
+            for pi in 0..pairs.len() {
+                if pairs[pi].k == key {
+                    if !p.dup_last_wins {
+                        fail .Msg("json_parse:duplicate_key:${str_slice(key, 0, 32)}@${p.pos}")
+                    }
+                    dup_at = pi.to_i64()
                 }
             }
             jparse_ws(mut p)
@@ -262,7 +281,12 @@ pub fn jparse_value(mut p: JParser, depth: u64) -> JVal fails { Err } {
             }
             p.pos += 1
             let val = jparse_value(mut p, depth + 1)?
-            pairs.push(JPair { k: key, v: val })
+            if dup_at >= 0 {
+                // JS: first insertion position, last value.
+                pairs[dup_at.to_u64()] = JPair { k: key, v: val }
+            } else {
+                pairs.push(JPair { k: key, v: val })
+            }
             jparse_ws(mut p)
             if p.pos < p.bytes.len() && p.bytes[p.pos] == 44u8 {
                 p.pos += 1

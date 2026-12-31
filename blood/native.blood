@@ -1,0 +1,809 @@
+// Serial 5 native standalone: full CLI + LSP/MCP stdio framing
+// in Blood, no Node, no wasm file, no repo checkout. Decisions
+// stay in the organs (dispatch_cmd / lsp_message /
+// mcp_server_line / program_cmd); this file is argv, bytes,
+// framing and exit honesty — the native twin of host/cli.mjs +
+// host/lsp.mjs + the MCP framing in host/next.mjs, with the
+// stdlib+packages embedded (blood/embedded.blood).
+namespace jerusalem
+
+pub fn cli_commands() -> Vec<str> {
+    ["version", "laws", "bind", "eval", "run", "adjudicate",
+        "adjudicate-laws", "adjudicate-plus", "headline",
+        "ownership", "effects", "property", "json-parse",
+        "json-stringify", "proof-verify", "hunt", "controls",
+        "plus", "sha", "agent-validate", "agent-parse",
+        "agent-narrate", "agent-format", "jepa", "ml", "pkg",
+        "registry", "ecosystem", "mcp-server", "program", "lsp",
+        "lsp-diagnostics", "lsp-lint", "lsp-completions",
+        "lsp-explain", "lsp-format"]
+}
+pub fn cli_help() -> str {
+    let cmds: str = ""
+    for c in cli_commands() {
+        if cmds.len() > 0 { cmds.push(" ") }
+        cmds.push(c)
+    }
+    "jerusalem — pure Blood/Wasm Jerusalem Rewritten\nusage: jerusalem <command> [payload-file]\ncommands: $cmds\npayload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)\nexamples:\n  jerusalem version\n  echo '{\"source\":\"return 6*7;\"}' | jerusalem eval\n  jerusalem program examples/stdlib.jerusalem\n  jerusalem lsp   (LSP server over stdio, for editors)\n  jerusalem laws law.txt"
+}
+// Node JSON.stringify(v, null, 2) shape: 2-space indent, empty
+// containers inline, JS own-property key order (integer keys
+// ascending first — same ordering as stringify_json).
+pub fn pretty_json(v: JVal) -> str { pretty_at(v, 0) }
+pub fn pretty_pad(indent: u64) -> str {
+    let s: str = ""
+    for _i in 0..indent { s.push("  ") }
+    s
+}
+pub fn pretty_at(v: JVal, indent: u64) -> str {
+    match v {
+        .Arr(items) => {
+            if items.len() == 0 { return "[]" }
+            let out: str = "[\n"
+            for i in 0..items.len() {
+                if i > 0 { out.push(",\n") }
+                out.push(pretty_pad(indent + 1))
+                out.push(pretty_at(items[i].clone(), indent + 1))
+            }
+            out.push("\n")
+            out.push(pretty_pad(indent))
+            out.push("]")
+            out
+        }
+        .Obj(pairs) => {
+            if pairs.len() == 0 { return "{}" }
+            let ints: Vec<JPair> = []
+            let rest: Vec<JPair> = []
+            for p in pairs {
+                if is_int_key(p.k) { ints.push(p.clone()) }
+                else { rest.push(p.clone()) }
+            }
+            let i: u64 = 1
+            while i < ints.len() {
+                let j = i
+                while j > 0
+                    && int_key_val(ints[j - 1].k)
+                        > int_key_val(ints[j].k) {
+                    let tmp = ints[j - 1].clone()
+                    ints[j - 1] = ints[j].clone()
+                    ints[j] = tmp
+                    j -= 1
+                }
+                i += 1
+            }
+            let ps = ints
+            for p in rest { ps.push(p.clone()) }
+            let out: str = "{\n"
+            for n in 0..ps.len() {
+                if n > 0 { out.push(",\n") }
+                out.push(pretty_pad(indent + 1))
+                out.push(json_escape(ps[n].k))
+                out.push(": ")
+                out.push(pretty_at(ps[n].v.clone(), indent + 1))
+            }
+            out.push("\n")
+            out.push(pretty_pad(indent))
+            out.push("}")
+            out
+        }
+        // Node JSON.parse+stringify normalizes -0 to 0.
+        .Float(f) => if f == "-0" { "0" } else { f.clone() },
+        _ => stringify_json(v, false),
+    }
+}
+// Exit honesty, same fields as host/cli.mjs: refusal /
+// abstention / failure / findings are never shell success.
+pub fn result_failed(r: JVal) -> bool {
+    if jhas(r.clone(), "ran") && !jas_bool(jget(r.clone(), "ran")) {
+        return true
+    }
+    if jas_bool(jget(r.clone(), "trapped")) { return true }
+    if jhas(r.clone(), "ok") && !jas_bool(jget(r.clone(), "ok")) {
+        return true
+    }
+    if jas_bool(jget(r.clone(), "detained")) { return true }
+    if jas_bool(jget(r.clone(), "abstain")) { return true }
+    let verdict = jas_str(jget(r.clone(), "verdict"))
+    for bad in ["REFUSED", "UNKNOWN", "FAIL", "UNJUDGED",
+            "UNVERIFIABLE", "FINDINGS", "REPAIR"] {
+        if verdict == bad { return true }
+    }
+    let status = jas_str(jget(r.clone(), "status"))
+    if status == "FAIL" || status == "REPAIR" { return true }
+    for d in jas_arr(jget(r.clone(), "diagnostics")) {
+        if jas_str(jget(d, "severity")) == "error" { return true }
+    }
+    for w in jas_arr(jget(r.clone(), "warnings")) {
+        if jas_str(jget(w, "level")) == "error" { return true }
+    }
+    false
+}
+
+pub fn native_out(s: str) needs { std.sys.Stdio } {
+    let _: Option<()> = try std.sys.Stdio.write_out(s)
+}
+pub fn native_err_json(msg: str) needs { std.sys.Stdio } {
+    let line = stringify_json(err_json(msg), false)
+    std.sys.Stdio.eprintln(line)
+}
+// Read all stdin as lossy UTF-8 (Node Buffer.toString parity:
+// invalid sequences become U+FFFD, never a crash).
+pub fn native_read_stdin() -> str needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        match n {
+            .Some(v) => {
+                if v == 0 { break }
+                buf.push_bytes(chunk.view_of())
+            }
+            .None => break,
+        }
+    }
+    std.text.from_utf8_lossy(buf.view_of())
+}
+// File bytes as lossy UTF-8, or "" + ok=false. Error code
+// mirrors Node fs codes for the common cases.
+pub struct NativeRead { ok: bool, text: str, code: str }
+pub fn native_read_file(path: str) -> NativeRead
+        needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    match read {
+        .Some(bytes) => NativeRead { ok: true,
+            text: std.text.from_utf8_lossy(bytes.view_of()),
+            code: "" },
+        .None => {
+            let exists: Option<bool> = try std.sys.Fs.exists(path)
+            let is_dir: Option<Vec<std.sys.DirEntry>> =
+                try std.sys.Fs.list(path)
+            let code = match exists {
+                .Some(false) => "ENOENT",
+                _ => match is_dir {
+                    .Some(_) => "EISDIR",
+                    .None => "EACCES",
+                },
+            }
+            NativeRead { ok: false, text: "", code: code }
+        }
+    }
+}
+
+// ---- MCP server stdio (line framing; decisions in Blood) ----
+pub fn native_mcp_handle(line: str) needs { std.sys.Stdio } {
+    let r = mcp_server_line(line)
+    let response = jget(r, "response")
+    if !jis_null(response.clone()) {
+        native_out("${jas_str(response)}\n")
+    }
+}
+pub fn native_mcp_server() -> u8 needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    let discarding = false
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        let got: u64 = 0
+        match n {
+            .Some(v) => got = v,
+            .None => got = 0,
+        }
+        if got == 0 {
+            // EOF: final unterminated line is still answered.
+            if !discarding && buf.len() > 0 {
+                native_mcp_handle(
+                    std.text.from_utf8_lossy(buf.view_of()))
+            }
+            return 0
+        }
+        let data = chunk.view_of()
+        let i: u64 = 0
+        while i < data.len() {
+            if discarding {
+                if data[i] == 10u8 { discarding = false }
+                i += 1
+                continue
+            }
+            if data[i] == 10u8 {
+                native_mcp_handle(
+                    std.text.from_utf8_lossy(buf.view_of()))
+                buf.clear()
+                i += 1
+                continue
+            }
+            buf.push_byte(data[i])
+            i += 1
+            if buf.len() > 8388608 {
+                // 8MiB line law: Blood refuses the synthetic
+                // over-cap line; discard to the next newline.
+                buf.clear()
+                discarding = true
+                let big: str = ""
+                for _k in 0..8388609 { big.push("x") }
+                native_mcp_handle(big)
+            }
+        }
+    }
+    0
+}
+
+// ---- LSP server stdio (Content-Length framing; decisions
+// in blood/lsp.blood via lsp_message, plain-data state) ----
+pub struct LspFrame {
+    kind: str,        // "need" | "error" | "frame"
+    error: str,
+    message: JVal,
+    consumed: u64,
+}
+pub fn lsp_need() -> LspFrame {
+    LspFrame { kind: "need", error: "", message: jnull(),
+        consumed: 0 }
+}
+pub fn lsp_frame_error(msg: str) -> LspFrame {
+    LspFrame { kind: "error", error: msg.clone(), message: jnull(),
+        consumed: 0 }
+}
+pub fn find_bytes(buf: std.bytes.Bytes, pat: str) -> i64 {
+    find_bytes_upto(buf, pat, buf.len())
+}
+pub fn find_bytes_upto(buf: std.bytes.Bytes, pat: str,
+        limit: u64) -> i64 {
+    let pb = std.bytes.of_str(pat)
+    let end = if limit < buf.len() { limit } else { buf.len() }
+    if pb.len() == 0 || end < pb.len() { return -1 }
+    let view = buf.view_of()
+    for i in 0..(end - pb.len() + 1) {
+        let hit = true
+        for j in 0..pb.len() {
+            if view[i + j] != pb[j] { hit = false }
+        }
+        if hit { return i.to_i64() }
+    }
+    -1
+}
+// Port of host/lsp.mjs parseFrame, same refusals and caps.
+pub fn lsp_parse_frame(buf: std.bytes.Bytes) -> LspFrame {
+    // Header search bounded by cap: scanning the whole frame
+    // body per chunk made 8MiB frames quadratic (blind R2).
+    let header_end = find_bytes_upto(buf, "\r\n\r\n", 8196)
+    // LF-only scan: bounded by header end when found (body
+    // scan per chunk was quadratic); full scan only on the
+    // no-header path, which errors out past the header cap.
+    let lf_only = if header_end >= 0 {
+        find_bytes_upto(buf, "\n\n", header_end.to_u64())
+    } else {
+        find_bytes(buf, "\n\n")
+    }
+    if lf_only >= 0 && (header_end < 0 || lf_only < header_end) {
+        return lsp_frame_error("lsp LF-only headers")
+    }
+    if header_end < 0 {
+        if buf.len() > 8192 {
+            return lsp_frame_error("lsp header too large")
+        }
+        return lsp_need()
+    }
+    if header_end > 8192 {
+        return lsp_frame_error("lsp header too large")
+    }
+    let view = buf.view_of()
+    for i in 0..header_end.to_u64() {
+        if view[i] == 10u8 && (i == 0 || view[i - 1] != 13u8) {
+            return lsp_frame_error("lsp mixed header line endings")
+        }
+        if view[i] == 13u8 && view[i + 1] != 10u8 {
+            return lsp_frame_error("lsp mixed header line endings")
+        }
+    }
+    // Node header decode is "ascii": high bit masked per byte.
+    let header: str = ""
+    for i in 0..header_end.to_u64() {
+        let masked = view[i] % 128u8
+        header.push(str_slice(
+            "\u{0}\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{9}\u{a}\u{b}\u{c}\u{d}\u{e}\u{f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f} !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{7f}",
+            masked.to_u64(), masked.to_u64() + 1))
+    }
+    let length: i64 = -1
+    for line in header.split("\r\n") {
+        let lower = lower_str(line)
+        if lower.starts_with("content-length:") {
+            if length >= 0 {
+                return lsp_frame_error(
+                    "lsp duplicate Content-Length")
+            }
+            let rest = trim_str(str_slice(line, 15, line.len()))
+            let digits = rest.len() > 0
+            let v: i64 = 0
+            for i in 0..rest.len() {
+                let b = rest.byte(i)
+                if !is_digit_b(b) { digits = false }
+                else if v <= 8388608 {
+                    v = v * 10 + (b - 48u8).to_i64()
+                }
+            }
+            if !digits {
+                return lsp_frame_error(
+                    "lsp bad header line: $line")
+            }
+            length = v
+        } else if lower.starts_with("content-type:") {
+            continue
+        } else if trim_str(line).len() > 0 {
+            return lsp_frame_error("lsp bad header line: $line")
+        }
+    }
+    if length < 0 {
+        return lsp_frame_error("lsp missing Content-Length")
+    }
+    if length > 8388608 {
+        return lsp_frame_error("lsp frame too large")
+    }
+    let start = header_end.to_u64() + 4
+    if buf.len() < start + length.to_u64() { return lsp_need() }
+    let body_bytes = view[start..(start + length.to_u64())]
+    let body_r: Option<str> =
+        try std.text.from_utf8_slice(body_bytes)
+    let body: str = ""
+    match body_r {
+        // Node TextDecoder("utf-8") strips a leading BOM.
+        .Some(t) => body = if t.starts_with("\u{feff}") {
+            str_slice(t, 3, t.len())
+        } else { t },
+        .None => return lsp_frame_error(
+            "lsp frame is not valid UTF-8"),
+    }
+    // Node JSON.parse is duplicate-last-wins; the tolerant
+    // Blood parse matches it. Caps/depth/surrogate refusals
+    // surface as the engine-refusal path in the caller.
+    let parsed = try parse_json_tolerant(body, 67108864, 256,
+        4000000)
+    match parsed {
+        .Ok(v) => LspFrame { kind: "frame", error: "",
+            message: v, consumed: start + length.to_u64() },
+        .Err(_) => {
+            if json_syntax_valid(body) {
+                LspFrame { kind: "refused", error: "",
+                    message: jobj([jp("__raw_body", jstr(body))]),
+                    consumed: start + length.to_u64() }
+            } else {
+                lsp_frame_error("lsp frame is not JSON")
+            }
+        }
+    }
+}
+pub fn lsp_write_frame(message: JVal) needs { std.sys.Stdio } {
+    let body = stringify_json(message, false)
+    native_out("Content-Length: ${body.len()}\r\n\r\n$body")
+}
+
+// JSON syntax validity only (Node JSON.parse sense: duplicate
+// keys and lone surrogates are valid syntax). Distinguishes
+// "lsp frame is not JSON" (framing error) from valid JSON
+// beyond Blood caps (engine refusal -32602), host parity.
+pub struct JsonScan { bytes: Vec<u8>, pos: u64 }
+pub fn scan_ws(mut sc: JsonScan) {
+    while sc.pos < sc.bytes.len() {
+        let b = sc.bytes[sc.pos]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            sc.pos += 1
+        } else { return }
+    }
+}
+pub fn scan_string(mut sc: JsonScan) -> bool {
+    if sc.pos >= sc.bytes.len() || sc.bytes[sc.pos] != 34u8 {
+        return false
+    }
+    sc.pos += 1
+    while sc.pos < sc.bytes.len() {
+        let b = sc.bytes[sc.pos]
+        if b == 34u8 { sc.pos += 1; return true }
+        if b < 32u8 { return false }
+        if b == 92u8 {
+            if sc.pos + 1 >= sc.bytes.len() { return false }
+            let e = sc.bytes[sc.pos + 1]
+            if e == 117u8 {
+                if sc.pos + 5 >= sc.bytes.len() { return false }
+                for k in 2..6 {
+                    if hex_val(sc.bytes[sc.pos + k]) < 0 {
+                        return false
+                    }
+                }
+                sc.pos += 6
+                continue
+            }
+            if e != 34u8 && e != 92u8 && e != 47u8 && e != 98u8
+                    && e != 102u8 && e != 110u8 && e != 114u8
+                    && e != 116u8 {
+                return false
+            }
+            sc.pos += 2
+            continue
+        }
+        sc.pos += 1
+    }
+    false
+}
+pub fn scan_number(mut sc: JsonScan) -> bool {
+    if sc.pos < sc.bytes.len() && sc.bytes[sc.pos] == 45u8 {
+        sc.pos += 1
+    }
+    if sc.pos >= sc.bytes.len() { return false }
+    if sc.bytes[sc.pos] == 48u8 {
+        sc.pos += 1
+    } else if sc.bytes[sc.pos] >= 49u8
+            && sc.bytes[sc.pos] <= 57u8 {
+        while sc.pos < sc.bytes.len()
+                && is_digit_b(sc.bytes[sc.pos]) { sc.pos += 1 }
+    } else { return false }
+    if sc.pos < sc.bytes.len() && sc.bytes[sc.pos] == 46u8 {
+        sc.pos += 1
+        if sc.pos >= sc.bytes.len()
+                || !is_digit_b(sc.bytes[sc.pos]) { return false }
+        while sc.pos < sc.bytes.len()
+                && is_digit_b(sc.bytes[sc.pos]) { sc.pos += 1 }
+    }
+    if sc.pos < sc.bytes.len()
+            && (sc.bytes[sc.pos] == 101u8
+                || sc.bytes[sc.pos] == 69u8) {
+        sc.pos += 1
+        if sc.pos < sc.bytes.len()
+                && (sc.bytes[sc.pos] == 43u8
+                    || sc.bytes[sc.pos] == 45u8) { sc.pos += 1 }
+        if sc.pos >= sc.bytes.len()
+                || !is_digit_b(sc.bytes[sc.pos]) { return false }
+        while sc.pos < sc.bytes.len()
+                && is_digit_b(sc.bytes[sc.pos]) { sc.pos += 1 }
+    }
+    true
+}
+pub fn scan_value(mut sc: JsonScan, depth: u64) -> bool {
+    if depth > 10000 { return false }
+    scan_ws(mut sc)
+    if sc.pos >= sc.bytes.len() { return false }
+    let b = sc.bytes[sc.pos]
+    if b == 123u8 {
+        sc.pos += 1
+        scan_ws(mut sc)
+        if sc.pos < sc.bytes.len() && sc.bytes[sc.pos] == 125u8 {
+            sc.pos += 1; return true
+        }
+        loop {
+            scan_ws(mut sc)
+            if !scan_string(mut sc) { return false }
+            scan_ws(mut sc)
+            if sc.pos >= sc.bytes.len()
+                    || sc.bytes[sc.pos] != 58u8 { return false }
+            sc.pos += 1
+            if !scan_value(mut sc, depth + 1) { return false }
+            scan_ws(mut sc)
+            if sc.pos < sc.bytes.len()
+                    && sc.bytes[sc.pos] == 44u8 {
+                sc.pos += 1; continue
+            }
+            if sc.pos < sc.bytes.len()
+                    && sc.bytes[sc.pos] == 125u8 {
+                sc.pos += 1; return true
+            }
+            return false
+        }
+    }
+    if b == 91u8 {
+        sc.pos += 1
+        scan_ws(mut sc)
+        if sc.pos < sc.bytes.len() && sc.bytes[sc.pos] == 93u8 {
+            sc.pos += 1; return true
+        }
+        loop {
+            if !scan_value(mut sc, depth + 1) { return false }
+            scan_ws(mut sc)
+            if sc.pos < sc.bytes.len()
+                    && sc.bytes[sc.pos] == 44u8 {
+                sc.pos += 1; continue
+            }
+            if sc.pos < sc.bytes.len()
+                    && sc.bytes[sc.pos] == 93u8 {
+                sc.pos += 1; return true
+            }
+            return false
+        }
+    }
+    if b == 34u8 { return scan_string(mut sc) }
+    if starts_with_at_bytes(sc.bytes.clone(), sc.pos, "true") {
+        sc.pos += 4; return true
+    }
+    if starts_with_at_bytes(sc.bytes.clone(), sc.pos, "false") {
+        sc.pos += 5; return true
+    }
+    if starts_with_at_bytes(sc.bytes.clone(), sc.pos, "null") {
+        sc.pos += 4; return true
+    }
+    scan_number(mut sc)
+}
+pub fn json_syntax_valid(body: str) -> bool {
+    let sc = JsonScan { bytes: std.bytes.of_str(body), pos: 0 }
+    if !scan_value(mut sc, 0) { return false }
+    scan_ws(mut sc)
+    sc.pos == sc.bytes.len()
+}
+
+// Top-level "id" extraction for the engine-refusal reply when
+// the frame body itself is beyond Blood JSON caps: scan JSON
+// structure (strings/nesting aware), depth-1 keys only.
+pub fn lsp_extract_id(body: str) -> JVal {
+    let bytes = std.bytes.of_str(body)
+    let i: u64 = 0
+    let depth: i64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == 34u8 {
+            // string: read it (escapes kept raw; id key is ASCII)
+            let j = i + 1
+            let s: str = ""
+            while j < bytes.len() && bytes[j] != 34u8 {
+                if bytes[j] == 92u8 && j + 1 < bytes.len() {
+                    s.push(str_slice(body, j, j + 2))
+                    j += 2
+                } else {
+                    s.push(str_slice(body, j, j + 1))
+                    j += 1
+                }
+            }
+            if depth == 1 && s == "id" {
+                let k = j + 1
+                while k < bytes.len() && (bytes[k] == 32u8
+                        || bytes[k] == 9u8 || bytes[k] == 10u8
+                        || bytes[k] == 13u8) { k += 1 }
+                if k < bytes.len() && bytes[k] == 58u8 {
+                    k += 1
+                    while k < bytes.len() && (bytes[k] == 32u8
+                            || bytes[k] == 9u8
+                            || bytes[k] == 10u8
+                            || bytes[k] == 13u8) { k += 1 }
+                    if k < bytes.len() && bytes[k] == 34u8 {
+                        let e = k + 1
+                        let id_s: str = ""
+                        while e < bytes.len()
+                                && bytes[e] != 34u8 {
+                            if bytes[e] == 92u8
+                                    && e + 1 < bytes.len() {
+                                id_s.push(str_slice(body, e, e + 2))
+                                e += 2
+                            } else {
+                                id_s.push(str_slice(body, e, e + 1))
+                                e += 1
+                            }
+                        }
+                        if e < bytes.len() {
+                            let un = try parse_json_limits(
+                                "\"$id_s\"", 1048576, 4)
+                            match un {
+                                .Ok(v) => return v,
+                                .Err(_) => return jnull(),
+                            }
+                        }
+                        return jnull()
+                    }
+                    let e = k
+                    if e < bytes.len() && bytes[e] == 45u8 {
+                        e += 1
+                    }
+                    let digits: str = ""
+                    while e < bytes.len()
+                            && is_digit_b(bytes[e]) {
+                        digits.push(str_slice(body, e, e + 1))
+                        e += 1
+                    }
+                    if digits.len() > 0
+                            && digits.len() <= 15 {
+                        let neg = k < bytes.len()
+                            && bytes[k] == 45u8
+                        let v: i64 = 0
+                        for d in 0..digits.len() {
+                            v = v * 10
+                                + (digits.byte(d) - 48u8).to_i64()
+                        }
+                        return jint(if neg { -v } else { v })
+                    }
+                    return jnull()
+                }
+            }
+            i = j + 1
+            continue
+        }
+        if b == 123u8 || b == 91u8 { depth += 1 }
+        if b == 125u8 || b == 93u8 { depth -= 1 }
+        i += 1
+    }
+    jnull()
+}
+pub fn native_lsp_server() -> u8 needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    let state = jnull()
+    let exit_code: i64 = -1
+    loop {
+        // Drain every complete frame already buffered, in
+        // arrival order, before reading more (streaming:
+        // editors keep stdin open and wait for replies).
+        let frame = lsp_parse_frame(buf)
+        if frame.kind == "error" {
+            native_err_json(frame.error)
+            return 1
+        }
+        if frame.kind == "frame" || frame.kind == "refused" {
+            buf.consume(frame.consumed)
+            if frame.kind == "refused" {
+                // Engine refused the frame itself: JSON-RPC
+                // -32602 for requests, drop notifications,
+                // keep prior state, never hang (host parity).
+                let id = lsp_extract_id(
+                    jas_str(jget(frame.message, "__raw_body")))
+                if !jis_null(id.clone()) {
+                    lsp_write_frame(jobj([
+                        jp("jsonrpc", jstr("2.0")),
+                        jp("id", id),
+                        jp("error", jobj([
+                            jp("code", jint(-32602)),
+                            jp("message", jstr(
+                                "message refused by engine caps")),
+                        ])),
+                    ]))
+                }
+                continue
+            }
+            let r = lsp_message(jobj([
+                jp("state", state.clone()),
+                jp("message", frame.message.clone()),
+            ]))
+            if !jis_arr(jget(r.clone(), "out")) {
+                let id = jget(frame.message.clone(), "id")
+                let id_ok = jis_str(id.clone())
+                    || match id { .Int(_) => true, _ => false }
+                if jhas(frame.message.clone(), "id") && id_ok {
+                    lsp_write_frame(jobj([
+                        jp("jsonrpc", jstr("2.0")),
+                        jp("id", id),
+                        jp("error", jobj([
+                            jp("code", jint(-32602)),
+                            jp("message", jstr(
+                                "message refused by engine caps")),
+                        ])),
+                    ]))
+                }
+                continue
+            }
+            state = jget(r.clone(), "state")
+            for out_msg in jas_arr(jget(r.clone(), "out")) {
+                lsp_write_frame(out_msg)
+            }
+            let exit_v = jget(r, "exit")
+            match exit_v {
+                .Int(n) => exit_code = n,
+                _ => {}
+            }
+            if exit_code >= 0 {
+                return exit_code.to_u8()
+            }
+            continue
+        }
+        // Need more bytes.
+        let chunk = std.bytes.Bytes.new()
+        let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        let got: u64 = 0
+        match n {
+            .Some(v) => got = v,
+            .None => got = 0,
+        }
+        if got == 0 {
+            if buf.len() > 0 {
+                native_err_json("lsp truncated frame at EOF")
+                return 1
+            }
+            // Editor went away: clean only after shutdown.
+            if jas_bool(jget(state, "shutdown")) { return 0 }
+            return 1
+        }
+        buf.push_bytes(chunk.view_of())
+    }
+    1
+}
+
+// ---- CLI ----
+pub fn native_main() -> u8
+        needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    {
+        let args = std.os.args()
+        if args.len() > 2 {
+            native_err_json("unexpected extra arguments")
+            return 1
+        }
+        if args.len() == 0 {
+            native_out("${cli_help()}\n")
+            return 1
+        }
+        let cmd = args[0].clone()
+        if cmd.len() == 0 {
+            // Node CLI: !cmd prints help to stdout, exit 1.
+            native_out("${cli_help()}\n")
+            return 1
+        }
+        if cmd == "--help" || cmd == "-h" {
+            native_out("${cli_help()}\n")
+            return 0
+        }
+        let known = false
+        for c in cli_commands() { if c == cmd { known = true } }
+        if !known {
+            native_err_json("unknown_command:$cmd")
+            return 1
+        }
+        let file: str = ""
+        if args.len() > 1 { file = args[1].clone() }
+        if cmd == "lsp" {
+            if file.len() > 0 {
+                native_err_json("lsp takes no file argument")
+                return 1
+            }
+            return native_lsp_server()
+        }
+        if cmd == "mcp-server" {
+            if file.len() > 0 {
+                // Node CLI ignores a file arg here (server
+                // starts); keep parity, named in STATUS.
+            }
+            return native_mcp_server()
+        }
+        let result = jnull()
+        if cmd == "program" && file.len() > 0
+                && !file.ends_with(".json") {
+            let read = native_read_file(file)
+            if !read.ok {
+                native_err_json(
+                    "cannot read program file: ${read.code}")
+                return 1
+            }
+            result = program_cmd(jobj([
+                jp("text", jstr(read.text)),
+                jp("modules", jobj(embedded_modules())),
+            ]))
+        } else {
+            let payload: str = ""
+            if file.len() > 0 {
+                let read = native_read_file(file)
+                if !read.ok {
+                    native_err_json(
+                        "cannot read payload file: ${read.code}")
+                    return 1
+                }
+                payload = read.text
+            } else if cmd != "version" && cmd != "controls" {
+                payload = native_read_stdin()
+            }
+            result = dispatch_cmd(cmd, payload)
+        }
+        native_out("${pretty_json(result.clone())}\n")
+        if result_failed(result) { return 1 }
+        0
+    }
+}
+
+test "t_native_pretty_and_exit" {
+    let v = jobj([jp("b", jint(1)),
+        jp("a", jarr([jint(1), jobj([])]))])
+    assert pretty_json(v)
+        == "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    {}\n  ]\n}"
+    assert result_failed(jobj([jp("status", jstr("REPAIR"))]))
+    assert result_failed(jobj([jp("ok", jbool(false))]))
+    assert !result_failed(jobj([jp("status", jstr("DONE"))]))
+    assert cli_commands().len() == 36
+}
+test "t_native_lsp_frame" {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("Content-Length: 2\r\n\r\n{}")
+    let f = lsp_parse_frame(buf)
+    assert f.kind == "frame" && f.consumed == 23
+    let bad = std.bytes.Bytes.new()
+    bad.push_str("Content-Length: 2\n\n{}")
+    assert lsp_parse_frame(bad).kind == "error"
+    assert jas_int(lsp_extract_id(
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"x\"}")) == 7
+}

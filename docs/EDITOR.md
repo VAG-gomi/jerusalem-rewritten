@@ -11,7 +11,7 @@ only Content-Length framing in `host/lsp.mjs`).
 ## LSP server
 
 ```sh
-node host/cli.mjs lsp
+jerusalem lsp   # native binary; or: node host/cli.mjs lsp
 ```
 
 Capabilities: full text sync (`didOpen` / `didChange` /

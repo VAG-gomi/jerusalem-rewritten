@@ -1,5 +1,7 @@
 # CLI and API reference
 
+`jerusalem <command> [payload-file]` (native standalone binary,
+no Node — see [NATIVE.md](NATIVE.md)) or equivalently
 `node host/cli.mjs <command> [payload-file]` — payload from file
 or stdin, JSON out, honest exit code (refusal/failure/detention
 exits 1). Library entry: `host/host.mjs` exports `call(command,

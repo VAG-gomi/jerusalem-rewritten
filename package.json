@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
   },
-  "description": "Jerusalem Rewritten: pure Blood/Wasm language engine - agent gate, bracket program executor with proof trace, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP. JEPA foresees, Jerusalem reasons and detains, proof judges.",
+  "description": "Jerusalem Rewritten: pure Blood/Wasm language engine + native standalone binary (no Node) - agent gate, bracket program executor with proof trace, 110-module stdlib embedded, JEPA/ML, MCP, signed packages, editor/LSP. JEPA foresees, Jerusalem reasons and detains, proof judges.",
   "engines": {
     "node": ">=18"
   },
@@ -33,7 +33,9 @@
     "CARD-NEXT.md",
     "CARD-SERIAL123.md",
     "editor",
-    "CARD-SERIAL4.md"
+    "CARD-SERIAL4.md",
+    "CARD-SERIAL5.md",
+    "tools"
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
   "license": "Apache-2.0",
@@ -50,5 +52,5 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.3.0"
+  "version": "1.4.0"
 }

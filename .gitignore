@@ -2,3 +2,5 @@ node_modules/
 blind*/
 *SEALED*
 *.muse-github-snapshot-sync.json
+native/jerusalem
+native/jerusalem-*

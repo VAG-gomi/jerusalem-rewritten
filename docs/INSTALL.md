@@ -1,5 +1,13 @@
 # Install
 
+## Native standalone (no Node)
+
+Download `jerusalem-linux-x86_64` (+ `.sha256`) from the Latest
+release, verify the checksum, `chmod +x`, run it anywhere —
+stdlib and packages are embedded. See [NATIVE.md](NATIVE.md).
+
+## Node/Wasm route
+
 Requirements: Node.js >= 18. Nothing else for running — the
 engine is `dist/jerusalem.wasm` plus the thin host in `host/`.
 No npm publish yet (`private: true` is deliberate; npm is a
@@ -24,6 +32,8 @@ cd blood && blood test .
 blood build jerusalem.main --target wasm32-unknown-unknown \
   --emit cdylib --release --wasm-stack-size 33554432 \
   -o ../dist/jerusalem.wasm
+# native standalone binary (no Node at runtime):
+blood build jerusalem.main --emit exe --release -o ../native/jerusalem
 cd .. && node --test --test-concurrency=1 test/*.test.mjs
 ```
 

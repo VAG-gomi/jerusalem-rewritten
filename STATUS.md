@@ -1,3 +1,39 @@
+# STATUS — v1.4.0 Serial 5 native standalone (2026-12-31)
+Owner order: native serial, standalone, no Node, pure
+Blood/Wasm, differential, blind, push CI Latest if pass,
+browser last (CARD-SERIAL5.md). Built blood/native.blood
+(full CLI + LSP/MCP framing + exit honesty in Blood),
+blood/embedded.blood (112 modules embedded, generator
+tools/gen-embedded.mjs CI drift-checked), docs/NATIVE.md,
+CI native build + artifact.
+Evidence: Blood tests 72/72; node suite 213/213; native
+differential byte-equal vs Node/Wasm CLI (stdout/stderr/exit)
+on 68 CLI cases + LSP/MCP transcripts + standalone empty-dir
+test (`test/native.test.mjs`). Blind refuter round 1 FAIL kept
+(~350 differential cases, controls 6/6, 2 REAL: LSP UTF-8 BOM
+body refused, empty-string command help stream; builder fuzz
+also found -0 float pretty-print), each ledger-fixed with
+regressions; fresh blind round 2 PASS BOUNDED (~319 differential cases, controls pass, 0 REAL; its LSP 8MiB-frame quadratic latency EDGE ledger-fixed, 37.5s -> 0.2s, re-verified). Native binary 1845224 bytes, dynamically
+linked glibc (libc only); wasm 1753066 bytes SHA-256
+9896a88862686264999c63f8872bddeca4b2231165f19b7cbb585aad0f04eb93
+(CI rebuilds both from Blood source).
+
+Bounds named: Linux x86_64 binary only in this serial (other
+platforms build from Blood source or use Node/Wasm); not
+static/musl; embedded std/packages are the release snapshot
+(JSON program payload can supply own modules); library-only
+Node adapters (registry HTTP/fetch, Ed25519 identity, MCP
+client spawn) stay Node-host surface, not in the binary;
+huge unknown-command stderr truncation and broken-pipe
+(SIGPIPE vs Node EPIPE trace) differ from Node (oracle-side
+artifacts); program trace output at the 1M step cap is
+unbounded on both routes (shared engine bound); browser/
+playground last/later; Serial 6 outside/production, 7
+npm/hosting — not in this build. Outside user/production/
+world language UNKNOWN. No npm (private:true).
+
+
+---
 # STATUS — v1.3.0 Serial 4 editor/LSP (2026-12-31)
 Owner explicit yes: Serial 4 editor/LSP scoped, pure Blood/Wasm,
 differential, blind, push CI Latest if pass, browser later
