@@ -1,8 +1,9 @@
 # Security
 
-Jerusalem Rewritten v0.5.0-candidate is a prerelease candidate:
-not production, owner eye UNJUDGED, verdict WARN (bounded).
-Do not rely on it as a production security boundary.
+Jerusalem Rewritten v1.0.0 (Latest; owner eye PASS 2026-12-31).
+Outside-user/production bounds are named in RELEASE-NOTES.md:
+production security is not established. Do not rely on it as a
+proven production security boundary.
 
 Design intent: laws/proof/binding judge before compute; held actions
 detain; ACT must bind to the exact program; proof verification is

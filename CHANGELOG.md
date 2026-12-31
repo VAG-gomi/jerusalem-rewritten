@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 — 2026-12-31 (Latest; owner eye PASS; no npm)
+Owner explicit yes after execution/visibility risk explanation:
+pure Blood/Wasm build bumped 0.5.0-candidate -> 1.0.0, pushed,
+CI, Latest release. Owner eye PASS. Outside bounds named, not
+claimed: no outside user / first real host yet, production not
+established, not world language. No npm publish (`private: true`).
+Evidence re-run: Blood 27/27, node suite 169/169, controls 10/0,
+wasm 922,220 bytes SHA-256
+3d5adb853692db8bd7619f67e57ef0da64b8fdfea50ef31cf6c9563a498931b2.
+
 ## 0.5.0-candidate — 2026-12-31 (prerelease, WARN bounded)
 Pure Blood/Wasm rewrite complete against the 0.4.0-candidate organ
 inventory: `blood/*.blood` (Blood 0.0.28) compiled to

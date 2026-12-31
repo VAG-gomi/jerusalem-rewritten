@@ -1,9 +1,12 @@
 {
  "author": "Shariya Kabir",
+ "bin": {
+  "jerusalem": "host/cli.mjs"
+ },
  "bugs": {
   "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
  },
- "description": "Jerusalem Rewritten pure Blood/Wasm: every candidate organ rewritten in Blood 0.0.28, compiled to one .wasm; JS thin host only (bytes/argv/files). Laws/proof/binding judge, ownership/effects/property, strings/JSON/stdlib, checked i64, syntax, Plus HOLD/proof/UNKNOWN/Council/bug-hunt/huntAll. Candidate; not production, not world language.",
+ "description": "Jerusalem Rewritten pure Blood/Wasm: every candidate organ rewritten in Blood 0.0.28, compiled to one .wasm; JS thin host only (bytes/argv/files). Laws/proof/binding judge, ownership/effects/property, strings/JSON/stdlib, checked i64, syntax, Plus HOLD/proof/UNKNOWN/Council/bug-hunt/huntAll. v1.0.0 Latest (owner eye PASS 2026-12-31); outside-user/production/world-language bounds named in README/STATUS, not claimed. No npm publish.",
  "engines": {
   "node": ">=18"
  },
@@ -30,13 +33,10 @@
   "url": "git+https://github.com/VAG-gomi/jerusalem-rewritten.git"
  },
  "scripts": {
-  "test": "node --test --test-concurrency=1",
   "bench": "node bench/bench-pure.mjs",
-  "cli": "node host/cli.mjs"
+  "cli": "node host/cli.mjs",
+  "test": "node --test --test-concurrency=1"
  },
  "type": "module",
- "version": "0.5.0-candidate",
- "bin": {
-  "jerusalem": "host/cli.mjs"
- }
+ "version": "1.0.0"
 }

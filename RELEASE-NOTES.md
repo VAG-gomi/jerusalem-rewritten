@@ -1,14 +1,16 @@
-# Jerusalem Rewritten — pure Blood/Wasm v0.5.0-candidate (prerelease)
+# Jerusalem Rewritten — pure Blood/Wasm v1.0.0 (Latest)
 
-**Not production. Not world language. Owner eye UNJUDGED. Verdict WARN
-(bounded).** Apache-2.0, Copyright 2026 Shariya Kabir. No npm publish
-(`private: true`).
+**v1.0.0 Latest. Owner eye PASS (owner explicit yes 2026-12-31, after
+execution/visibility risk explanation).** Apache-2.0, Copyright 2026
+Shariya Kabir. No npm publish (`private: true` kept).
+Outside bounds named, not claimed: no outside user / first real host
+yet, production not established, not world language.
 
 ## What this is
 Every organ of the v0.4.0-candidate JS bridge rewritten in Blood 0.0.28
 (`blood/*.blood`, ~5,900 lines) and compiled to one
 `dist/jerusalem.wasm` (922,220 bytes,
-SHA-256 `10990aa783d3fc21f431acbbcfcb00c99fb8208c2a520da7ac9cf89657724a0d`).
+SHA-256 `3d5adb853692db8bd7619f67e57ef0da64b8fdfea50ef31cf6c9563a498931b2`).
 JS remains only as thin host (`host/host.mjs` + `host/cli.mjs`, 101 lines:
 load wasm, move bytes, argv/files/print/exit — no Jerusalem semantics).
 Candidate JS in `src/` is differential oracle + historical record only;
@@ -70,10 +72,11 @@ false positives; some candidate rules not carried). Result `value` is a
 JSON number only inside ±(2^53-1); larger i64 results travel as exact
 strings. Blood is pre-alpha. Recursion cap 500.
 
-## Gates NOT passed (why this is not 1.0 / Latest / production)
-- Owner eye: UNJUDGED — owner has not judged this pure build.
-- Outside user / first real host: none yet.
-- Production: not established (no outside use, no long-run/host proof).
-- npm publish: not authorized (`private: true` kept).
-A 1.0 / Latest full release needs the owner's explicit ruling on each
-gate above, in his own words, or the gate actually passing.
+## Release gates (owner ruling 2026-12-31)
+- Owner eye: PASS — owner explicit yes to 1.0.0 / push / CI / Latest
+  after the execution/visibility risk was explained.
+- npm publish: NOT authorized (`private: true` kept); separate ruling.
+- Outside user / first real host: none yet — named bound, not claimed.
+- Production / world language: not established — named bounds.
+1.0.0 Latest is the owner-ruling release of this build; it does not
+prove outside, production, or world-language use.

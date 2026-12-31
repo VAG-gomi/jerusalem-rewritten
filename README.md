@@ -1,4 +1,4 @@
-# Jerusalem Rewritten — pure Blood/Wasm v0.5.0-candidate
+# Jerusalem Rewritten — pure Blood/Wasm v1.0.0
 
 Owner order 2026-12-31: complete version, pure Blood/Wasm, organ-by-organ
 no skip (CARD-PURE.md). Every organ of the JS candidate below (0.4.0)
@@ -9,8 +9,13 @@ argv/files/print/exit — no Jerusalem semantics). Candidate JS in `src/`
 is differential oracle + historical record only; it is not in the
 shipped runtime path or package `files`.
 
-**Not production. Not world language. Owner eye UNJUDGED.**
-Apache-2.0. No npm publish (`private: true`).
+**v1.0.0 Latest. Owner eye PASS (owner explicit yes, 2026-12-31, after
+the execution/visibility risk was explained).** Apache-2.0. No npm
+publish (`private: true` kept — npm is a separate owner ruling).
+Bounds still named, not claimed away: no outside user / first real
+host yet, production not established, not world language. 1.0.0 is
+the owner-ruling release of the complete-vs-candidate-inventory pure
+Blood/Wasm build; it does not prove outside/production use.
 
 ## Run (pure route)
 ```sh
@@ -55,10 +60,11 @@ long-s, super/subscripts, roman numerals) + zero-width strip + case
 fold; full NFKC composition/confusable/diacritic fold not carried.
 Result `value` is a JSON number only inside ±(2^53-1); larger i64
 results travel as exact strings in both `value` and `valueStr`. Blood is pre-alpha. Recursion cap 500, fuel cap named
-in interpreter. Next gate: owner eye.
+in interpreter. Outside-user/production proof remains the next gate.
 
 ---
-# Jerusalem Rewritten ◆ — Wasm+Blood v0.4.0 candidate (Plus organs bridged in)
+# History — Wasm+Blood v0.4.0 candidate (Plus organs bridged in)
+(Historical section; superseded for version/eye/release by v1.0.0 above.)
 
 Owner lifted the Jerusalem pause (2026-12-30), ordered the rewrite
 Wasm+Blood way organ by organ, then ordered Jerusalem Plus rewritten
@@ -85,8 +91,8 @@ language, owner eye UNJUDGED, verdict WARN (see STATUS.md).
    by this rewrite.
 2. **Jerusalem Rewritten (this repository)** —
    [VAG-gomi/jerusalem-rewritten](https://github.com/VAG-gomi/jerusalem-rewritten)
-   — v0.4.0-candidate, public, Apache-2.0 (LICENSE in this repo),
-   candidate prerelease; no npm publish yet.
+   — v1.0.0 Latest, public, Apache-2.0 (LICENSE in this repo),
+   owner eye PASS; no npm publish.
 
 ### What happened (the rewrite, plain)
 The owner lifted the Jerusalem pause on 2026-12-30 only for a rewrite:

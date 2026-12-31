@@ -1,3 +1,23 @@
+# STATUS — v1.0.0 Latest (2026-12-31)
+Owner explicit yes (2026-12-31, after execution/visibility risk
+explanation): bump 1.0.0, push, CI, Latest release, no npm.
+Owner eye PASS for this release. Outside bounds named, not claimed:
+no outside user / first real host yet, production not established,
+not world language. No npm publish (`private: true` kept).
+Build: blood/*.blood version 1.0.0 -> dist/jerusalem.wasm
+922,220 bytes, SHA-256
+3d5adb853692db8bd7619f67e57ef0da64b8fdfea50ef31cf6c9563a498931b2
+(rebuilt locally with Blood 0.0.28; CI rebuilds from source).
+Evidence re-run 2026-12-31: Blood tests 27/27; full node suite
+169/169; CLI version=1.0.0, eval 6*7=42, controls 10/10 bad
+found 0/10 good flagged. All other bounds in the v0.5.0-candidate
+section below still apply (complete vs candidate organ inventory,
+not all of Jerusalem 0.52.0; hunt parity bounded; lone surrogates;
+proof-hashing interpreter speed bound; Blood pre-alpha).
+Sections below are history, superseded for version/eye/release
+state by this section.
+
+---
 # STATUS — pure Blood/Wasm complete version v0.5.0-candidate (2026-12-31)
 Owner order: complete pure Blood/Wasm, Council singularity organ-by-organ
 no skip, card first (CARD-PURE.md), JS thin host only, CLI, differential
