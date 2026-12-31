@@ -16,18 +16,18 @@ jobs:
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Build native standalone binary
-        run: |
-          mkdir -p native
-          (cd blood && blood build jerusalem.main --emit exe --release -o ../native/jerusalem)
-          test -x native/jerusalem
-          ./native/jerusalem version
       - name: Blood tests
         run: cd blood && blood test .
       - name: Build dist/jerusalem.wasm
         run: |
           mkdir -p dist
           cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-abi scalar -o ../dist/jerusalem.wasm
+      - name: Build native standalone binary
+        run: |
+          mkdir -p native
+          (cd blood && blood build jerusalem.main --emit exe --release -o ../native/jerusalem)
+          test -x native/jerusalem
+          ./native/jerusalem version
       - name: Node tests
         run: node --test --test-concurrency=1 test/*.test.mjs
       - name: CLI smoke
