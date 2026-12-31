@@ -36,7 +36,7 @@
  "scripts": {
   "bench": "node bench/bench-pure.mjs",
   "cli": "node host/cli.mjs",
-  "test": "node --test --test-concurrency=1"
+  "test": "node --test --test-concurrency=1 test/*.test.mjs"
  },
  "type": "module",
  "version": "1.1.0"

@@ -19,14 +19,19 @@ policy, install plan) + registry routing/fetch policy, ecosystem
 map + init scaffold plan. CLI adds agent-validate/parse/narrate/
 format, jepa, ml, pkg, registry, ecosystem, mcp-server.
 
-Evidence: Blood tests 62/62; node suite 181/181 incl. differential
+Evidence: Blood tests 62/62; node suite 180/180 incl. differential
 vs 0.52.0 recorded oracle vectors (agent/JEPA/ML/MCP/packages/
 ecosystem) and live host publish/install/registry/MCP-client tests;
 blind refuter round 1 FAIL kept (446 attempts, 6 REAL / 2 roots:
 payload cap + CLI flush), round 2 FAIL kept (1 REAL: >2^53 numbers
 refused/masked), both ledger-fixed with regressions, fresh blind
 round 3 PASS BOUNDED (93 attacks = 80 HELD + 13 EDGE + 0 REAL,
-controls 6/6; see STATUS.md). Wasm 1449310 bytes,
+controls 6/6; see STATUS.md). CI #10 on the first v1.1.0 push
+failed: Node test discovery executed test/gen-oracle-next.mjs and
+the 0.52.0 oracle is not in this repo (locally a sibling oracle
+masked it, inflating 180 real tests to 181); fixed by making the
+generator inert under the test runner and running test/*.test.mjs
+explicitly in CI/package.json. Wasm 1449310 bytes,
 SHA-256 `61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf` (CI rebuilds from Blood source).
 
 Bounds named: Ed25519 primitive + IO in host (818 host lines,

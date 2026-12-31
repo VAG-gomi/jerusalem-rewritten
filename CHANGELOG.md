@@ -4,7 +4,11 @@
 JEPA/ML, MCP server/client, signed packages/registry, ecosystem
 organs in pure Blood/Wasm (CARD-NEXT.md), differential vs 0.52.0,
 blind refuter FAIL,FAIL-then-fix-then-PASS BOUNDED (93 attacks, 0 REAL). Blood 62/62, node
-181/181, wasm 1449310 bytes SHA-256 61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf.
+180/180, wasm 1449310 bytes SHA-256 61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf.
+CI #10 failed on test-discovery executing the oracle generator
+(oracle absent in CI; local sibling masked it, 181 counted vs 180
+real tests) — generator now inert under the test runner, tests run as
+test/*.test.mjs, count corrected above.
 Outside user/production/world language UNKNOWN. No npm publish.
 
 ## 1.0.0 — 2026-12-31 (Latest; owner eye PASS; no npm)

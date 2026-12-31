@@ -19,7 +19,7 @@ policy, install plan) + registry routing/fetch policy, ecosystem
 map + init scaffold plan. CLI adds agent-validate/parse/narrate/
 format, jepa, ml, pkg, registry, ecosystem, mcp-server.
 
-Evidence: Blood tests 62/62; node suite 181/181 incl. differential
+Evidence: Blood tests 62/62; node suite 180/180 incl. differential
 vs 0.52.0 recorded oracle vectors (agent/JEPA/ML/MCP/packages/
 ecosystem) and live host publish/install/registry/MCP-client tests;
 blind refuter round 1 FAIL kept (446 attempts, 6 REAL / 2 roots:
@@ -65,7 +65,7 @@ node host/cli.mjs controls
 cd blood && blood test . && blood build jerusalem.main \
   --target wasm32-unknown-unknown --emit cdylib --release \
   --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
-node --test --test-concurrency=1   # candidate suite + differential
+node --test --test-concurrency=1 test/*.test.mjs   # suite + differential
 node bench/bench-pure.mjs
 ```
 Commands: version laws bind eval run adjudicate headline ownership

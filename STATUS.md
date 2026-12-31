@@ -5,12 +5,17 @@ push CI release next if pass, outside UNKNOWN.
 Built: blood/agent.blood (2890) + jepa.blood (2894) + pkg.blood
 (1586) organs N1-N8 (CARD-NEXT.md) -> dist/jerusalem.wasm
 1449310 bytes SHA-256 61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf; host IO adapters host/next.mjs.
-Evidence: Blood 62/62; node 181/181; differential vs 0.52.0 oracle
+Evidence: Blood 62/62; node 180/180; differential vs 0.52.0 oracle
 vectors + live publish/install/registry/MCP; blind R1 FAIL kept
 446 attempts 6 REAL/2 roots (1MiB payload+node cap, CLI flush,
 json_escape O(n^2)) ledger-fixed + regressions; fresh blind
 round2 FAIL 1 REAL (>2^53 masked) fixed; round3 PASS BOUNDED
-93 attacks 80 HELD 13 EDGE 0 REAL controls 6/6. Outside user/production/
+93 attacks 80 HELD 13 EDGE 0 REAL controls 6/6. CI #10 on first
+v1.1.0 push FAILED (root: test/gen-oracle-next.mjs executed by Node
+test discovery, 0.52.0 oracle absent in CI; locally sibling oracle
+masked it, inflating 180 real tests to 181) — ledger-fixed: generator
+inert under the test runner, CI/package test = test/*.test.mjs,
+counts corrected 180/180. Outside user/production/
 world language UNKNOWN. No npm. Sections below are history.
 
 ---

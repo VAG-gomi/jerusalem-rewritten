@@ -7,6 +7,13 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+// Inert under the Node test runner: test discovery executes every
+// .mjs under test/ (as main, so argv cannot distinguish it), and
+// the 0.52.0 oracle is not in this repo (CI run #10 failed
+// ERR_MODULE_NOT_FOUND; locally the sibling oracle masked it and
+// inflated the test count by one file). NODE_TEST_CONTEXT is set
+// only in test-runner children; manual generation is unaffected.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 const oracleDir = process.argv[2] ||
   join(here, "..", "..", "jerusalem-npm052", "node_modules",
     "jerusalem-language", "src");
