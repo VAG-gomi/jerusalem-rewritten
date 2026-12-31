@@ -1,0 +1,4 @@
+node_modules/
+blind*/
+*SEALED*
+*.muse-github-snapshot-sync.json

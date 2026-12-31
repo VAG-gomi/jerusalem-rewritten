@@ -1,0 +1,111 @@
+# STATUS — Jerusalem Rewritten repository record (2026-12-31)
+Public repo snapshot pushed on owner explicit yes (2026-12-31, after
+execution/visibility risk explanation); fresh history;
+blind-plus-bridge/ (sealed labels) excluded from this tree and its
+history. Licence UNLICENSED — public visibility grants no licence
+beyond GitHub's own viewing/forking terms (original Jerusalem is MIT;
+that licence was not silently copied; any future licence grant is
+still an owner ruling). No npm publish. Verdict below unchanged:
+WARN, eye UNJUDGED, not production/world language. Historical
+CARD/LIVE/STATUS sections below that say private / no-push record the
+gate at that time and are superseded only for this public UNLICENSED
+snapshot push.
+
+# STATUS — Jerusalem Wasm+Blood v0.4.0 candidate (2026-12-30)
+Plus rewrite into bridge DONE builder-side (CARD-PLUS.md): Plus
+0.15.0 organs organ-by-organ into src/plus/ (core/council/bughunt/
+packet/detect identical bytes; hunt-all identical except import path;
+allbugs layer3/2/ast/oracle identical; plus/index header only).
+Bridge createBridge({name}) + plus namespace in src/index.mjs.
+huntAll UNKNOWN prompt + claims/HOLD detectors preserved (tests).
+Evidence: full suite 146/146 (52 wasm + 85 Plus equivalence + 9
+bridge); controls builtin 10 bad+9 good pass, allBugsControls
+10 bad found / 0 good flagged; blind sample builder-sealed 6/6
+found, 0/6 false (blind-plus-bridge/, set burned, weaker than
+independent blind); bench exact T1/T3/T4 wasm 0.807/0.319/0.085ms
+medians shared VM (same order; recorded 0.52 codegen 2.08/6.14/
+0.167 not same-day re-run). Plus standalone untouched (git clean).
+Version plain: bridge 0.4.0-candidate, Plus organ 0.15.0,
+Jerusalem 0.52.0 baseline, Blood 0.0.28 lessons.
+Refuter: independent child on bridge seams = 2 REAL + 5 EDGE +
+2 THEORETICAL parked, controls PASS. REAL-1 (THEORETICAL counted
+REAL passed claim gate) + REAL-2 (getter claim/options threw)
+ledger-fixed at seam (claim gate = laws+Plus judge intersection,
+malformed abstains ran:false) + regressions; EDGE-1 named-action
+detention, EDGE-2 non-load-bearing bound no longer leash UNKNOWN
+(plus/index one-line deviation from transplant, named), EDGE-3
+accessor arg refused, EDGE-5 package version 0.4.0-candidate.
+EDGE-4 remains named: plus.huntAll unbound (documented, use
+createBridge huntAll). Fix round builder-verified => WARN, not PASS.
+Not production, not world language, owner eye UNJUDGED, no
+push/publish/licence (owner gate).
+Next work recommendation: plug bridge into Easy 3D Studio save/load
+as first real host (guard + huntAll with supplied spec/oracle) —
+real host+spec was the named missing piece for blind recall; one
+import now. Owner eye -> repo/licence/push gate in parallel ruling.
+
+---
+Verdict: **WARN**. Four independent refuter rounds (14 + 17 REAL,
+then fresh re-refute of 0.2: 22 REAL in 5 roots), all fixed
+ledger-style with regressions; syntax organ added after WARN.
+Fix rounds builder-verified, so WARN not PASS. Owner eye UNJUDGED.
+Not production, not world language, no push/publish/licence yet
+(owner gate later).
+
+## Remains, section by section
+R1 Independent re-refute v0.1: 40 attacks = 14 REAL + 16 EDGE +
+   3 THEORETICAL parked + 7 held, controls PASS. Fixed: wasm i32
+   truthiness, branch-declared vars, cap clobber, type confusion,
+   arity, push-to-param, ownership view holes, proof type-confusion
+   + value binding, THEORETICAL whitespace, empty frames, + EDGEs.
+R2 Strings: UTF-8 byte strings same AST both routes, differential
+   40 seeded, capacity/OOB/type traps both.
+R3 JSON: bounded parse/stringify, duplicate/unsafe/trailing/
+   surrogate refusals, round-trip 40 seeded, canonical summary.
+R4 Stdlib: 11 pure AST funcs, differential 40 seeded + oracles,
+   traps both routes, collision refused, cloned per program.
+R5 Overflow+binding: checked i64 traps both routes (overflow fuzz
+   by refuter: 1960 checks, 0 mismatch), exact BigInt beyond safe
+   range, ACT bind token required, held identifier tokens.
+R6 Proof verifier: independent recomputation; VERIFIED only with
+   anchored head, CONSISTENT unanchored, UNVERIFIABLE summary;
+   9 tamper classes refused.
+Final refuter v0.2: 41 attacks = 17 REAL + 14 EDGE + 3 THEORETICAL
++ 7 held, controls PASS. Fixed: return/cond/index type boundary,
+string arithmetic via param/array (kind inference), branch kinds,
+loop use-before-let, push re-entrancy cap, JSON exponent unsafe-int
++ sparse/surrogate-key, stdlib pollution, bind collision/TOCTOU,
+held-order bypass, SECRETkey, unanchored VERIFIED overclaim.
+
+Fresh re-refute v0.2 (snapshot v03): 79 attempts = 22 REAL
+(5 roots) + 34 EDGE + 3 THEORETICAL + 20 held, controls PASS.
+Fixed: R-A sound flow-insensitive kind inference (mixed/unknown
+numeric kind = compile refusal, reachable-fn pruning), R-B held
+segment matching (SECRETKey/sEcReT/secrets/fullwidth), R-C VERIFY
+failure plurals, R-D every ACT bound, R-E JSON raw lone surrogate.
+Syntax organ: source->same AST, runSyntax gate, bind whitespace-
+invariant, caps; T1/T3/T4 in syntax exact. Card CARD-SYNTAX.md.
+Finder on fixes+syntax (snapshot v04): 34 families = 5 REAL +
+13 EDGE + 3 THEORETICAL + 13 held, controls PASS (incl. 300-case
+expression fuzz 0 mismatches). Fixed: R1 mixed string kind strict
+(tag check laundered forged pointer), R2 held prefix compounds
+(secretkey), R3 VERIFY not-failure-free + encoding, R4 syntax
+depth cap chains/else-if, R5 held-check quadratic + law cap.
+Regressions test/refute4.test.mjs.
+
+## Measured
+Tests 52/52. Bench wasm medians T1 0.79ms T3 0.12ms T4 0.09ms,
+syntax parse 0.04/0.04/0.02ms,
+exact; recorded 0.52 codegen 2.08/6.14/0.167 (not same-day re-run).
+Checked-i64 cost vs v0.1 wasm named; translation still fast.
+Interp proof path slower (BigInt + sha/set), push scaling linear.
+
+## Remaining bounds (named)
+Recursion depth differential (interp 500 cap) · forged pointer
+literal · eager &&/|| · ownership/effects not bridge-called ·
+fixed-capacity arrays, bump alloc, heap exhaustion trap ·
+dead-code compile strictness wasm · kind over-refusal (mixed
+   element kinds program-wide) · JEPA/MCP/packages absent.
+## NOT authorized / next
+No push/npm/licence/production/world claim. Next: owner eye ->
+repo/licence/push gate.

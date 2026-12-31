@@ -1,0 +1,128 @@
+# Jerusalem Rewritten ◆ — Wasm+Blood v0.4.0 candidate (Plus organs bridged in)
+
+Owner lifted the Jerusalem pause (2026-12-30), ordered the rewrite
+Wasm+Blood way organ by organ, then ordered Jerusalem Plus rewritten
+into this bridge (CARD-PLUS.md). Plus 0.15.0 organs carried forward
+organ-by-organ into src/plus/ (ledger rule — hardened code preserved,
+bridge seams rewritten); Plus standalone untouched.
+**Not production. Not world language. Owner eye UNJUDGED.**
+Public repository snapshot (owner explicit yes 2026-12-31, after the
+execution/visibility risk was explained). Licence is UNLICENSED:
+public visibility grants no licence to use, copy, modify, or
+distribute this code beyond what GitHub's own terms allow for viewing
+and forking on GitHub. The original Jerusalem MIT licence was not
+copied into this rewrite. No npm publish (`private: true` in
+package.json is the npm guard, not repository visibility).
+
+## Repository family chain (two repositories)
+
+1. **Original Jerusalem** — [VAG-gomi/Jerusalem-language-](https://github.com/VAG-gomi/Jerusalem-language-)
+   — v0.52.0, MIT, npm `jerusalem-language`. The complete-inside
+   language: grammar, runtime, proof, JEPA-family organs, Council
+   modes. Paused at v0.52.0; it is the baseline and judge, unchanged
+   by this rewrite.
+2. **Jerusalem Rewritten (this repository)** —
+   [VAG-gomi/jerusalem-rewritten](https://github.com/VAG-gomi/jerusalem-rewritten)
+   — v0.4.0-candidate, public snapshot, UNLICENSED (no licence
+   granted; owner licence ruling still pending for any future grant).
+
+### What happened (the rewrite, plain)
+The owner lifted the Jerusalem pause on 2026-12-30 only for a rewrite:
+Jerusalem's laws/proof were kept as judge, compute was rewritten onto
+a direct WebAssembly backend (real .wasm bytes, no C detour), Blood
+0.0.28 lessons (ownership, effects, property-shrinking) became safety
+organs, and then Jerusalem Plus v0.15.0 organs were carried in
+organ-by-organ (hardened code preserved, bridge seams rewritten)
+instead of a wholesale merge — the owner ruled a wholesale shift
+would be a compatibility war / drifting. Independent refuter rounds
+found and ledger-fixed REAL defects each round; the last fix round is
+builder-verified, so the verdict stays **WARN**, not PASS. This repo
+starts with fresh history; blind/sealed test labels are excluded and
+never shipped.
+
+## Plain meaning
+Jerusalem 0.52.0 laws/proof stay the judge. Blood 0.0.28 lessons
+(ownership, effects, property-shrinking) are safety organs. Compute
+runs on a real Wasm backend emitted directly as .wasm bytes (no
+clang/C detour) — translation is fast, benchmark preserved below.
+Interpreter is the proof-carrying path (hash-chained trace, bounded
+summaries; the old O(n²) PUSH defect fixed by design).
+
+## Organs (each file = one organ, bridge in src/index.mjs)
+- `src/laws.mjs` — ASL/GOAL/HOLD/ACT/VERIFY/REPORT, held-word
+  identifier tokens (secret_key/secretKey/SECRET-KEY/SECRETkey
+  refused, secretary permitted; ALL holds detain regardless of
+  order), STOP/DELEGATE/VERIFY-failure rules; adjudication: veto
+  beats majority, load-bearing UNKNOWN blocks PASS, finder≠judge,
+  THEORETICAL never counted, prose evidence = UNJUDGED.
+- `src/binding.mjs` — ACT must carry `bind:<token of canonical AST>`;
+  law authorizes that exact program only (type-tagged canonical
+  encoding, plain-data clone in bridge closes getter TOCTOU).
+- `src/proof.mjs` + `src/verify.mjs` — incremental hash chain;
+  independent verifier: VERIFIED only with anchored expected head,
+  unanchored = CONSISTENT (internal consistency only), summary
+  mode = UNVERIFIABLE. Tamper/reorder/truncate refused vs anchor.
+- `src/ownership.mjs` — move/view/mut/linear, transitive views,
+  consume/move/mutate refused while view live, no name reuse.
+- `src/effects.mjs` — needs/fails declared, swallowed error refused.
+- `src/strings.mjs` — UTF-8 byte strings (str/slen/sget/scat/seq)
+  same AST interp+wasm, tagged headers, capacity/OOB/type traps.
+- `src/json.mjs` — bounded JSON parse/stringify: duplicate keys,
+  unsafe integers (any notation), trailing garbage, lone
+  surrogates (keys too), sparse arrays refused; canonical summary.
+- `src/stdlib.mjs` — 11 pure AST funcs (min/max/abs/sign/clamp/
+  gcd/powi/sum/countpos/maxarr/contains), cloned per program.
+- `src/interpreter.mjs` / `src/wasm.mjs` — same AST, checked i64
+  overflow traps BOTH routes, exact BigInt literals/returns,
+  definite-assignment + kind inference (string via param/array
+  into arithmetic refused), push re-entrancy cap-safe.
+- `src/property.mjs` — seeded trials + shrinking.
+- Bridge `runGuarded(lawText, program)`: law PERMIT + every ACT
+  bound to this exact program (+ claim PASS if given) before compute.
+- `src/plus/` — Plus organs: core (Ledger/HOLD detention/proofGate/
+  UNKNOWN register), council, bughunt (REAL/EDGE/THEORETICAL,
+  finder!=judge, controls), packet (meaning/time/memory/abstain),
+  detect (property+safety, claims adjudication, HOLD guard),
+  hunt-all + allbugs layer3 (10 kinds; UNKNOWN prompt architecture:
+  malformed/unprobed => UNKNOWN abstain/HOLD, no findings =>
+  NO_FINDINGS_BOUNDED never clean, unknowns[]+nextPrompt always).
+- `createBridge({name})` = {plus, runGuarded, runSyntax, huntAll
+  (UNKNOWNs register into leash), guard, allBugsControls, nextPrompt};
+  `plus` namespace exported (adjudicate/VERSION collisions resolved
+  by namespace, semantics unchanged). Note: `plus.huntAll` is the
+  unbound organ (UNKNOWNs not registered in any leash) — use
+  `createBridge().huntAll` for leash registration. Claim gate is the
+  intersection of laws + Plus judges; named-action detention
+  (`{action}`) blocks bridge compute while held.
+- `src/syntax.mjs` — source text -> same AST (fn/let/array/while/
+  if/return, strings, builtins len/slen/sget/scat/seq/trap);
+  `runSyntax(law, source)` same gate; bind over parsed AST, so
+  whitespace/comments never change authorization. Caps 256KiB /
+  depth 200 / nodes 100k; errors carry line:col.
+
+## Run
+```sh
+node --test        # 146 tests: wasm organs + Plus equivalence + bridge
+node bench/bench.mjs
+```
+
+## Benchmark (shared VM, medians, correctness exact first)
+T1 arith200k wasm 0.79ms · T3 array20k wasm 0.12ms · T4 fib21
+wasm 0.09ms. Syntax parse T1/T3/T4 0.04/0.04/0.02ms, exact. Recorded 0.52.0 codegen 2.08/6.14/0.167ms, interp
+332.8/FAIL-OOM/398.9ms (recorded baseline, not same-day re-run —
+bound in CARD.md). Checked-i64 cost vs v0.1 wasm (0.135/0.045/
+0.061) named honestly; still beats recorded codegen on all three.
+Interpreter slower (BigInt + proof sha per set) — proof path.
+
+## Versions, plain
+Jerusalem 0.52.0 baseline · Blood 0.0.28 lessons only (no code
+copied) · Plus organ 0.15.0 preserved inside · this = 0.4.0 candidate.
+Bounds: fixed-capacity arrays, bump alloc/no GC, recursion depth
+differential (interp cap 500 named), eager &&/|| both routes,
+ownership/effects not called by bridge (no AST nodes yet),
+wasm over-refuses unprovable/mixed kinds (never pointer maths),
+JEPA/MCP/packages not in this slice.
+Next gate: owner eye -> licence ruling (any future grant) / first
+real host. Public UNLICENSED snapshot push was owner-approved
+2026-12-31; npm publish, production, and world-language claims remain
+not authorized.
