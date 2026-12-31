@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.1 — 2026-12-31 (npm release: bin renamed, private removed; outside UNKNOWN)
+Owner yes: npm package `jerusalem-rewritten` v1.4.1, command
+renamed `jerusalem` -> `jerusalem-rewritten` (no shadow of
+original `jerusalem-language` 0.52.0), `private: true`
+removed, description clarified (npm = Node/Wasm route;
+native Linux x86_64 binary via GitHub Release, not in
+tarball), keywords/publishConfig/SECURITY.md in files,
+docs npm lines flipped. Evidence: Blood 72/72, node
+213/213, wasm SHA-256
+5331151f5dbdd39efdeca27eedcd7a98a33e66bfb72ca2110d0f9fc202cddc04.
+Cleanroom tarball install PASS (200 files, 856.0 kB;
+version/stdlib DONE traceValid/detention REPAIR exit 1/
+eval 42/controls 10-0/library import from installed
+layout). Registry publish = owner 2FA step, verified
+separately; outside/production/world UNKNOWN.
+
 ## 1.4.0 — 2026-12-31 (Serial 5 native standalone, no Node; browser last; no npm; outside UNKNOWN)
 
 CI ledger fix (2026-12-31, after v1.4.0 Latest): the red CI

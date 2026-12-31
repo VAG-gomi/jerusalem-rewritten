@@ -6,12 +6,25 @@ Download `jerusalem-linux-x86_64` (+ `.sha256`) from the Latest
 release, verify the checksum, `chmod +x`, run it anywhere —
 stdlib and packages are embedded. See [NATIVE.md](NATIVE.md).
 
-## Node/Wasm route
+## Node/Wasm route (npm)
 
-Requirements: Node.js >= 18. Nothing else for running — the
-engine is `dist/jerusalem.wasm` plus the thin host in `host/`.
-No npm publish yet (`private: true` is deliberate; npm is a
-separate owner ruling), so install is clone-and-run:
+Requirements: Node.js >= 18. The npm package is the Node/Wasm
+route only — engine `dist/jerusalem.wasm` plus the thin host
+in `host/`; the native binary is not in the tarball (GitHub
+Release above). The command is `jerusalem-rewritten`, renamed
+so it never shadows the original `jerusalem-language`
+command `jerusalem`:
+
+```sh
+npm install -g jerusalem-rewritten
+jerusalem-rewritten version
+# or without installing:
+npx jerusalem-rewritten version
+# or as a library:
+npm install jerusalem-rewritten
+```
+
+Clone-and-run also works:
 
 ```sh
 git clone https://github.com/VAG-gomi/jerusalem-rewritten

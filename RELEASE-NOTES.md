@@ -1,3 +1,24 @@
+# Jerusalem Rewritten — pure Blood/Wasm v1.4.1 (npm release)
+
+Owner yes (2026-12-31): publish preparation for npm package
+`jerusalem-rewritten` v1.4.1. Command renamed
+`jerusalem-rewritten` (never shadows original
+`jerusalem-language` 0.52.0 command `jerusalem`);
+`private: true` removed; description/docs clarified: npm
+tarball = Node/Wasm route (Node >= 18), native standalone
+binary (Linux x86_64, no Node) = GitHub Release asset only.
+Install: `npm install -g jerusalem-rewritten`, then
+`jerusalem-rewritten version`. Evidence: Blood 72/72, node
+213/213, cleanroom tarball install PASS (200 files,
+856.0 kB; stdlib DONE traceValid, detention REPAIR exit 1,
+eval 42, controls 10/0, library import). Wasm 1753066 bytes
+SHA-256 5331151f5dbdd39efdeca27eedcd7a98a33e66bfb72ca2110d0f9fc202cddc04
+(CI rebuilds from Blood source). Registry-live only after
+owner 2FA publish + registry verification. Outside user /
+production / world language UNKNOWN, not claimed.
+History below.
+
+---
 # Jerusalem Rewritten — pure Blood/Wasm v1.4.0
 
 CI ledger fix (2026-12-31, after v1.4.0 Latest): the red CI

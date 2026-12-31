@@ -54,4 +54,6 @@ cd blood && blood build jerusalem.main --emit exe --release \
   (`host/next.mjs`). The `pkg`/`registry`/`ecosystem` CLI
   commands (Blood decisions) are in the binary.
 - Outside user / production / world language: UNKNOWN, not
-  claimed. No npm publish (`private: true`).
+  claimed. The npm package `jerusalem-rewritten` is the
+  Node/Wasm route; this native binary ships only as a GitHub
+  Release asset, never inside the npm tarball.

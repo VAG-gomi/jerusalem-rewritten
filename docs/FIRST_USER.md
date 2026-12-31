@@ -7,6 +7,9 @@ person who did not build it runs it unaided.
 ## Try this, unaided, and report where you got stuck
 
 ```sh
+npm install -g jerusalem-rewritten
+jerusalem-rewritten version
+# or clone-and-run:
 git clone https://github.com/VAG-gomi/jerusalem-rewritten
 cd jerusalem-rewritten
 node host/cli.mjs version

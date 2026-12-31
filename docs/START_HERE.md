@@ -9,7 +9,7 @@ semantics live in `blood/*.blood`, compiled to one
 `dist/jerusalem.wasm`; the JS host only moves bytes.
 
 Honest bounds first: outside user / production / world language
-are **UNKNOWN, not claimed**. No npm publish yet. What is proven
+are **UNKNOWN, not claimed**. What is proven
 is in [../STATUS.md](../STATUS.md); what matches the original
 Jerusalem 0.52.0, organ by organ, is in
 [COMPATIBILITY.md](COMPATIBILITY.md).
@@ -17,6 +17,9 @@ Jerusalem 0.52.0, organ by organ, is in
 ## First run (2 minutes)
 
 ```sh
+npm install -g jerusalem-rewritten   # Node/Wasm route, Node >= 18
+jerusalem-rewritten version
+# from a clone instead:
 node host/cli.mjs version
 node host/cli.mjs program examples/stdlib.jerusalem
 ```

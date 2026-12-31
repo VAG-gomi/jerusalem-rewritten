@@ -1,3 +1,39 @@
+# STATUS — v1.4.1 npm release preparation (2026-12-31)
+Owner yes (execution + cleanroom authorized): rename bin,
+v1.4.1, fix private/docs/description, push, CI, cleanroom
+tarball, prepare owner npm 2FA publish, verify.
+Changed: npm command `jerusalem` -> `jerusalem-rewritten`
+(never shadows original `jerusalem-language` 0.52.0 bin
+`jerusalem`; help text renamed on both Node and native
+routes, differential preserved); `private: true` removed;
+description clarified (npm = Node/Wasm route, native binary
+via GitHub Release, not in tarball); keywords +
+publishConfig.access=public; SECURITY.md added to `files`;
+README/INSTALL/START_HERE/FIRST_USER/CLI/EDITOR/NATIVE npm
+lines flipped; version 1.4.1 synced (package.json,
+blood/main.blood version_str, blood/package.blood,
+editor/package.json).
+Evidence: Blood tests 72/72; node suite 213/213; wasm
+1753066 bytes SHA-256
+5331151f5dbdd39efdeca27eedcd7a98a33e66bfb72ca2110d0f9fc202cddc04;
+native 1845288 bytes (CI rebuilds both from Blood source).
+Cleanroom tarball gate PASS: `npm pack` 200 files, 856.0 kB
+packed / 2.7 MB unpacked, no blind/sealed/native files;
+installed into an empty directory outside the repo;
+`jerusalem-rewritten version` = 1.4.1, stdlib example DONE
+outputText ["100","12","55","2","76.75","JERUSALEM!",
+"60-70-85-92"] traceValid true, detention example REPAIR
+exit 1, eval 6*7=42, controls 10/10 bad found 0 good
+flagged, library import `jerusalem-rewritten` works.
+Bounds: npm registry publish itself is the owner's 2FA
+account step — registry-live is claimed only after that
+publish is verified on the registry, not before. Outside
+user / production / world language UNKNOWN, not claimed;
+one cleanroom install by the builder is not an outside
+user. History below (older "no npm / private:true" lines
+are superseded for current state by this section).
+
+---
 # STATUS — v1.4.0 CI ledger fix: pinned Blood, wasm stack restored (2026-12-31)
 CI ledger fix (2026-12-31, after v1.4.0 Latest): the red CI
 runs 19-23 were NOT an upstream Blood wasm-abi change. Blood

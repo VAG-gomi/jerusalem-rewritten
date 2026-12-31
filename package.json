@@ -1,12 +1,12 @@
 {
   "author": "Shariya Kabir",
   "bin": {
-    "jerusalem": "host/cli.mjs"
+    "jerusalem-rewritten": "host/cli.mjs"
   },
   "bugs": {
     "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
   },
-  "description": "Jerusalem Rewritten: pure Blood/Wasm language engine + native standalone binary (no Node) - agent gate, bracket program executor with proof trace, 110-module stdlib embedded, JEPA/ML, MCP, signed packages, editor/LSP. JEPA foresees, Jerusalem reasons and detains, proof judges.",
+  "description": "Jerusalem Rewritten (npm = Node/Wasm route): pure Blood/Wasm agent language engine - detention gate, bracket program executor with hash-chained proof, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP. Native standalone binary (no Node, Linux x86_64) via GitHub Release, not in this tarball. JEPA foresees, Jerusalem reasons and detains, proof judges.",
   "engines": {
     "node": ">=18"
   },
@@ -35,13 +35,28 @@
     "editor",
     "CARD-SERIAL4.md",
     "CARD-SERIAL5.md",
-    "tools"
+    "tools",
+    "SECURITY.md"
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
+  "keywords": [
+    "jerusalem",
+    "agent",
+    "language",
+    "wasm",
+    "blood",
+    "proof",
+    "detention",
+    "jepa",
+    "mcp",
+    "lsp"
+  ],
   "license": "Apache-2.0",
   "main": "host/host.mjs",
   "name": "jerusalem-rewritten",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/VAG-gomi/jerusalem-rewritten.git"
@@ -52,5 +67,5 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.4.0"
+  "version": "1.4.1"
 }

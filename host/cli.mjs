@@ -24,16 +24,16 @@ const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "ecosystem", "mcp-server", "program", "lsp", "lsp-diagnostics",
   "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
-  console.log(`jerusalem — pure Blood/Wasm Jerusalem Rewritten
-usage: jerusalem <command> [payload-file]
+  console.log(`jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten
+usage: jerusalem-rewritten <command> [payload-file]
 commands: ${COMMANDS.join(" ")}
 payload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)
 examples:
-  jerusalem version
-  echo '{"source":"return 6*7;"}' | jerusalem eval
-  jerusalem program examples/stdlib.jerusalem
-  jerusalem lsp   (LSP server over stdio, for editors)
-  jerusalem laws law.txt`);
+  jerusalem-rewritten version
+  echo '{"source":"return 6*7;"}' | jerusalem-rewritten eval
+  jerusalem-rewritten program examples/stdlib.jerusalem
+  jerusalem-rewritten lsp   (LSP server over stdio, for editors)
+  jerusalem-rewritten laws law.txt`);
   process.exit(cmd ? 0 : 1);
 }
 if (!COMMANDS.includes(cmd)) {

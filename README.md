@@ -8,16 +8,23 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** No npm publish yet (`private: true`; npm is a
-separate owner ruling). Apache-2.0, with std/packages/examples
-adapted from Jerusalem 0.52.0 under MIT (see NOTICE).
+claimed.** v1.4.1 is the npm release: package
+`jerusalem-rewritten`, command `jerusalem-rewritten` (renamed
+from `jerusalem` so it never shadows the original
+`jerusalem-language` 0.52.0 command). The npm tarball is the
+Node/Wasm route; the native standalone binary (no Node, Linux
+x86_64) is a GitHub Release asset, not in the tarball.
+Apache-2.0, with std/packages/examples adapted from Jerusalem
+0.52.0 under MIT (see NOTICE).
 
-## Run
+## Install and run
 
 ```sh
-./jerusalem version   # native standalone binary, no Node
-./jerusalem program examples/stdlib.jerusalem
-node host/cli.mjs version
+npm install -g jerusalem-rewritten
+jerusalem-rewritten version
+npx jerusalem-rewritten version
+./jerusalem version   # native standalone binary, no Node (GitHub Release)
+node host/cli.mjs version   # from a clone
 node host/cli.mjs program examples/stdlib.jerusalem
 node host/cli.mjs program examples/detention-refused.jerusalem
 ```

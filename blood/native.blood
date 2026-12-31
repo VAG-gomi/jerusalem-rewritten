@@ -24,7 +24,7 @@ pub fn cli_help() -> str {
         if cmds.len() > 0 { cmds.push(" ") }
         cmds.push(c)
     }
-    "jerusalem — pure Blood/Wasm Jerusalem Rewritten\nusage: jerusalem <command> [payload-file]\ncommands: $cmds\npayload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)\nexamples:\n  jerusalem version\n  echo '{\"source\":\"return 6*7;\"}' | jerusalem eval\n  jerusalem program examples/stdlib.jerusalem\n  jerusalem lsp   (LSP server over stdio, for editors)\n  jerusalem laws law.txt"
+    "jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten\nusage: jerusalem-rewritten <command> [payload-file]\ncommands: $cmds\npayload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)\nexamples:\n  jerusalem-rewritten version\n  echo '{\"source\":\"return 6*7;\"}' | jerusalem-rewritten eval\n  jerusalem-rewritten program examples/stdlib.jerusalem\n  jerusalem-rewritten lsp   (LSP server over stdio, for editors)\n  jerusalem-rewritten laws law.txt"
 }
 // Node JSON.stringify(v, null, 2) shape: 2-space indent, empty
 // containers inline, JS own-property key order (integer keys

@@ -1,8 +1,10 @@
 # CLI and API reference
 
-`jerusalem <command> [payload-file]` (native standalone binary,
-no Node — see [NATIVE.md](NATIVE.md)) or equivalently
-`node host/cli.mjs <command> [payload-file]` — payload from file
+`jerusalem-rewritten <command> [payload-file]` (npm command,
+Node/Wasm route), `./jerusalem <command> [payload-file]`
+(native standalone binary, no Node — see
+[NATIVE.md](NATIVE.md)), or equivalently
+`node host/cli.mjs <command> [payload-file]` from a clone — payload from file
 or stdin, JSON out, honest exit code (refusal/failure/detention
 exits 1). Library entry: `host/host.mjs` exports `call(command,
 payload)` plus convenience wrappers; `host/next.mjs` carries the
