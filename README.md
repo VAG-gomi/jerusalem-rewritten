@@ -7,12 +7,14 @@ organ-by-organ into src/plus/ (ledger rule — hardened code preserved,
 bridge seams rewritten); Plus standalone untouched.
 **Not production. Not world language. Owner eye UNJUDGED.**
 Public repository snapshot (owner explicit yes 2026-12-31, after the
-execution/visibility risk was explained). Licence is UNLICENSED:
-public visibility grants no licence to use, copy, modify, or
-distribute this code beyond what GitHub's own terms allow for viewing
-and forking on GitHub. The original Jerusalem MIT licence was not
-copied into this rewrite. No npm publish (`private: true` in
-package.json is the npm guard, not repository visibility).
+execution/visibility risk was explained). Licence: **Apache-2.0**
+(owner ruling 2026-12-31) — see [LICENSE](LICENSE),
+Copyright 2026 Shariya Kabir. The original Jerusalem repository is
+MIT; this rewrite is Apache-2.0, a separate grant for this code.
+No npm publish yet (`private: true` in package.json is the npm
+guard, not repository visibility; removing it is a separate owner
+ruling). Candidate prerelease only: not production, not world
+language, owner eye UNJUDGED, verdict WARN (see STATUS.md).
 
 ## Repository family chain (two repositories)
 
@@ -23,8 +25,8 @@ package.json is the npm guard, not repository visibility).
    by this rewrite.
 2. **Jerusalem Rewritten (this repository)** —
    [VAG-gomi/jerusalem-rewritten](https://github.com/VAG-gomi/jerusalem-rewritten)
-   — v0.4.0-candidate, public snapshot, UNLICENSED (no licence
-   granted; owner licence ruling still pending for any future grant).
+   — v0.4.0-candidate, public, Apache-2.0 (LICENSE in this repo),
+   candidate prerelease; no npm publish yet.
 
 ### What happened (the rewrite, plain)
 The owner lifted the Jerusalem pause on 2026-12-30 only for a rewrite:
@@ -106,6 +108,19 @@ node --test        # 146 tests: wasm organs + Plus equivalence + bridge
 node bench/bench.mjs
 ```
 
+## Use (library; no CLI yet)
+Entry point is `src/index.mjs` (`main`/`exports` in package.json;
+`./plus` subpath = `src/plus/index.mjs`). There is **no CLI/`bin`
+in this candidate** — that is a named gap, not a hidden feature.
+```js
+import { createBridge, VERSION, PLUS_VERSION } from "./src/index.mjs";
+const bridge = createBridge({ name: "demo" });
+console.log(VERSION, PLUS_VERSION, bridge.version, bridge.plusVersion);
+// runGuarded(lawText, program) / runSyntax(lawText, source) /
+// huntAll(input) / guard(action, fn, proof) — see Organs above.
+```
+Node >= 18, ESM only, no dependencies.
+
 ## Benchmark (shared VM, medians, correctness exact first)
 T1 arith200k wasm 0.79ms · T3 array20k wasm 0.12ms · T4 fib21
 wasm 0.09ms. Syntax parse T1/T3/T4 0.04/0.04/0.02ms, exact. Recorded 0.52.0 codegen 2.08/6.14/0.167ms, interp
@@ -122,7 +137,15 @@ differential (interp cap 500 named), eager &&/|| both routes,
 ownership/effects not called by bridge (no AST nodes yet),
 wasm over-refuses unprovable/mixed kinds (never pointer maths),
 JEPA/MCP/packages not in this slice.
-Next gate: owner eye -> licence ruling (any future grant) / first
-real host. Public UNLICENSED snapshot push was owner-approved
-2026-12-31; npm publish, production, and world-language claims remain
-not authorized.
+Next gate: owner eye / first real host. Licence ruling done
+2026-12-31: Apache-2.0 (below). npm publish, production, and
+world-language claims remain not authorized.
+
+## Licence
+Apache License 2.0 — see [LICENSE](LICENSE).
+Copyright 2026 Shariya Kabir.
+Licensed under the Apache License, Version 2.0; you may not use
+this file except in compliance with the License. Unless required
+by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.

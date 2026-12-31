@@ -1,3 +1,21 @@
+# STATUS — Apache-2.0 licence + candidate prerelease (2026-12-31)
+Owner ruling: Apache-2.0 for jerusalem-rewritten. Added LICENSE
+(Apache License 2.0, Copyright 2026 Shariya Kabir);
+package.json license Apache-2.0, author Shariya Kabir, main +
+exports (`.` -> src/index.mjs, `./plus` -> src/plus/index.mjs),
+files/repository/homepage/bugs added; version unchanged
+0.4.0-candidate (package = src VERSION; Plus organ 0.15.0).
+README licence/use sections updated. `private: true` kept: no
+npm publish authorized. This section supersedes every earlier
+UNLICENSED / licence-pending / no-licence line in README, STATUS,
+CARD and LIVE files (those remain as historical gate records).
+Audit gaps named, not hidden: no CLI/`bin` yet (library only);
+no CHANGELOG/NOTICE/CONTRIBUTING/SECURITY/types/examples yet;
+ownership/effects not bridge-called; JEPA/MCP/packages absent;
+verdict WARN, owner eye UNJUDGED, not production, not world
+language. Tag/release, if present, is a candidate prerelease
+(v0.4.0-candidate), never a production claim.
+
 # STATUS — Jerusalem Rewritten repository record (2026-12-31)
 Public repo snapshot pushed on owner explicit yes (2026-12-31, after
 execution/visibility risk explanation); fresh history;

@@ -1,15 +1,36 @@
 {
- "name": "jerusalem-rewritten",
- "version": "0.4.0-candidate",
- "private": true,
- "type": "module",
+ "author": "Shariya Kabir",
+ "bugs": {
+  "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
+ },
  "description": "Jerusalem Wasm+Blood rewrite + Plus organs bridged in: laws/proof/binding judge, Blood ownership/effects/property, strings/JSON/stdlib, checked i64, direct Wasm backend, syntax surface, Plus HOLD/proof/UNKNOWN/Council/bug-hunt/huntAll detectors. Candidate; not production, not world language.",
- "license": "UNLICENSED",
  "engines": {
   "node": ">=18"
  },
+ "exports": {
+  ".": "./src/index.mjs",
+  "./package.json": "./package.json",
+  "./plus": "./src/plus/index.mjs"
+ },
+ "files": [
+  "src",
+  "README.md",
+  "LICENSE",
+  "STATUS.md"
+ ],
+ "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
+ "license": "Apache-2.0",
+ "main": "src/index.mjs",
+ "name": "jerusalem-rewritten",
+ "private": true,
+ "repository": {
+  "type": "git",
+  "url": "git+https://github.com/VAG-gomi/jerusalem-rewritten.git"
+ },
  "scripts": {
-  "test": "node --test --test-concurrency=1",
-  "bench": "node bench/bench.mjs"
- }
+  "bench": "node bench/bench.mjs",
+  "test": "node --test --test-concurrency=1"
+ },
+ "type": "module",
+ "version": "0.4.0-candidate"
 }
