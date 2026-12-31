@@ -1,3 +1,29 @@
+# STATUS — v1.4.0 CI ledger fix: pinned Blood, wasm stack restored (2026-12-31)
+CI ledger fix (2026-12-31, after v1.4.0 Latest): the red CI
+runs 19-23 were NOT an upstream Blood wasm-abi change. Blood
+0.0.28 has no --wasm-abi flag; its default wasm ABI is the
+scalar ABI host/host.mjs expects (blood_alloc/jerusalem_run/
+memory). The wrong section was the CI wasm build line: the web
+edit that added native artifact upload also dropped
+--wasm-stack-size 33554432 and added the nonexistent
+--wasm-abi scalar. Reproduced locally with pinned Blood
+0.0.28 (#de7e0ab5): wasm built without the stack flag =
+211/213 (differential trapped programs + serial caps trap
+instead of FAIL, exactly the 2 CI failures); with
+--wasm-stack-size 33554432 = Blood 72/72, node 213/213, wasm
+SHA-256 unchanged 9896a88862686264999c63f8872bddeca4b2231165f19b7cbb585aad0f04eb93.
+Fix: Blood pinned, never floating -- blood/package.blood
+toolchain: "0.0.28" + CI uses
+anomalyco/blood/.github/actions/setup-blood@v0.0.28 (no
+curl|sh install.sh, no reinstall-retry loop); wasm stack flag
+restored; embedded drift check + native smoke restored;
+artifact packaged/uploaded if: always(). The GitHub App
+cannot write .github/workflows (403 both routes), so the
+corrected ci.yml lands by browser/owner paste; CI green is
+claimed only from that run, not before. Version stays 1.4.0;
+outside/production/world UNKNOWN; no npm.
+
+---
 # STATUS — v1.4.0 Serial 5 native standalone (2026-12-31)
 Owner order: native serial, standalone, no Node, pure
 Blood/Wasm, differential, blind, push CI Latest if pass,
