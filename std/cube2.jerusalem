@@ -1,0 +1,5 @@
+MODULE [cube2]
+FN [of x]
+RETURN [x*x*x]
+END
+END

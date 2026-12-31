@@ -1,0 +1,8 @@
+MODULE [tax]
+FN [on amount rate]
+RETURN [amount*rate/100]
+END
+FN [with amount rate]
+RETURN [amount + amount*rate/100]
+END
+END

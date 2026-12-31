@@ -1,0 +1,5 @@
+MODULE [wave]
+FN [speed f wavelength]
+RETURN [f*wavelength]
+END
+END

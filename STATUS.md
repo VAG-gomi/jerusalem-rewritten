@@ -1,3 +1,37 @@
+# STATUS — v1.2.0 Serial 1-3 (2026-12-31)
+Owner explicit yes after execution-risk explanation: serial
+1-3 docs/tutorials, stdlib parity, examples/packages, pure
+Blood/Wasm bracket executor (CARD-SERIAL123.md), differential,
+blind, push CI release if pass. Built blood/program.blood +
+std/ 110 modules/172 fns + docs/tutorials/examples/packages.
+Evidence: Blood 65/65; node 190/190; differential 260/260.
+Blind refuter: rounds 1-7 FAIL kept (R1 ~165 attacks/2 REAL
+import-FN PRINT + upper deletion; R2 477/1 root container
+non-ASCII; R3 ~240/1 family index units; R4 ~260/2 doc claims;
+R5 ~388/1 root agent heads in imported FN; R6 ~532/1 package
+publish/install detention; R7 ~78/2 roots MODULE-body WHEN/LOOP
+acting + stale scaffold commands), each ledger-fixed with
+regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
+9/9, 0 REAL, 6 EDGE). Wasm 1615661 bytes SHA-256
+9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
+(CI rebuilds from Blood source).
+Bounds named: no host tools registered (ACT detains
+unregistered, as oracle with no tools); JEPA verbs fail closed
+inside program runs (`jepa` command instead); call-depth cap
+400 vs oracle 50000; ASCII upper/lower; codepoint text indexes
+(original UTF-16 astral); bounded fromjson; imports/packages
+declaration-only (compute only inside FN); publish does not
+enforce dependency-declaration completeness (import detention
+still holds); transitive imports use IMPORT-before-MODULE;
+CLI missing-file stack trace exit 1; step/value-size DoS cost
+(proof hashing, PUSH quadratic) — caps fail closed, slowly;
+Ed25519 primitive + IO in host (855 host lines, decisions in
+Blood). Serial 4 editor/LSP/browser, 5 native binary,
+6 outside/production, 7 npm/hosting ruling — not in this build.
+Outside user/production/world language UNKNOWN. No npm
+(private:true). Serial 4-7 not in this build. History below.
+
+---
 # STATUS — v1.1.0 Latest (2026-12-31)
 Owner explicit yes after execution-risk explanation: build/test
 JEPA+MCP+packages+ecosystem pure Blood/Wasm, differential blind,

@@ -1,0 +1,5 @@
+MODULE [mul2]
+FN [product a b]
+RETURN [a*b]
+END
+END

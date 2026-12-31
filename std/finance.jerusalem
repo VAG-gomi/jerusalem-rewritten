@@ -1,0 +1,11 @@
+MODULE [finance]
+FN [simple_interest principal rate years]
+RETURN [principal * rate * years / 100]
+END
+FN [discount price percent]
+RETURN [price - price * percent / 100]
+END
+FN [tax price percent]
+RETURN [price + price * percent / 100]
+END
+END

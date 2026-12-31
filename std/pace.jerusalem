@@ -1,0 +1,5 @@
+MODULE [pace]
+FN [per_km minutes km]
+RETURN [minutes/km]
+END
+END

@@ -1,0 +1,5 @@
+MODULE [min2]
+FN [smaller a b]
+RETURN [a]
+END
+END

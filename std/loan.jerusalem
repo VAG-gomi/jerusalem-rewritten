@@ -1,0 +1,5 @@
+MODULE [loan]
+FN [monthly principal rate months]
+RETURN [principal/months + principal*rate/1200]
+END
+END

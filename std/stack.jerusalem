@@ -1,0 +1,8 @@
+MODULE [stack]
+FN [top xs]
+RETURN [get(xs, len(xs) - 1)]
+END
+FN [size xs]
+RETURN [len(xs)]
+END
+END

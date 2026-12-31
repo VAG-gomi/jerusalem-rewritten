@@ -1,0 +1,14 @@
+MODULE [validate]
+FN [positive x]
+WHEN [x > 0]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [in_range x lo hi]
+WHEN [x >= lo && x <= hi]
+RETURN [1]
+END
+RETURN [0]
+END
+END

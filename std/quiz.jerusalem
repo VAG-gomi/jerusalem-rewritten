@@ -1,0 +1,5 @@
+MODULE [quiz]
+FN [score correct total]
+RETURN [correct*100/total]
+END
+END

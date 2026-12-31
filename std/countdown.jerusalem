@@ -1,0 +1,5 @@
+MODULE [countdown]
+FN [sum_to n]
+RETURN [n*(n+1)/2]
+END
+END

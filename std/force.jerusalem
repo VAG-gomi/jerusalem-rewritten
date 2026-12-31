@@ -1,0 +1,5 @@
+MODULE [force]
+FN [of mass accel]
+RETURN [mass*accel]
+END
+END

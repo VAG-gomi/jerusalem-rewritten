@@ -1,0 +1,14 @@
+MODULE [temp]
+FN [freezing c]
+WHEN [c <= 0]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [boiling c]
+WHEN [c >= 100]
+RETURN [1]
+END
+RETURN [0]
+END
+END

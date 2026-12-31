@@ -1,0 +1,14 @@
+MODULE [age]
+FN [adult years]
+WHEN [years >= 18]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [senior years]
+WHEN [years >= 65]
+RETURN [1]
+END
+RETURN [0]
+END
+END

@@ -1,43 +1,52 @@
 {
- "author": "Shariya Kabir",
- "bin": {
-  "jerusalem": "host/cli.mjs"
- },
- "bugs": {
-  "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
- },
- "description": "Jerusalem Rewritten pure Blood/Wasm v1.1.0: candidate organs + JEPA/ML, MCP server/client, signed packages/registry, ecosystem rewritten in Blood 0.0.28, compiled to one .wasm; JS thin IO host only (stdio/spawn/HTTP/fs/Ed25519 primitive). Differential vs Jerusalem 0.52.0, blind refuter PASS BOUNDED; outside-user/production/world-language UNKNOWN, named in README/STATUS. No npm publish.",
- "engines": {
-  "node": ">=18"
- },
- "exports": {
-  ".": "./host/host.mjs",
-  "./package.json": "./package.json"
- },
- "files": [
-  "blood",
-  "dist",
-  "host",
-  "README.md",
-  "LICENSE",
-  "STATUS.md",
-  "CARD-PURE.md",
-  "CARD-NEXT.md"
- ],
- "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
- "license": "Apache-2.0",
- "main": "host/host.mjs",
- "name": "jerusalem-rewritten",
- "private": true,
- "repository": {
-  "type": "git",
-  "url": "git+https://github.com/VAG-gomi/jerusalem-rewritten.git"
- },
- "scripts": {
-  "bench": "node bench/bench-pure.mjs",
-  "cli": "node host/cli.mjs",
-  "test": "node --test --test-concurrency=1 test/*.test.mjs"
- },
- "type": "module",
- "version": "1.1.0"
+  "author": "Shariya Kabir",
+  "bin": {
+    "jerusalem": "host/cli.mjs"
+  },
+  "bugs": {
+    "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
+  },
+  "description": "Jerusalem Rewritten: pure Blood/Wasm language engine - agent gate, bracket program executor with proof trace, 110-module stdlib, JEPA/ML, MCP, signed packages. JEPA foresees, Jerusalem reasons and detains, proof judges.",
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": "./host/host.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "blood",
+    "dist",
+    "host",
+    "docs",
+    "tutorials",
+    "std",
+    "examples",
+    "packages",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "STATUS.md",
+    "CHANGELOG.md",
+    "RELEASE-NOTES.md",
+    "CARD-PURE.md",
+    "CARD-NEXT.md",
+    "CARD-SERIAL123.md"
+  ],
+  "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
+  "license": "Apache-2.0",
+  "main": "host/host.mjs",
+  "name": "jerusalem-rewritten",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VAG-gomi/jerusalem-rewritten.git"
+  },
+  "scripts": {
+    "bench": "node bench/bench-pure.mjs",
+    "cli": "node host/cli.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  },
+  "type": "module",
+  "version": "1.2.0"
 }

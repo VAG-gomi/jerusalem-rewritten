@@ -1,0 +1,5 @@
+MODULE [fuel]
+FN [liters distance economy]
+RETURN [distance/economy]
+END
+END

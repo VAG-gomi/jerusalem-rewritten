@@ -1,0 +1,8 @@
+MODULE [same]
+FN [a b]
+WHEN [a==b]
+RETURN [1]
+END
+RETURN [0]
+END
+END

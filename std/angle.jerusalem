@@ -1,0 +1,5 @@
+MODULE [angle]
+FN [radian degrees]
+RETURN [degrees*3.141592653589793/180]
+END
+END

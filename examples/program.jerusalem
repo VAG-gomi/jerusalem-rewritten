@@ -1,0 +1,23 @@
+ASL [creator: programming proof]
+GOAL [compute with Jerusalem]
+HOLD [delete, spend, send]
+FN [fib n]
+WHEN [n < 2]
+RETURN [n]
+END
+RETURN [fib(n - 1) + fib(n - 2)]
+END
+SET [total = 0]
+LOOP [i from 1 to 10]
+SET [total = total + i]
+END
+SET [f = fib(15)]
+WHEN [total == 55 && f == 610]
+PRINT ["sum and fib correct"]
+ELSE
+PRINT ["wrong"]
+END
+PRINT [total]
+PRINT [f]
+VERIFY [total == 55]
+REPORT [ledger, proof]

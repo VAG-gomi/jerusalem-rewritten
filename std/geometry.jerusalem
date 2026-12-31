@@ -1,0 +1,14 @@
+MODULE [geometry]
+FN [rect_area w h]
+RETURN [w * h]
+END
+FN [rect_perimeter w h]
+RETURN [2 * (w + h)]
+END
+FN [triangle_area base height]
+RETURN [base * height / 2]
+END
+FN [hypotenuse a b]
+RETURN [sqrt(a * a + b * b)]
+END
+END

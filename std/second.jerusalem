@@ -1,0 +1,5 @@
+MODULE [second]
+FN [ms seconds]
+RETURN [seconds*1000]
+END
+END

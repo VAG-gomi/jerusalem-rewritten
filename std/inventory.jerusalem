@@ -1,0 +1,8 @@
+MODULE [inventory]
+FN [left stock sold]
+RETURN [stock - sold]
+END
+FN [low stock limit]
+RETURN [stock < limit]
+END
+END

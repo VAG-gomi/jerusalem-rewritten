@@ -1,0 +1,5 @@
+MODULE [battery]
+FN [hours capacity draw]
+RETURN [capacity/draw]
+END
+END

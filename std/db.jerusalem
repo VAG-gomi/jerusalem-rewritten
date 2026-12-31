@@ -1,0 +1,8 @@
+MODULE [db]
+FN [rows_left total taken]
+RETURN [total - taken]
+END
+FN [avg total count]
+RETURN [total / count]
+END
+END

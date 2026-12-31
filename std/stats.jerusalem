@@ -1,0 +1,19 @@
+MODULE [stats]
+FN [range xs]
+RETURN [maxlist(xs) - minlist(xs)]
+END
+FN [above_avg xs]
+RETURN [stats.count_above_helper(xs, avg(xs))]
+END
+FN [count_above_helper xs limit]
+SET [c = 0]
+SET [i = 0]
+LOOP [while i < len(xs)]
+WHEN [get(xs, i) > limit]
+SET [c = c + 1]
+END
+SET [i = i + 1]
+END
+RETURN [c]
+END
+END

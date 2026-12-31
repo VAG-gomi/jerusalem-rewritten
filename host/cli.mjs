@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 // Thin CLI: argv + file/stdin in, JSON out, honest exit code.
 // All semantics in the Blood/Wasm engine (host/host.mjs moves bytes).
-import { readFile } from "node:fs/promises";
+// `program <file.jerusalem>`: host only reads file bytes — the
+// program text plus every std/*.jerusalem and
+// packages/*/package.jerusalem as a modules map. Blood decides
+// which imports are allowed, declaration-only and detained.
+import { readFile, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { call } from "./host.mjs";
 
 const [cmd, file] = process.argv.slice(2);
@@ -10,7 +16,7 @@ const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "effects", "property", "json-parse", "json-stringify", "proof-verify",
   "hunt", "controls", "plus", "sha", "agent-validate", "agent-parse",
   "agent-narrate", "agent-format", "jepa", "ml", "pkg", "registry",
-  "ecosystem", "mcp-server"];
+  "ecosystem", "mcp-server", "program"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
   console.log(`jerusalem — pure Blood/Wasm Jerusalem Rewritten
 usage: jerusalem <command> [payload-file]
@@ -19,6 +25,7 @@ payload: file contents, else stdin (JSON for most, raw text for laws/json-parse/
 examples:
   jerusalem version
   echo '{"source":"return 6*7;"}' | jerusalem eval
+  jerusalem program examples/stdlib.jerusalem
   jerusalem laws law.txt`);
   process.exit(cmd ? 0 : 1);
 }
@@ -34,7 +41,29 @@ if (cmd === "mcp-server") {
   process.exitCode = 0;
 } else {
 let payload = "";
-if (file) payload = await readFile(file, "utf8");
+if (cmd === "program" && file && !file.endsWith(".json")) {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const modules = {};
+  for (const dir of ["std", "packages"]) {
+    let entries = [];
+    try { entries = await readdir(join(root, dir),
+      { withFileTypes: true }); } catch { entries = []; }
+    for (const e of entries) {
+      try {
+        if (dir === "std" && e.isFile()
+            && e.name.endsWith(".jerusalem")) {
+          modules[e.name.slice(0, -".jerusalem".length)] =
+            await readFile(join(root, dir, e.name), "utf8");
+        } else if (dir === "packages" && e.isDirectory()) {
+          modules[e.name] = await readFile(
+            join(root, dir, e.name, "package.jerusalem"), "utf8");
+        }
+      } catch { /* unreadable module bytes: Blood reports not found */ }
+    }
+  }
+  payload = JSON.stringify({
+    text: await readFile(file, "utf8"), modules });
+} else if (file) payload = await readFile(file, "utf8");
 else if (cmd !== "version" && cmd !== "controls") {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);
@@ -50,6 +79,7 @@ const failed = result?.ran === false || result?.trapped === true
   || result?.ok === false || result?.detained === true
   || result?.abstain === true
   || ["REFUSED", "UNKNOWN", "FAIL", "UNJUDGED", "UNVERIFIABLE",
-    "FINDINGS", "REPAIR"].includes(result?.verdict);
+    "FINDINGS", "REPAIR"].includes(result?.verdict)
+  || ["FAIL", "REPAIR"].includes(result?.status);
 process.exitCode = failed ? 1 : 0;
 }

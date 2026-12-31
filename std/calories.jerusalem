@@ -1,0 +1,5 @@
+MODULE [calories]
+FN [burn weight minutes]
+RETURN [weight*minutes/10]
+END
+END

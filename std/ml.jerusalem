@@ -1,0 +1,8 @@
+MODULE [ml]
+FN [accuracy correct total]
+RETURN [correct * 100 / total]
+END
+FN [error_rate correct total]
+RETURN [100 - correct * 100 / total]
+END
+END

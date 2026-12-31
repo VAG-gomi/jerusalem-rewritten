@@ -1,0 +1,5 @@
+MODULE [km]
+FN [meters km]
+RETURN [km*1000]
+END
+END

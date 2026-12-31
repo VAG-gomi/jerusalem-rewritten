@@ -1,0 +1,8 @@
+MODULE [area]
+FN [square s]
+RETURN [s * s]
+END
+FN [circle r]
+RETURN [3.141592653589793 * r * r]
+END
+END

@@ -1,0 +1,5 @@
+MODULE [mix]
+FN [average2 a b]
+RETURN [(a+b)/2]
+END
+END

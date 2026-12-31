@@ -1,0 +1,8 @@
+MODULE [format]
+FN [percent part whole]
+RETURN [part * 100 / whole]
+END
+FN [label name value]
+RETURN [name + "=" + value]
+END
+END

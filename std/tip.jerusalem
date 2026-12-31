@@ -1,0 +1,5 @@
+MODULE [tip]
+FN [on bill rate]
+RETURN [bill*rate/100]
+END
+END

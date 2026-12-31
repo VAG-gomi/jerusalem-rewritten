@@ -1,0 +1,10 @@
+MODULE [range2]
+FN [contains x lo hi]
+WHEN [x>=lo]
+WHEN [x<=hi]
+RETURN [1]
+END
+END
+RETURN [0]
+END
+END

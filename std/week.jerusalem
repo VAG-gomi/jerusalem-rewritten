@@ -1,0 +1,5 @@
+MODULE [week]
+FN [days weeks]
+RETURN [weeks*7]
+END
+END

@@ -1,0 +1,14 @@
+MODULE [money]
+FN [change paid total]
+RETURN [paid - total]
+END
+FN [vat total percent]
+RETURN [total * percent / 100]
+END
+FN [tip total percent]
+RETURN [total * percent / 100]
+END
+FN [total_with_tip total percent]
+RETURN [total + total * percent / 100]
+END
+END

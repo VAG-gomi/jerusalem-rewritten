@@ -1,0 +1,28 @@
+MODULE [math]
+FN [clamp x lo hi]
+WHEN [x < lo]
+RETURN [lo]
+END
+WHEN [x > hi]
+RETURN [hi]
+END
+RETURN [x]
+END
+FN [sign x]
+WHEN [x > 0]
+RETURN [1]
+END
+WHEN [x < 0]
+RETURN [0 - 1]
+END
+RETURN [0]
+END
+FN [gcd a b]
+LOOP [while b != 0]
+SET [t = b]
+SET [b = a % b]
+SET [a = t]
+END
+RETURN [a]
+END
+END

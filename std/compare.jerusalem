@@ -1,0 +1,14 @@
+MODULE [compare]
+FN [bigger a b]
+WHEN [a > b]
+RETURN [a]
+END
+RETURN [b]
+END
+FN [smaller a b]
+WHEN [a < b]
+RETURN [a]
+END
+RETURN [b]
+END
+END

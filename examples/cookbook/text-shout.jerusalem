@@ -1,0 +1,7 @@
+ASL [creator: cookbook]
+GOAL [text]
+HOLD [delete, spend, send]
+IMPORT [text]
+PRINT [text.shout("jerusalem")]
+VERIFY [text.shout("jerusalem") == "JERUSALEM!"]
+REPORT [ledger, proof]

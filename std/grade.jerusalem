@@ -1,0 +1,14 @@
+MODULE [grade]
+FN [pass score]
+WHEN [score >= 50]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [honor score]
+WHEN [score >= 90]
+RETURN [1]
+END
+RETURN [0]
+END
+END

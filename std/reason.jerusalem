@@ -1,0 +1,17 @@
+MODULE [reason]
+FN [confidence yes total]
+WHEN [total == 0]
+RETURN [0]
+END
+RETURN [yes / total]
+END
+FN [verdict score]
+WHEN [score >= 0.9]
+RETURN ["strong"]
+END
+WHEN [score >= 0.5]
+RETURN ["weak"]
+END
+RETURN ["doubt"]
+END
+END

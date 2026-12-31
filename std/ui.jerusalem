@@ -1,0 +1,8 @@
+MODULE [ui]
+FN [grid_cols width cell]
+RETURN [width / cell]
+END
+FN [visible shown total]
+RETURN [shown == total]
+END
+END

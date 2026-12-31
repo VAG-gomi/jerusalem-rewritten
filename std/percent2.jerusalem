@@ -1,0 +1,5 @@
+MODULE [percent2]
+FN [of part whole]
+RETURN [part*100/whole]
+END
+END

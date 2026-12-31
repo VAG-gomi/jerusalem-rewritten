@@ -1,0 +1,5 @@
+MODULE [quarter]
+FN [of x]
+RETURN [x/4]
+END
+END

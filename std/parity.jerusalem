@@ -1,0 +1,14 @@
+MODULE [parity]
+FN [even x]
+WHEN [x%2==0]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [odd x]
+WHEN [x%2!=0]
+RETURN [1]
+END
+RETURN [0]
+END
+END

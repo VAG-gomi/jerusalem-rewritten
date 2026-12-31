@@ -1,0 +1,5 @@
+MODULE [div2]
+FN [quotient a b]
+RETURN [a/b]
+END
+END

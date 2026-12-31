@@ -1,0 +1,5 @@
+MODULE [typing]
+FN [wpm words minutes]
+RETURN [words/minutes]
+END
+END

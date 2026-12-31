@@ -1,0 +1,5 @@
+MODULE [reading]
+FN [minutes pages speed]
+RETURN [pages/speed]
+END
+END

@@ -1,0 +1,8 @@
+MODULE [volume]
+FN [cube s]
+RETURN [s*s*s]
+END
+FN [box l w h]
+RETURN [l*w*h]
+END
+END

@@ -217,8 +217,15 @@ test("next live host: ecosystem init + map", async () => {
   eq(r.name, oracle.ecosystem.init.name, "init name");
   eq(r.files, oracle.ecosystem.init.files, "init files");
   for (const [f, text] of Object.entries(oracle.ecosystem.init.contents)) {
+    if (f === "README.md") continue; // blind R8 deviation below
     eq(readFileSync(join(dir, "demo-proj", f), "utf8"), text, `init ${f}`);
   }
+  // blind R8: scaffold commands must run in rewritten CLI
+  // (0.52 scaffold --run/--doctor/--native do not; named deviation)
+  const scaffold = readFileSync(join(dir, "demo-proj", "README.md"), "utf8");
+  assert.ok(scaffold.includes("node host/cli.mjs program main.jerusalem"));
+  assert.ok(!/--run|--doctor|--native/.test(scaffold));
+  assert.ok(r.next.startsWith("node host/cli.mjs program ")); cases++;
   await assert.rejects(initProject(join(dir, "demo-proj"), {}),
     /non-empty/); cases++;
   await assert.rejects(initProject(join(dir, "x"), { name: "Bad Name" }),

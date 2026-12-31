@@ -1,0 +1,14 @@
+MODULE [order]
+FN [line_total price qty]
+RETURN [price * qty]
+END
+FN [with_delivery total fee]
+RETURN [total + fee]
+END
+FN [discounted total percent]
+RETURN [total - total * percent / 100]
+END
+FN [per_item total qty]
+RETURN [total / qty]
+END
+END

@@ -1,0 +1,5 @@
+MODULE [slope]
+FN [of rise run]
+RETURN [rise/run]
+END
+END

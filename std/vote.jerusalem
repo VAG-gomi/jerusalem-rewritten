@@ -1,0 +1,8 @@
+MODULE [vote]
+FN [majority yes total]
+WHEN [yes*2>total]
+RETURN [1]
+END
+RETURN [0]
+END
+END

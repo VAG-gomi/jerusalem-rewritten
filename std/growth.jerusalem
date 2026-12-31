@@ -1,0 +1,5 @@
+MODULE [growth]
+FN [after start rate years]
+RETURN [start + start*rate*years/100]
+END
+END

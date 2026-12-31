@@ -1,0 +1,10 @@
+ASL [creator: cookbook]
+GOAL [sum]
+HOLD [delete, spend, send]
+SET [total = 0]
+LOOP [i from 1 to 100]
+SET [total = total + i]
+END
+PRINT [total]
+VERIFY [total == 5050]
+REPORT [ledger, proof]

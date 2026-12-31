@@ -1,0 +1,5 @@
+MODULE [sub2]
+FN [diff a b]
+RETURN [a-b]
+END
+END

@@ -1,0 +1,8 @@
+MODULE [circle]
+FN [circumference r]
+RETURN [2*3.141592653589793*r]
+END
+FN [diameter r]
+RETURN [2*r]
+END
+END

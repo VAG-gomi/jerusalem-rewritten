@@ -1,0 +1,23 @@
+MODULE [sets]
+FN [contains_num xs target]
+SET [i = 0]
+LOOP [while i < len(xs)]
+WHEN [get(xs, i) == target]
+RETURN [1]
+END
+SET [i = i + 1]
+END
+RETURN [0]
+END
+FN [count_target xs target]
+SET [c = 0]
+SET [i = 0]
+LOOP [while i < len(xs)]
+WHEN [get(xs, i) == target]
+SET [c = c + 1]
+END
+SET [i = i + 1]
+END
+RETURN [c]
+END
+END

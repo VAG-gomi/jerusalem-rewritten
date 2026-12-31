@@ -1,0 +1,23 @@
+MODULE [logic]
+FN [both a b]
+WHEN [a && b]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [either a b]
+WHEN [a || b]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [clamp01 x]
+WHEN [x < 0]
+RETURN [0]
+END
+WHEN [x > 1]
+RETURN [1]
+END
+RETURN [x]
+END
+END

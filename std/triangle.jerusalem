@@ -1,0 +1,5 @@
+MODULE [triangle]
+FN [perimeter a b c]
+RETURN [a+b+c]
+END
+END

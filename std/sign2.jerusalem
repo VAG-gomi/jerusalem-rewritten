@@ -1,0 +1,14 @@
+MODULE [sign2]
+FN [positive x]
+WHEN [x > 0]
+RETURN [1]
+END
+RETURN [0]
+END
+FN [negative x]
+WHEN [x < 0]
+RETURN [1]
+END
+RETURN [0]
+END
+END

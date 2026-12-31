@@ -1,0 +1,11 @@
+MODULE [bounds]
+FN [clamp x lo hi]
+WHEN [x<lo]
+RETURN [lo]
+END
+WHEN [x>hi]
+RETURN [hi]
+END
+RETURN [x]
+END
+END

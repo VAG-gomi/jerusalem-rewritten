@@ -1,0 +1,5 @@
+MODULE [add2]
+FN [sum a b]
+RETURN [a+b]
+END
+END

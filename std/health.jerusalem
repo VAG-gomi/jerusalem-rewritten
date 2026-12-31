@@ -1,0 +1,8 @@
+MODULE [health]
+FN [bmi weight height]
+RETURN [weight / (height * height)]
+END
+FN [water_ml weight]
+RETURN [weight * 35]
+END
+END

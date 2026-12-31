@@ -1,0 +1,8 @@
+MODULE [speed]
+FN [kmh distance hours]
+RETURN [distance / hours]
+END
+FN [ms kmh]
+RETURN [kmh * 1000 / 3600]
+END
+END

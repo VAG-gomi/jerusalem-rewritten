@@ -1,0 +1,8 @@
+MODULE [shopmath]
+FN [line_total price qty]
+RETURN [price * qty]
+END
+FN [with_tax amount percent]
+RETURN [amount + amount * percent / 100]
+END
+END

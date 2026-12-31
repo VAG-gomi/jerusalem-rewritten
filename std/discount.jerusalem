@@ -1,0 +1,8 @@
+MODULE [discount]
+FN [off total percent]
+RETURN [total - total * percent / 100]
+END
+FN [saved total percent]
+RETURN [total * percent / 100]
+END
+END

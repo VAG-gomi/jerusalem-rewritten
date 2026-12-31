@@ -1,0 +1,8 @@
+MODULE [power]
+FN [square x]
+RETURN [x * x]
+END
+FN [cube x]
+RETURN [x * x * x]
+END
+END

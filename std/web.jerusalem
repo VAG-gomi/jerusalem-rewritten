@@ -1,0 +1,8 @@
+MODULE [web]
+FN [status_ok code]
+RETURN [code == 200]
+END
+FN [page_size items per_page]
+RETURN [items / per_page]
+END
+END

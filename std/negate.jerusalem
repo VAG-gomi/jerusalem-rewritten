@@ -1,0 +1,5 @@
+MODULE [negate]
+FN [of x]
+RETURN [0-x]
+END
+END

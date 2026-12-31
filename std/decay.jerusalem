@@ -1,0 +1,5 @@
+MODULE [decay]
+FN [after start rate]
+RETURN [start - start*rate/100]
+END
+END

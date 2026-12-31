@@ -1,0 +1,14 @@
+MODULE [report]
+FN [average total count]
+RETURN [total / count]
+END
+FN [growth now before]
+RETURN [now - before]
+END
+FN [percent part whole]
+RETURN [part * 100 / whole]
+END
+FN [range high low]
+RETURN [high - low]
+END
+END

@@ -1,0 +1,5 @@
+MODULE [kg]
+FN [grams kg]
+RETURN [kg*1000]
+END
+END

@@ -1,0 +1,5 @@
+MODULE [bmi]
+FN [of weight height]
+RETURN [weight/(height*height)]
+END
+END

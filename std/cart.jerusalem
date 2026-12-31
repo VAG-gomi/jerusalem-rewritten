@@ -1,0 +1,14 @@
+MODULE [cart]
+FN [subtotal price qty]
+RETURN [price * qty]
+END
+FN [grand subtotal delivery]
+RETURN [subtotal + delivery]
+END
+FN [with_tax subtotal percent]
+RETURN [subtotal + subtotal * percent / 100]
+END
+FN [remaining budget grand]
+RETURN [budget - grand]
+END
+END

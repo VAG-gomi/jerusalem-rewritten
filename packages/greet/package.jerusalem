@@ -1,0 +1,8 @@
+MODULE [greet]
+FN [double n]
+RETURN [n * 2]
+END
+FN [answer]
+RETURN [42]
+END
+END

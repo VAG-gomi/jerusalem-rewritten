@@ -1,0 +1,5 @@
+MODULE [midpoint]
+FN [of a b]
+RETURN [(a+b)/2]
+END
+END

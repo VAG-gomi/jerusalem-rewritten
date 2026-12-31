@@ -1,0 +1,11 @@
+MODULE [words]
+FN [shout2 s]
+RETURN [upper(s) + "!!"]
+END
+FN [is_short s]
+WHEN [tlen(s) < 5]
+RETURN [1]
+END
+RETURN [0]
+END
+END

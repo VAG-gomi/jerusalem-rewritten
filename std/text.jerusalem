@@ -1,0 +1,8 @@
+MODULE [text]
+FN [shout s]
+RETURN [upper(s) + "!"]
+END
+FN [is_long s]
+RETURN [tlen(s) > 10]
+END
+END

@@ -1,0 +1,8 @@
+MODULE [divisible]
+FN [by x d]
+WHEN [x%d==0]
+RETURN [1]
+END
+RETURN [0]
+END
+END

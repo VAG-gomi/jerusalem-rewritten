@@ -1,0 +1,8 @@
+MODULE [iszero]
+FN [of x]
+WHEN [x==0]
+RETURN [1]
+END
+RETURN [0]
+END
+END

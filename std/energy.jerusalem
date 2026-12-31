@@ -1,0 +1,5 @@
+MODULE [energy]
+FN [kinetic mass velocity]
+RETURN [mass*velocity*velocity/2]
+END
+END

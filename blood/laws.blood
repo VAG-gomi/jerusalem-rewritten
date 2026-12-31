@@ -740,18 +740,19 @@ pub fn adjudicate_laws(claim: JVal) -> JVal {
 }
 pub fn u_len_str(v: JVal) -> u64 { jas_str(v).len() }
 pub fn upper_str(s: str) -> str {
+    // ASCII fold byte-wise; non-ASCII UTF-8 bytes pass through
+    // unchanged (char-index slicing here deleted multibyte chars).
     let bytes = std.bytes.of_str(s)
-    let out: str = ""
+    let out = std.bytes.Bytes.new()
     for i in 0..bytes.len() {
         let b = bytes[i]
         if b >= 97u8 && b <= 122u8 {
-            out.push(str_slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                (b - 97u8).to_u64(), (b - 96u8).to_u64()))
+            out.push_byte(b - 32u8)
         } else {
-            out.push(str_slice(s, i, i + 1))
+            out.push_byte(b)
         }
     }
-    out
+    out.to_str() ?? s
 }
 pub fn headline(classes: Vec<str>) -> str {
     let r: u64 = 0

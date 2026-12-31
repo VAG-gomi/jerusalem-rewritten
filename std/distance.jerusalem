@@ -1,0 +1,8 @@
+MODULE [distance]
+FN [manhattan x y]
+RETURN [abs(x) + abs(y)]
+END
+FN [steps a b]
+RETURN [abs(a - b)]
+END
+END

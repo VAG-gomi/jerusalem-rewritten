@@ -1,0 +1,3618 @@
+{
+ "oracle": "jerusalem-language 0.52.0",
+ "std": [
+  {
+   "mod": "add2",
+   "fn": "sum",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [add2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [add2.sum(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "48"
+   ],
+   "memory": {},
+   "proof": "26092fc11cbfc1fc045783275e831505407a7260ff5629abef9d3a5acc50c8a0",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "age",
+   "fn": "adult",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [age]\nLIST [xs = 70, 85, 92, 60]\nPRINT [age.adult(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "49707b704d746afc3bacc7adf479aa15be80a0ec33fa42bf023ea858fb59f04b",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "age",
+   "fn": "senior",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [age]\nLIST [xs = 70, 85, 92, 60]\nPRINT [age.senior(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "06ccc6a4446c4dd36dc9143fc0996efdb7cbd30a099c4699c4704a9557bbdca6",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "angle",
+   "fn": "radian",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [angle]\nLIST [xs = 70, 85, 92, 60]\nPRINT [angle.radian(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.6283185307179586"
+   ],
+   "memory": {},
+   "proof": "9a32301b458731959f31abc4b9e191b61dd5da18c01a3a60ed5ad52a1cea4166",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "area",
+   "fn": "square",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [area]\nLIST [xs = 70, 85, 92, 60]\nPRINT [area.square(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1296"
+   ],
+   "memory": {},
+   "proof": "c9edddaaddb7fc7b1dbaa8957c6b32b3ece7abeb1caeb191fe0ab5e19763e8a6",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "area",
+   "fn": "circle",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [area]\nLIST [xs = 70, 85, 92, 60]\nPRINT [area.circle(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4071.5040790523717"
+   ],
+   "memory": {},
+   "proof": "655fadfa4b0ca350b44931a817b0ff1697f8c06a3489621e591e23f7713297f7",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "battery",
+   "fn": "hours",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [battery]\nLIST [xs = 70, 85, 92, 60]\nPRINT [battery.hours(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "a927e424885789048dbefd3d660290264cf2e008e7f3ee6255a4e6098bd03e73",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "bmi",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [bmi]\nLIST [xs = 70, 85, 92, 60]\nPRINT [bmi.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.25"
+   ],
+   "memory": {},
+   "proof": "4fe6747cd1eab933ee9d76cf5cacf6ab4a0d5bfee66537c0788470a11f211cb0",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "bounds",
+   "fn": "clamp",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [bounds]\nLIST [xs = 70, 85, 92, 60]\nPRINT [bounds.clamp(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "cafa4130fc85c2e0b891a622f6644d7da8b05af936a3536e170d52548423ae56",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "calories",
+   "fn": "burn",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [calories]\nLIST [xs = 70, 85, 92, 60]\nPRINT [calories.burn(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "43.2"
+   ],
+   "memory": {},
+   "proof": "6ceb97debd1a53d31d31d97fda3a01bea170452f0324cbd0438bcd5fc3b313e2",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "cart",
+   "fn": "subtotal",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cart]\nLIST [xs = 70, 85, 92, 60]\nPRINT [cart.subtotal(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "3ac4f29f1140aadb714dc23182203408ce4a13acf56613149098d1fad5764c8c",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "cart",
+   "fn": "grand",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cart]\nLIST [xs = 70, 85, 92, 60]\nPRINT [cart.grand(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "48"
+   ],
+   "memory": {},
+   "proof": "8e4fc94d43a36f20e18f39ef0ad7ebb8b3b371a3127f6f163a0059333a59f7fc",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "cart",
+   "fn": "with_tax",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cart]\nLIST [xs = 70, 85, 92, 60]\nPRINT [cart.with_tax(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "40.32"
+   ],
+   "memory": {},
+   "proof": "24872678e6985f5810c315198d0d082649a06deb7536a7b98709e62b8b1e5f32",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "cart",
+   "fn": "remaining",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cart]\nLIST [xs = 70, 85, 92, 60]\nPRINT [cart.remaining(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "870b5273de03ff7961ac2cdbe6d02b5be4f69d9ef79f682b26fee58a1e18931a",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "circle",
+   "fn": "circumference",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [circle]\nLIST [xs = 70, 85, 92, 60]\nPRINT [circle.circumference(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "226.1946710584651"
+   ],
+   "memory": {},
+   "proof": "e854133338732d0227862bac514972c546cdb7c50ee573b1cf6f1f909d5fe495",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "circle",
+   "fn": "diameter",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [circle]\nLIST [xs = 70, 85, 92, 60]\nPRINT [circle.diameter(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "72"
+   ],
+   "memory": {},
+   "proof": "deafc2088141694ac8d0e0f10016ca79c26410826aa6682266dc27ba8e0c573a",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "compare",
+   "fn": "bigger",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [compare]\nLIST [xs = 70, 85, 92, 60]\nPRINT [compare.bigger(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36"
+   ],
+   "memory": {},
+   "proof": "df73c55d60aa3bdfd7937044b12734a8b85005d6651fda7d31bcec434c1b442f",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "compare",
+   "fn": "smaller",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [compare]\nLIST [xs = 70, 85, 92, 60]\nPRINT [compare.smaller(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "12"
+   ],
+   "memory": {},
+   "proof": "5362d834a32fef7e76cf137aa39b7c5fd8b8cfdfa20ff2c3f8b4dce0783085e3",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "convert",
+   "fn": "c_to_f",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [convert]\nLIST [xs = 70, 85, 92, 60]\nPRINT [convert.c_to_f(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "96.8"
+   ],
+   "memory": {},
+   "proof": "c1be777e2c67f4b3b5affb6549eae2f72984aea083106538e04715c04ee7596b",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "convert",
+   "fn": "f_to_c",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [convert]\nLIST [xs = 70, 85, 92, 60]\nPRINT [convert.f_to_c(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2.2222222222222223"
+   ],
+   "memory": {},
+   "proof": "6890d0df9ae0c325c03b63feaf64c6c36357c81584e4af70cde48033fbf60b7f",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "convert",
+   "fn": "km_to_miles",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [convert]\nLIST [xs = 70, 85, 92, 60]\nPRINT [convert.km_to_miles(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "22.356"
+   ],
+   "memory": {},
+   "proof": "fa7f7a051a7393f57919d21eeeeaf2566df12abd780ed0be4efacee731426188",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "countdown",
+   "fn": "sum_to",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [countdown]\nLIST [xs = 70, 85, 92, 60]\nPRINT [countdown.sum_to(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "666"
+   ],
+   "memory": {},
+   "proof": "4b5dd7b5a453f0192629e6c9d61ba37ff66b4106e0c05535856e4f45d9bd0df5",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "cube2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cube2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [cube2.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "46656"
+   ],
+   "memory": {},
+   "proof": "080f3a82aefa6fc8608e3fb2fffd9b68742aef5d060f842608804252f559fa6d",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "data",
+   "fn": "count_even",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [data]\nLIST [xs = 70, 85, 92, 60]\nPRINT [data.count_even(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "3e87ed29d49cdecc3109a3dcab9a637d9499fd0defcff0232403f5d45ce4b7e7",
+   "steps": 30,
+   "traceValid": true
+  },
+  {
+   "mod": "data",
+   "fn": "spread",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [data]\nLIST [xs = 70, 85, 92, 60]\nPRINT [data.spread(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "32"
+   ],
+   "memory": {},
+   "proof": "f42f549b024defa71ee604428de142198b9e78c5d4e5f91997c98c1adeb6581b",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "data2",
+   "fn": "mb",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [data2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [data2.mb(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36000"
+   ],
+   "memory": {},
+   "proof": "2d8da5076d5982083ed300354172e6426bd23080600c73404bc576a540259761",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "data2",
+   "fn": "gb",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [data2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [data2.gb(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.036"
+   ],
+   "memory": {},
+   "proof": "14eb87c2c0a464121fe90d4c89aa4a81bec91872bc9b26effbdfac7c69508d75",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "db",
+   "fn": "rows_left",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [db]\nLIST [xs = 70, 85, 92, 60]\nPRINT [db.rows_left(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "edcb5ea509ce60b45aa5ee523bf9e27e11fb1e5e3f318c14f9f4d6dc4dfd77f0",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "db",
+   "fn": "avg",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [db]\nLIST [xs = 70, 85, 92, 60]\nPRINT [db.avg(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "0fa9d2a50a4ac235db31fce987e004d6de2429cd6617da99e733d872ae3e081c",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "decay",
+   "fn": "after",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [decay]\nLIST [xs = 70, 85, 92, 60]\nPRINT [decay.after(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "31.68"
+   ],
+   "memory": {},
+   "proof": "385508ff6ab29ab035775a953b2dccf7085b495718d9a5ea2d6419cc9caeb3f6",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "decrement",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [decrement]\nLIST [xs = 70, 85, 92, 60]\nPRINT [decrement.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "35"
+   ],
+   "memory": {},
+   "proof": "7cebfbc883e0b3fc3f19604d83078a2bd96d76f543da516da9c49be2a6b47ab9",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "delivery",
+   "fn": "fee",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [delivery]\nLIST [xs = 70, 85, 92, 60]\nPRINT [delivery.fee(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "360"
+   ],
+   "memory": {},
+   "proof": "e93473eed651d9a6d08b2e5f4157d44a0d6f14a5ccf81bb1523c3401d64396ad",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "delivery",
+   "fn": "eta",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [delivery]\nLIST [xs = 70, 85, 92, 60]\nPRINT [delivery.eta(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "711f65fbdf1065296ef2dba7780f608266dfc80330836568967a085535ecf49a",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "delivery",
+   "fn": "free_over",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [delivery]\nLIST [xs = 70, 85, 92, 60]\nPRINT [delivery.free_over(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "449c4e3ff05905ee7e351c9a23294e44e113616243f91447d37b90296e0bfa69",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "density",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [density]\nLIST [xs = 70, 85, 92, 60]\nPRINT [density.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "dabc2cb48d12b8ad20838635ddeeb6647c9ece5d36f59b35ad3fc8ff2d5895a3",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "discount",
+   "fn": "off",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [discount]\nLIST [xs = 70, 85, 92, 60]\nPRINT [discount.off(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "31.68"
+   ],
+   "memory": {},
+   "proof": "9e2a3f9155398775c390a3ed686ba3b601d7624ddec00a2ed20e0e53a6e3e234",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "discount",
+   "fn": "saved",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [discount]\nLIST [xs = 70, 85, 92, 60]\nPRINT [discount.saved(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4.32"
+   ],
+   "memory": {},
+   "proof": "409de5fc41db7774f6d93850b95875542e69890a876f3ec3462d71ac41c04103",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "distance",
+   "fn": "manhattan",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [distance]\nLIST [xs = 70, 85, 92, 60]\nPRINT [distance.manhattan(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "48"
+   ],
+   "memory": {},
+   "proof": "7414958a8d3523ba9805756798f8794c948ac5e6528ab368a7704dcc36194769",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "distance",
+   "fn": "steps",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [distance]\nLIST [xs = 70, 85, 92, 60]\nPRINT [distance.steps(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "ee4fd826d1eba135fca929fc3e2dd26e4326b28a84cf1a32db112946d223ffab",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "div2",
+   "fn": "quotient",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [div2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [div2.quotient(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "d41490ff9088d1a4db58025dde97eb2b2eb53627c2b94b8a4bbca0453eec61ae",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "divisible",
+   "fn": "by",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [divisible]\nLIST [xs = 70, 85, 92, 60]\nPRINT [divisible.by(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "64f85886449914ce3a61590ff33052fceaae7b4fb570a58c40039435b7ab6d6c",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "dozen",
+   "fn": "items",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [dozen]\nLIST [xs = 70, 85, 92, 60]\nPRINT [dozen.items(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "3f500032d1afb97f7cebb1e7874c73d9e96cdd771ffb074f47e7ac56b7b5680f",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "energy",
+   "fn": "kinetic",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [energy]\nLIST [xs = 70, 85, 92, 60]\nPRINT [energy.kinetic(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2592"
+   ],
+   "memory": {},
+   "proof": "72afcde18b73f801227f015a6d350529967c7e63fd0df17fa0c9eb9c2a48d241",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "finance",
+   "fn": "simple_interest",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [finance]\nLIST [xs = 70, 85, 92, 60]\nPRINT [finance.simple_interest(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "17.28"
+   ],
+   "memory": {},
+   "proof": "e9e66d36ab80e4b37dcd9817f85f91e80f76e33060515d38c33befbb8a6bdd30",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "finance",
+   "fn": "discount",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [finance]\nLIST [xs = 70, 85, 92, 60]\nPRINT [finance.discount(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "31.68"
+   ],
+   "memory": {},
+   "proof": "60b880407772022f71c83f7ec40c55dfc182f649f84e3a616b8bccfc470b311b",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "finance",
+   "fn": "tax",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [finance]\nLIST [xs = 70, 85, 92, 60]\nPRINT [finance.tax(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "40.32"
+   ],
+   "memory": {},
+   "proof": "ec6a59ba89d252f281c006c7d40da7c34f0894fabda1055aba3c0fb59c144ada",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "force",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [force]\nLIST [xs = 70, 85, 92, 60]\nPRINT [force.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "dba08056cd32ae7e4185b87213001b377aaed8284d9951ad0033354f3add6eec",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "format",
+   "fn": "percent",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [format]\nLIST [xs = 70, 85, 92, 60]\nPRINT [format.percent(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "300"
+   ],
+   "memory": {},
+   "proof": "5495a7b8644282011465a4739ae741c2e96fafce0bddd598081765c76d92d891",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "format",
+   "fn": "label",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [format]\nLIST [xs = 70, 85, 92, 60]\nPRINT [format.label(\"item\", 42)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "item=42"
+   ],
+   "memory": {},
+   "proof": "694dac6d0b63603397846f9513821c740b71f5cfbe74fd312c0ab0708c8fe595",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "freq",
+   "fn": "period",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [freq]\nLIST [xs = 70, 85, 92, 60]\nPRINT [freq.period(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.027777777777777776"
+   ],
+   "memory": {},
+   "proof": "b0c159fedf8c8f9600f75671852f9eb415f4597a604718c95cbd4f9931235ef7",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "fuel",
+   "fn": "liters",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [fuel]\nLIST [xs = 70, 85, 92, 60]\nPRINT [fuel.liters(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "e442efe757e1c7d080f55304e9394e2668c4f3c47551b14672373f9cb9590653",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "geometry",
+   "fn": "rect_area",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [geometry]\nLIST [xs = 70, 85, 92, 60]\nPRINT [geometry.rect_area(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "d1a19782505daa0a7fda49393580e67c617a405842ac4d63355a17bf52c3f63c",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "geometry",
+   "fn": "rect_perimeter",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [geometry]\nLIST [xs = 70, 85, 92, 60]\nPRINT [geometry.rect_perimeter(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "96"
+   ],
+   "memory": {},
+   "proof": "63c585c0033a913dddf2f048bbfb97657c71cdd03b8432768d8794b00d34809b",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "geometry",
+   "fn": "triangle_area",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [geometry]\nLIST [xs = 70, 85, 92, 60]\nPRINT [geometry.triangle_area(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "216"
+   ],
+   "memory": {},
+   "proof": "f8507a611ae5a3b9593283655ba487fd30cc7166571f840252f16d5110ef32ad",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "geometry",
+   "fn": "hypotenuse",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [geometry]\nLIST [xs = 70, 85, 92, 60]\nPRINT [geometry.hypotenuse(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "37.94733192202055"
+   ],
+   "memory": {},
+   "proof": "b26224ca15d090938aeaad82ae973bedae84392dadea6bb82721f605643ed74d",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "grade",
+   "fn": "pass",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [grade]\nLIST [xs = 70, 85, 92, 60]\nPRINT [grade.pass(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "2b243ff6de6f56c48ae744efb41196e72269bdd3fc6d894b3f45b4fc74233559",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "grade",
+   "fn": "honor",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [grade]\nLIST [xs = 70, 85, 92, 60]\nPRINT [grade.honor(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "b01dbfe3a186e1c900e0494821c8d2f3414867e5973b060dd6686cb23ec7eaa5",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "growth",
+   "fn": "after",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [growth]\nLIST [xs = 70, 85, 92, 60]\nPRINT [growth.after(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "53.28"
+   ],
+   "memory": {},
+   "proof": "033215e6722a6a61693c5a46237ead780dfb86ea8b43c8f347b158afc9da3edc",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "half2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [half2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [half2.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "18"
+   ],
+   "memory": {},
+   "proof": "4f3864f1f8343c96060b57e581d1b9015e1eb8905d61c1c43d125932bb216933",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "health",
+   "fn": "bmi",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [health]\nLIST [xs = 70, 85, 92, 60]\nPRINT [health.bmi(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.25"
+   ],
+   "memory": {},
+   "proof": "a971bc15ddac850a89e78af844859d20bf67f90b6bc00281e88bd88f20a550d2",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "health",
+   "fn": "water_ml",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [health]\nLIST [xs = 70, 85, 92, 60]\nPRINT [health.water_ml(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1260"
+   ],
+   "memory": {},
+   "proof": "460377e459f03a94f676fe0f9907324257042f69f6f906f2980df7b6271a4793",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "hour",
+   "fn": "minutes",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [hour]\nLIST [xs = 70, 85, 92, 60]\nPRINT [hour.minutes(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2160"
+   ],
+   "memory": {},
+   "proof": "bde90a12c4dbd5e7535e842687267a7ffa0de278096df95d0d8d91ba2332d233",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "hundredth",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [hundredth]\nLIST [xs = 70, 85, 92, 60]\nPRINT [hundredth.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.36"
+   ],
+   "memory": {},
+   "proof": "fe7a91a830350b0b6fe6c40936459b9ffff9217c1d13711d39dcaeef93a9610b",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "increment",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [increment]\nLIST [xs = 70, 85, 92, 60]\nPRINT [increment.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "37"
+   ],
+   "memory": {},
+   "proof": "6f25fccb6337ed7d36e2963370ca71a0462c2661917d51c18f6af3baa4ce12af",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "inventory",
+   "fn": "left",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [inventory]\nLIST [xs = 70, 85, 92, 60]\nPRINT [inventory.left(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "79854c8d6318eaf21401b3b17b6b6e284cf15b9684f2cac482ba4ac8dcb2a780",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "inventory",
+   "fn": "low",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [inventory]\nLIST [xs = 70, 85, 92, 60]\nPRINT [inventory.low(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "false"
+   ],
+   "memory": {},
+   "proof": "c0d84989f00f570ef3460990ec050d3fdcd75e0b17ea1d8d72a87941ef293bb8",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "isone",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [isone]\nLIST [xs = 70, 85, 92, 60]\nPRINT [isone.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "07906fa9fc3366f74f8cfa417d93b0b2dc81c47d404fbc81a366849b6d8e8627",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "iszero",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [iszero]\nLIST [xs = 70, 85, 92, 60]\nPRINT [iszero.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "387edc909c5abf18adc0bf4a0cc0ffb08a481cba05df0ce4233ad5b0a99abcd5",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "kg",
+   "fn": "grams",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [kg]\nLIST [xs = 70, 85, 92, 60]\nPRINT [kg.grams(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36000"
+   ],
+   "memory": {},
+   "proof": "faef2c33a898de7e280ebc8951a4084b9f7b4e270242daf3b12e236877b974fa",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "km",
+   "fn": "meters",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [km]\nLIST [xs = 70, 85, 92, 60]\nPRINT [km.meters(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36000"
+   ],
+   "memory": {},
+   "proof": "1dc09a1dcb4680d424e9870c3dbdf04f22687d3228aa7bf083fd154c81078213",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "lists",
+   "fn": "range_sum",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [lists]\nLIST [xs = 70, 85, 92, 60]\nPRINT [lists.range_sum(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "666"
+   ],
+   "memory": {},
+   "proof": "e236aa06ec825f9f4c6210ebd58fd385ba923c529487fb2ea02750d16a66f99d",
+   "steps": 120,
+   "traceValid": true
+  },
+  {
+   "mod": "lists",
+   "fn": "count_above",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [lists]\nLIST [xs = 70, 85, 92, 60]\nPRINT [lists.count_above(xs, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "9739cb0b9607b029ce54e73dc48b3ab76604449bd99815efed0d32e34a77aba0",
+   "steps": 32,
+   "traceValid": true
+  },
+  {
+   "mod": "liter",
+   "fn": "ml",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [liter]\nLIST [xs = 70, 85, 92, 60]\nPRINT [liter.ml(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36000"
+   ],
+   "memory": {},
+   "proof": "6288bc3f3998a2777ad852e2e5dce6edc27029c230ec7898cafcd93d42d18913",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "loan",
+   "fn": "monthly",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [loan]\nLIST [xs = 70, 85, 92, 60]\nPRINT [loan.monthly(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "9.36"
+   ],
+   "memory": {},
+   "proof": "84fc13d0008a86c43db2b5229716e3f18ddd96a9a10e840336616beeee96a4bb",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "logic",
+   "fn": "both",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [logic]\nLIST [xs = 70, 85, 92, 60]\nPRINT [logic.both(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "e07ab689e43a0a1448f1159f086a88f2d5a4b927b583b72f26aabe7f3367869d",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "logic",
+   "fn": "either",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [logic]\nLIST [xs = 70, 85, 92, 60]\nPRINT [logic.either(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "131e02ab20eaf8a6d203b4203bd460a454251a8c117e3c5792312c8de801213c",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "logic",
+   "fn": "clamp01",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [logic]\nLIST [xs = 70, 85, 92, 60]\nPRINT [logic.clamp01(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "986e5b7d20c6d6d26ff6d798f76d7ad94d67b72a6a22caba6a80dab2d07d12d4",
+   "steps": 13,
+   "traceValid": true
+  },
+  {
+   "mod": "math",
+   "fn": "clamp",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [math]\nLIST [xs = 70, 85, 92, 60]\nPRINT [math.clamp(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "801c98ba567a0266c5adeee216420c163ca8379dc8ceec7c0db68de2afd1e97b",
+   "steps": 13,
+   "traceValid": true
+  },
+  {
+   "mod": "math",
+   "fn": "sign",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [math]\nLIST [xs = 70, 85, 92, 60]\nPRINT [math.sign(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "71fdcfbd455e5fbe9d89c4a691b21ad8b634653038c28b3108289f85091e30be",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "math",
+   "fn": "gcd",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [math]\nLIST [xs = 70, 85, 92, 60]\nPRINT [math.gcd(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "12"
+   ],
+   "memory": {},
+   "proof": "e9182f6f1cfc4b5cc5ff9156e008e25232018aab3a6f0cae60c20bfae623ae6d",
+   "steps": 17,
+   "traceValid": true
+  },
+  {
+   "mod": "max2",
+   "fn": "bigger",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [max2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [max2.bigger(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "12"
+   ],
+   "memory": {},
+   "proof": "87d961dcdc8fb46006607fa3e1b7cd777256ccc944f3e6ab7d6ed0c64faa9bc4",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "meter",
+   "fn": "cm",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [meter]\nLIST [xs = 70, 85, 92, 60]\nPRINT [meter.cm(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3600"
+   ],
+   "memory": {},
+   "proof": "964bcaa51ba7559f7a1ae14c3495f151eeecc556298a6c065ae46a95c1176492",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "midpoint",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [midpoint]\nLIST [xs = 70, 85, 92, 60]\nPRINT [midpoint.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "8a5462596019c66344e9f4e28462b8eca33865a64d223c5520cb417075cea6bc",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "min2",
+   "fn": "smaller",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [min2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [min2.smaller(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36"
+   ],
+   "memory": {},
+   "proof": "a47974f79ae56ec38aa40b278136ed1b460b1a5e18965a70e4feff5e9944f93c",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "minute",
+   "fn": "seconds",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [minute]\nLIST [xs = 70, 85, 92, 60]\nPRINT [minute.seconds(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2160"
+   ],
+   "memory": {},
+   "proof": "1e53504dcad096ff0287e80bfae97295c84c20f92cbce227f2ae21d73565ae01",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "mix",
+   "fn": "average2",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [mix]\nLIST [xs = 70, 85, 92, 60]\nPRINT [mix.average2(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "f33ce9195d61329a89068f03ea15cdb2343ca7846e2bbcf9936a9bd0afe5983e",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "ml",
+   "fn": "accuracy",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ml]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ml.accuracy(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "300"
+   ],
+   "memory": {},
+   "proof": "7af8f6011f3209a35f5649baaf1affc198c072ab1d551260304ce86e76aa3015",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "ml",
+   "fn": "error_rate",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ml]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ml.error_rate(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "-200"
+   ],
+   "memory": {},
+   "proof": "8f7df0b367b940a4426e43a8fff25a56d614abe9bb96b5458cd516ab868d0756",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "money",
+   "fn": "change",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [money]\nLIST [xs = 70, 85, 92, 60]\nPRINT [money.change(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "aa6a8ce8a1b366e96bbca178d88d228c572f82c0dd0043e52088ede4520a2b37",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "money",
+   "fn": "vat",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [money]\nLIST [xs = 70, 85, 92, 60]\nPRINT [money.vat(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4.32"
+   ],
+   "memory": {},
+   "proof": "7d98826f924523ccdd2eb0c5d6e94bfb70a286f0e1844e8ae5f3f02601e98fb5",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "money",
+   "fn": "tip",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [money]\nLIST [xs = 70, 85, 92, 60]\nPRINT [money.tip(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4.32"
+   ],
+   "memory": {},
+   "proof": "0667c6fe8118eab5b78ecb0eb3e112dad0914a800b34c5c8e13e76abd6476fcf",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "money",
+   "fn": "total_with_tip",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [money]\nLIST [xs = 70, 85, 92, 60]\nPRINT [money.total_with_tip(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "40.32"
+   ],
+   "memory": {},
+   "proof": "375b8eaddfb40958d64934a66301e7c1ff16c1dc0e3a2106a90b4726192a4284",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "month",
+   "fn": "days",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [month]\nLIST [xs = 70, 85, 92, 60]\nPRINT [month.days(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1080"
+   ],
+   "memory": {},
+   "proof": "43dcd5355f1491b388a395ddaa8dbcf77853a6789a312a100525366ebb1c52be",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "mul2",
+   "fn": "product",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [mul2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [mul2.product(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "a82f1e211ef9c6ab86e1ca40b17b430e07fe5020859d2983ca6082d97fc2a420",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "negate",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [negate]\nLIST [xs = 70, 85, 92, 60]\nPRINT [negate.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "-36"
+   ],
+   "memory": {},
+   "proof": "fe109d264d1383cfdd46ef85b4c6adaa762d2a0e3d657f880eb7ca7669ae56cb",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "ohm",
+   "fn": "voltage",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ohm]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ohm.voltage(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "a6600deaa911eec700d8428da861eac6d7751bf502a797d3faa399c786adef42",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "order",
+   "fn": "line_total",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [order]\nLIST [xs = 70, 85, 92, 60]\nPRINT [order.line_total(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "97ea40475ab6e86f80aad4a1c34ff9f749fb58c198ff7c1afbd17a1a6364f8d2",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "order",
+   "fn": "with_delivery",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [order]\nLIST [xs = 70, 85, 92, 60]\nPRINT [order.with_delivery(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "48"
+   ],
+   "memory": {},
+   "proof": "008ad25aaef2e979b8624fa470d004be4de9678396d748cc0e13037ad3cbd7ee",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "order",
+   "fn": "discounted",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [order]\nLIST [xs = 70, 85, 92, 60]\nPRINT [order.discounted(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "31.68"
+   ],
+   "memory": {},
+   "proof": "eacfe2d0cbb1ea1ea14463a753f3a4272b32f519168616258338dfe195585c26",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "order",
+   "fn": "per_item",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [order]\nLIST [xs = 70, 85, 92, 60]\nPRINT [order.per_item(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "8d68c7c45538b3b86bb458dcc77bbccfd0582385bca9e8e5be8d5d48e7b15d23",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "pace",
+   "fn": "per_km",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [pace]\nLIST [xs = 70, 85, 92, 60]\nPRINT [pace.per_km(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "cfb968f26aa17281c5fe8b8387d0874388604bc3214bd352f1320c4118c9c370",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "pair",
+   "fn": "items",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [pair]\nLIST [xs = 70, 85, 92, 60]\nPRINT [pair.items(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "72"
+   ],
+   "memory": {},
+   "proof": "b578814fb27532d4746d22d02e98db0d6a0051a6d3744aefc074032053a57096",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "parity",
+   "fn": "even",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [parity]\nLIST [xs = 70, 85, 92, 60]\nPRINT [parity.even(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "2f7918014caf6f3cff5a92ca31d853ac215fde0f430c3c6fae52ad344ac380ce",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "parity",
+   "fn": "odd",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [parity]\nLIST [xs = 70, 85, 92, 60]\nPRINT [parity.odd(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "faa76c6cc8ac50bb61ba23b828821fd9f2971898fd68b6c7efda2cd45cc767f9",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "percent2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [percent2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [percent2.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "300"
+   ],
+   "memory": {},
+   "proof": "c3e172878900a15d968805e97bbe08cbcaf3d14f38aed3e88638358ce7bf59e8",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "power",
+   "fn": "square",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [power]\nLIST [xs = 70, 85, 92, 60]\nPRINT [power.square(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1296"
+   ],
+   "memory": {},
+   "proof": "6134116e4c3618b7717c04d9eb8eca1bfcc646de46d29b359727028df56af762",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "power",
+   "fn": "cube",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [power]\nLIST [xs = 70, 85, 92, 60]\nPRINT [power.cube(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "46656"
+   ],
+   "memory": {},
+   "proof": "1b8671585c01c279abdd8cec651bf0acc7b3f4bdda84bb3535a6e513145d64b0",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "power2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [power2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [power2.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "072b69e6d1a18ac9798d33123d85954fc75daccbc5fb72da6e592764c348500e",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "pressure",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [pressure]\nLIST [xs = 70, 85, 92, 60]\nPRINT [pressure.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "78f0fabc4e9488182c7354b17d88a4995c99424d9479bafbf5fff13d4b655297",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "quarter",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [quarter]\nLIST [xs = 70, 85, 92, 60]\nPRINT [quarter.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "9"
+   ],
+   "memory": {},
+   "proof": "2070593e0ed4c331e488a08ffeb87a6536911e5de087590b31b073cc06a3f9b4",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "queue",
+   "fn": "front",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [queue]\nLIST [xs = 70, 85, 92, 60]\nPRINT [queue.front(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "70"
+   ],
+   "memory": {},
+   "proof": "8762cd2a5b09eb709551e3f80d93628d7eaf9c239dd07f45a0a1828988399332",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "queue",
+   "fn": "back",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [queue]\nLIST [xs = 70, 85, 92, 60]\nPRINT [queue.back(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "60"
+   ],
+   "memory": {},
+   "proof": "c4140ebed9edbbf0131125225205e8ec5c290ad8f70991d00eb4cb2cbaca79bc",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "quiz",
+   "fn": "score",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [quiz]\nLIST [xs = 70, 85, 92, 60]\nPRINT [quiz.score(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "300"
+   ],
+   "memory": {},
+   "proof": "1b3cfd5f8b15629f6172e146ebbf8522fdefbe844d689a65dfdfa21dc1fd1b15",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "range2",
+   "fn": "contains",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [range2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [range2.contains(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "e01ae417dd629a9855359641fdbfaa17911ab92f657b780b865afd33ef5b7246",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "ratio",
+   "fn": "half",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ratio]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ratio.half(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "18"
+   ],
+   "memory": {},
+   "proof": "88526b561ef7ecbc6b0a42d01d933aec1636f7cbae193dc4db644dc2f9924be3",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "ratio",
+   "fn": "double",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ratio]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ratio.double(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "72"
+   ],
+   "memory": {},
+   "proof": "d2d08586c9a045d80eb9e4b2dbcfbc9a36d38ab963a35bd5c84f8831b57a9d06",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "ratio",
+   "fn": "triple",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ratio]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ratio.triple(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "108"
+   ],
+   "memory": {},
+   "proof": "82bfc5128ffe82d59165c5aae3fa7fcc1ab404c2c3ac5b9a3ee6046e04cb686f",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "reading",
+   "fn": "minutes",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [reading]\nLIST [xs = 70, 85, 92, 60]\nPRINT [reading.minutes(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "d9be998c5dccea0696e02659a4841da80892a142bfa70ba7b3fe1eb386ca0bc7",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "reason",
+   "fn": "confidence",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [reason]\nLIST [xs = 70, 85, 92, 60]\nPRINT [reason.confidence(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "0629fd99ee11ba352e4ca41dabfd83df752a9b1067663fcd723deb00636713d2",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "reason",
+   "fn": "verdict",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [reason]\nLIST [xs = 70, 85, 92, 60]\nPRINT [reason.verdict(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "strong"
+   ],
+   "memory": {},
+   "proof": "2001435a7203d92fc2006bd9b4f9f3d78af41e07fb10d96fe8991b10bd90de8e",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "report",
+   "fn": "average",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [report]\nLIST [xs = 70, 85, 92, 60]\nPRINT [report.average(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "21970c3a24b61d80fef0f0c2fbc145477676efffb0eb1ae60bb104d3a077d1d6",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "report",
+   "fn": "growth",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [report]\nLIST [xs = 70, 85, 92, 60]\nPRINT [report.growth(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "3f14b639322f66ba09f19823c5a0f58661b5d7498a307df34c65d84e3744f8f4",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "report",
+   "fn": "percent",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [report]\nLIST [xs = 70, 85, 92, 60]\nPRINT [report.percent(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "300"
+   ],
+   "memory": {},
+   "proof": "31f5f28ef718d2d14f439456b1c1f8889158726a1a9c7d956d9548f82746db53",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "report",
+   "fn": "range",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [report]\nLIST [xs = 70, 85, 92, 60]\nPRINT [report.range(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "9800b3a85c6025be6b65367951b9f91ee12884cb1fd7480fe5fdb4f1e440ca74",
+   "steps": 12,
+   "traceValid": true
+  },
+  {
+   "mod": "same",
+   "fn": "a",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [same]\nLIST [xs = 70, 85, 92, 60]\nPRINT [same.a(36)]\nREPORT [ledger, proof]",
+   "status": "FAIL",
+   "reason": "unknown variable a",
+   "outputText": [],
+   "memory": {},
+   "proof": "88698322eb562d97115c60fc4db8212eb775ea83a853c341e6042a18a33ddc55",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "mod": "score",
+   "fn": "total",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [score]\nLIST [xs = 70, 85, 92, 60]\nPRINT [score.total(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "52"
+   ],
+   "memory": {},
+   "proof": "78abd7abf0846a37c9bbe122630fe8f3fb35c07a74e135e2a9e12b7820c9040d",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "score",
+   "fn": "average3",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [score]\nLIST [xs = 70, 85, 92, 60]\nPRINT [score.average3(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "17.333333333333332"
+   ],
+   "memory": {},
+   "proof": "aa795f8de2d4718ed9d83934874ade22ea15c959ecf6c0c7beceb4714ae619ee",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "second",
+   "fn": "ms",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [second]\nLIST [xs = 70, 85, 92, 60]\nPRINT [second.ms(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36000"
+   ],
+   "memory": {},
+   "proof": "b4d68c2c98629b750459eb20f09f1d79d482e20eb5cb25079f0ce152728b2ee7",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "sets",
+   "fn": "contains_num",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sets]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sets.contains_num(xs, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "eec419d5a942fe2b12e6a6fa49b30a607452cc723e560cfcd5fe6e9649a4769c",
+   "steps": 28,
+   "traceValid": true
+  },
+  {
+   "mod": "sets",
+   "fn": "count_target",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sets]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sets.count_target(xs, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "2542cf5fda8d75eee371b7d35ea2a25d3c3675c838efc104cabb09ef8f8871c4",
+   "steps": 29,
+   "traceValid": true
+  },
+  {
+   "mod": "sign2",
+   "fn": "positive",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sign2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sign2.positive(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "dcd343d9ca9710ad5fbebc97c91472337d224bf3d253c08f8ded7bd906b9b398",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "sign2",
+   "fn": "negative",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sign2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sign2.negative(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "a81ea15d7bfdb79c9c42af73f5718faa6576b2418f0a1549f48f6b9cfdaade0f",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "sleep",
+   "fn": "cycles",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sleep]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sleep.cycles(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "bbdd7f16a41e789fff3f855d3c2751ed0dbc76ff87013179c0e0b84a87d1caa9",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "slope",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [slope]\nLIST [xs = 70, 85, 92, 60]\nPRINT [slope.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "ff1d6be54dacf973179ec6a8ade092cdc58f5d4a040eb640a2d608be94ce0089",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "speed",
+   "fn": "kmh",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [speed]\nLIST [xs = 70, 85, 92, 60]\nPRINT [speed.kmh(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "38ae75f2d73dd3629d4de58f2bd4cce25a13420ad184e5517f49e4aa69c1959b",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "speed",
+   "fn": "ms",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [speed]\nLIST [xs = 70, 85, 92, 60]\nPRINT [speed.ms(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "10"
+   ],
+   "memory": {},
+   "proof": "22ae28cbc21b381e96fb3de07ae52695749516742a5a28f683347af413a22c73",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "split",
+   "fn": "each",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [split]\nLIST [xs = 70, 85, 92, 60]\nPRINT [split.each(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "4b892f416d1c27cd484cdaae7fb1381b620241ba2c48c824347f6473c6dbdd9c",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "square2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [square2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [square2.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1296"
+   ],
+   "memory": {},
+   "proof": "554cb499f9c4fe9ff6c9d8eb4542781a70aeff71be24705b5189a1978920b2b0",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "stack",
+   "fn": "top",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [stack]\nLIST [xs = 70, 85, 92, 60]\nPRINT [stack.top(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "60"
+   ],
+   "memory": {},
+   "proof": "544aa9bd1a68361f5d8c0ed137c4b35c4b8111a1df3dff5ae8f0b56d81402e7a",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "stack",
+   "fn": "size",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [stack]\nLIST [xs = 70, 85, 92, 60]\nPRINT [stack.size(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "96119b70edd209e82e679f24e73acd67ed86d6f7ec2c2b25d8caaa5e0920939b",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "stats",
+   "fn": "range",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [stats]\nLIST [xs = 70, 85, 92, 60]\nPRINT [stats.range(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "32"
+   ],
+   "memory": {},
+   "proof": "d8722563b6f4afd8c1e304cf46c569cf6c7b493ba02858fb42aeb49c78213136",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "stats",
+   "fn": "above_avg",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [stats]\nLIST [xs = 70, 85, 92, 60]\nPRINT [stats.above_avg(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2"
+   ],
+   "memory": {},
+   "proof": "73b2cef775746901203da53bb5e116b825c6d37d59605891a68c75339851fefc",
+   "steps": 35,
+   "traceValid": true
+  },
+  {
+   "mod": "stats",
+   "fn": "count_above_helper",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [stats]\nLIST [xs = 70, 85, 92, 60]\nPRINT [stats.count_above_helper(xs, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "ce93e0d75ece610415906af33a7d43b8489608b92dd71500f358f5083eb0da50",
+   "steps": 38,
+   "traceValid": true
+  },
+  {
+   "mod": "sub2",
+   "fn": "diff",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [sub2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [sub2.diff(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "24"
+   ],
+   "memory": {},
+   "proof": "7c0be671e29d9efbb46410a4879fb693315c3e23fb52da4b941a8d519d383f8f",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "tax",
+   "fn": "on",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [tax]\nLIST [xs = 70, 85, 92, 60]\nPRINT [tax.on(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4.32"
+   ],
+   "memory": {},
+   "proof": "8de7281ea5ec0f7bfad38661163973c37f93b3c1c06fe49967663db09a74b70c",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "tax",
+   "fn": "with",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [tax]\nLIST [xs = 70, 85, 92, 60]\nPRINT [tax.with(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "40.32"
+   ],
+   "memory": {},
+   "proof": "f756d3bcbd4591e16c1918bf1a89bdf7e128da45ebd1d5d9fd2785eb9e90c9bf",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "temp",
+   "fn": "freezing",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [temp]\nLIST [xs = 70, 85, 92, 60]\nPRINT [temp.freezing(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "80f0b762ef0509f7803de90e3a734ab5d7dc8b1dd6ee4194ec209315017bf671",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "temp",
+   "fn": "boiling",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [temp]\nLIST [xs = 70, 85, 92, 60]\nPRINT [temp.boiling(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "c2b12785a944919f12ef8d5e4079e13606b04487c9bc53cdda5746b2d7134481",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "tenth",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [tenth]\nLIST [xs = 70, 85, 92, 60]\nPRINT [tenth.of(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3.6"
+   ],
+   "memory": {},
+   "proof": "6b00adab54d07e87d6e8b96798ada246bb24c42934f06b04c86d5158f1d5e043",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "text",
+   "fn": "shout",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [text]\nLIST [xs = 70, 85, 92, 60]\nPRINT [text.shout(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "JERUSALEM!"
+   ],
+   "memory": {},
+   "proof": "8845b8f11f8077846180ab3ea38f76d44bc23a35b091ff21a46a37bba56e7f15",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "text",
+   "fn": "is_long",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [text]\nLIST [xs = 70, 85, 92, 60]\nPRINT [text.is_long(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "false"
+   ],
+   "memory": {},
+   "proof": "ec6880dd923f2023d8a117544f3f3b5c479182dc25be9e0aa62642578d6589ed",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "time",
+   "fn": "minutes",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [time]\nLIST [xs = 70, 85, 92, 60]\nPRINT [time.minutes(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2160"
+   ],
+   "memory": {},
+   "proof": "ddad95567bd9d000d6d75b55a3ee105e6202467589725dbb8b7b4e7e2ac20e24",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "time",
+   "fn": "seconds",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [time]\nLIST [xs = 70, 85, 92, 60]\nPRINT [time.seconds(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "2160"
+   ],
+   "memory": {},
+   "proof": "51e88de3eeba701d9e73bff83fc8fe53618dabbbf73649665f3c3b298dbd0874",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "tip",
+   "fn": "on",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [tip]\nLIST [xs = 70, 85, 92, 60]\nPRINT [tip.on(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4.32"
+   ],
+   "memory": {},
+   "proof": "03a3c3ec667289e3b17c07515885c3fba223ced4ed1309875f399191cea15ef9",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "triangle",
+   "fn": "perimeter",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [triangle]\nLIST [xs = 70, 85, 92, 60]\nPRINT [triangle.perimeter(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "52"
+   ],
+   "memory": {},
+   "proof": "1f933463ed047eff7a07a45af3c51065bb7233d369122f1ca93e481a2feb980a",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "typing",
+   "fn": "wpm",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [typing]\nLIST [xs = 70, 85, 92, 60]\nPRINT [typing.wpm(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "bb03bef886503ffb47e85794a6d3bb0c876215fbe7d01dd9bb634f77ebe93066",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "ui",
+   "fn": "grid_cols",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ui]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ui.grid_cols(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "913062bcb9c24a3f2c562374e20ab5e4d5cb92e26c608ef425cdbb6caf020b46",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "ui",
+   "fn": "visible",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [ui]\nLIST [xs = 70, 85, 92, 60]\nPRINT [ui.visible(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "false"
+   ],
+   "memory": {},
+   "proof": "cd071ef8ba72340b699de9ac843f6f29f42425019f9e7017adccfee6a9019ad6",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "validate",
+   "fn": "positive",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [validate]\nLIST [xs = 70, 85, 92, 60]\nPRINT [validate.positive(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "24e3f9959f4123776ef7b4f32952fb084e925248697066751f9cf75ab643ec46",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "validate",
+   "fn": "in_range",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [validate]\nLIST [xs = 70, 85, 92, 60]\nPRINT [validate.in_range(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "ac5434172f0bda3847cf6ac772cdbc861e837e24007cde15f54d5959edf76794",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "volume",
+   "fn": "cube",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [volume]\nLIST [xs = 70, 85, 92, 60]\nPRINT [volume.cube(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "46656"
+   ],
+   "memory": {},
+   "proof": "db5d74f99c5d318243c4b8f25be479e0c433f29d52c504399be1b6d5fbfb95bb",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "volume",
+   "fn": "box",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [volume]\nLIST [xs = 70, 85, 92, 60]\nPRINT [volume.box(36, 12, 4)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1728"
+   ],
+   "memory": {},
+   "proof": "bf8d36359c966abe3423e1e1e0b601584d141694012f8c560c417d5f7860b3ba",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "vote",
+   "fn": "majority",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [vote]\nLIST [xs = 70, 85, 92, 60]\nPRINT [vote.majority(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "432a0aba37be9dc80a3881fed2c52931a679fcc032ebef894e6ac510c6f98623",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "water2",
+   "fn": "glasses",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [water2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [water2.glasses(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.144"
+   ],
+   "memory": {},
+   "proof": "fedb1862e4c619b920969c28addfbe4e196f0c6ddfa8fe3c53c634a5e82d3539",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "wave",
+   "fn": "speed",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [wave]\nLIST [xs = 70, 85, 92, 60]\nPRINT [wave.speed(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "48d31527f8ada48dc03f32dff3ee5fb74f9babcbcfe29e45095823ae44fb8e02",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "web",
+   "fn": "status_ok",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [web]\nLIST [xs = 70, 85, 92, 60]\nPRINT [web.status_ok(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "false"
+   ],
+   "memory": {},
+   "proof": "2feee401a2a256faae9b4d6cc6fe87d53d13321a1ec77a61a218a497fc3aecd5",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "web",
+   "fn": "page_size",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [web]\nLIST [xs = 70, 85, 92, 60]\nPRINT [web.page_size(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "ecf401ca51ff361592622a14a982b3f9841345ec69ac62f2622572416a89396d",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "week",
+   "fn": "days",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [week]\nLIST [xs = 70, 85, 92, 60]\nPRINT [week.days(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "252"
+   ],
+   "memory": {},
+   "proof": "7a4d1c0162367385b3af57a1770ce1d58dcff5eef4c6920db390148cdb6815ad",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "words",
+   "fn": "shout2",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [words]\nLIST [xs = 70, 85, 92, 60]\nPRINT [words.shout2(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "JERUSALEM!!"
+   ],
+   "memory": {},
+   "proof": "41ef33a0450008a99deca7192e7ec91f05dca904b36c010136b66939054ddc75",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "mod": "words",
+   "fn": "is_short",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [words]\nLIST [xs = 70, 85, 92, 60]\nPRINT [words.is_short(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0"
+   ],
+   "memory": {},
+   "proof": "7b47aa9a2a5f676263f3c1267a26f7ae88817226fa6d03ac1acad9faff3858b4",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "mod": "work2",
+   "fn": "of",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [work2]\nLIST [xs = 70, 85, 92, 60]\nPRINT [work2.of(36, 12)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "432"
+   ],
+   "memory": {},
+   "proof": "46c2633414175bcce633ecda41226a88614f115c2f869fed9d66a267576e3129",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "mod": "year",
+   "fn": "days",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [year]\nLIST [xs = 70, 85, 92, 60]\nPRINT [year.days(36)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "13140"
+   ],
+   "memory": {},
+   "proof": "acfb0aeae58fa8e9bb3d72e05617996c6917bf8f951da1d6c4e3d40e03dadde7",
+   "steps": 9,
+   "traceValid": true
+  }
+ ],
+ "builtins": [
+  {
+   "expr": "get(xs, 1)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [get(xs, 1)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "85"
+   ],
+   "memory": {},
+   "proof": "2ffbe51ae1d75d22cff99902cd7635e2970f1aab800217ff199c0319e6b35857",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "len(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [len(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "748a60835c68b21aae6f706188813f59f2e8a34aca6ae25e9c8ca54a5575faf7",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "sum(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [sum(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "307"
+   ],
+   "memory": {},
+   "proof": "c44709db4456a4f51e85e99f90b2a41ad9aea983560092194ae330c84a8a371f",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "getf(user, \"level\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [getf(user, \"level\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "9"
+   ],
+   "memory": {},
+   "proof": "5fbbf26bf15406db60d1ac8f3c48ee3278a9499d88e669f1419ede0cc8965016",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "abs(0 - 9)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [abs(0 - 9)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "9"
+   ],
+   "memory": {},
+   "proof": "6af08f5091486cf1edc1fd6d6e9329c2aba43e32869cfa58834492e20c255708",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "min(3, 7)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [min(3, 7)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "a63f5bb8b3c9b2c37bdefc87e133f2fbfc718ca73c6d6c8570d74dec8791988f",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "max(3, 7)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [max(3, 7)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "7"
+   ],
+   "memory": {},
+   "proof": "08b597ffe16d48bda6feb4cb262eced8c2f5146061d84f1b97b54298cf764f4c",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "sqrt(144)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [sqrt(144)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "12"
+   ],
+   "memory": {},
+   "proof": "3672b4fbc384aec8de635c55f41e27daa6b6cf60a9ce4a4a61506f0b19430cec",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "floor(3.7)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [floor(3.7)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "5189ccaba3da9a2c05f6731aaeaa4791bbc083d7a1b1d1b7a1c32ed91f67f27b",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "ceil(3.2)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [ceil(3.2)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "a7beba7fd413ada45caaa5cf3fc37207275307acb7cc686664dcb14cb9d5dd98",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "round(3.5)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [round(3.5)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "07c6572dc7ed558435dae4621a9a7d077c9739875797ab903261fd8ffcf2fd79",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "pow(2, 10)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [pow(2, 10)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1024"
+   ],
+   "memory": {},
+   "proof": "1251c099c8092b56655c023b05d749e3f1e31063d8ceb62a841195af64b4c216",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "upper(\"jerusalem\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [upper(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "JERUSALEM"
+   ],
+   "memory": {},
+   "proof": "cedc09b92827e0a70a22fec05426d819580adda9ba899a0d26b66e2bc659b814",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "lower(\"JERUSALEM\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [lower(\"JERUSALEM\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "jerusalem"
+   ],
+   "memory": {},
+   "proof": "5b85df7de5c7f8651e8a34f53cfdd3d1a856b38b1fab36664371e1f0b495aa03",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "trim(\"  hi  \")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [trim(\"  hi  \")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "hi"
+   ],
+   "memory": {},
+   "proof": "c7e3b3cd408eefe934bd00bd1c64754675da5c673046599d52a82862e8965968",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "tlen(\"jerusalem\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [tlen(\"jerusalem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "9"
+   ],
+   "memory": {},
+   "proof": "e1b0d11167a48e45070cae9790cc52809077d466d96cd481ba57aee8e495d1e9",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "contains(\"jerusalem\", \"sale\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [contains(\"jerusalem\", \"sale\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "true"
+   ],
+   "memory": {},
+   "proof": "9e518974eb0c72cbca67f5e2a65170f9a22353d8f67689ff11eff210ca4f320a",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "starts(\"jerusalem\", \"jer\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [starts(\"jerusalem\", \"jer\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "true"
+   ],
+   "memory": {},
+   "proof": "277f99816454b8833316fdf2ff53a1f10dcd788b9d48995d6d92dbb334034d86",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "ends(\"jerusalem\", \"lem\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [ends(\"jerusalem\", \"lem\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "true"
+   ],
+   "memory": {},
+   "proof": "743ee6436f0138c68e89122d56940a8e8309f625c3235ac0c0408d35e2f917f7",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "split(\"a-b-c\", \"-\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [split(\"a-b-c\", \"-\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "[\"a\",\"b\",\"c\"]"
+   ],
+   "memory": {},
+   "proof": "fb039aa5a422d25de337683537d73bf0947af00b37e21a6574f3e51ec4e41a80",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "join(xs, \"-\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [join(xs, \"-\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "70-85-92-60"
+   ],
+   "memory": {},
+   "proof": "69fb6c6f8dd4d59ca5d38ba0c1e186d3bc2c42b8f9feea942f8fe53843873b87",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "reverse(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [reverse(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "[60,92,85,70]"
+   ],
+   "memory": {},
+   "proof": "ab537bceac00c2cd4551061f5030206d10c2e602f3de420434deda7da1caed82",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "sort(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [sort(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "[60,70,85,92]"
+   ],
+   "memory": {},
+   "proof": "b42edac7cbd34b912e1a579ac18c4ffad5d8035fbd48854ee4910841a592bdc3",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "avg(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [avg(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "76.75"
+   ],
+   "memory": {},
+   "proof": "e250726f0664100df3f41cf619a919ee226656cc68558289c9a3de9873a55b08",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "maxlist(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [maxlist(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "92"
+   ],
+   "memory": {},
+   "proof": "4df748d63252f65edf5aa5efa1bd0caaa674355ae48dac32f8d4e942ec4d411f",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "minlist(xs)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [minlist(xs)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "60"
+   ],
+   "memory": {},
+   "proof": "fd9de0b4c73e512e784aa2e37cbc9736a13889549e4382c67fd07fa2fa5d780b",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "tojson(user)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [tojson(user)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "{\"name\":\"shariya\",\"level\":9}"
+   ],
+   "memory": {},
+   "proof": "8433f8977788e8868ae5651e4327a1c316c7336307a7ee7e03d05e5f7599385a",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "fromjson('{\"a\": 1}')",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [fromjson('{\"a\": 1}')]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "{\"a\":1}"
+   ],
+   "memory": {},
+   "proof": "bf2b5ba48133c6405f8494b1cd7649febb41a8c24a5ae09dad6b79429a5b9873",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "substr(\"jerusalem\", 0, 3)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [substr(\"jerusalem\", 0, 3)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "jer"
+   ],
+   "memory": {},
+   "proof": "85e7db0b4976cb167211d40eb664999c6288f369d0df32355706bce90f2a6b78",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "indexof(\"jerusalem\", \"sale\")",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [indexof(\"jerusalem\", \"sale\")]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4"
+   ],
+   "memory": {},
+   "proof": "c0839703fc6cab0fb1388147817c9412070bda11a84db9b9a2dc5cefb5b63d16",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "charat(\"jerusalem\", 0)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [charat(\"jerusalem\", 0)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "j"
+   ],
+   "memory": {},
+   "proof": "b52efcff5e8e7803b374fdc24ef7dfa075dbd652c37b8b47ab6198c81a33a0b0",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "chr(65)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [chr(65)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "A"
+   ],
+   "memory": {},
+   "proof": "74222d1c8df06607c9fc47065903cb3cf8b9e7929511be1e72759d9e1ee45f20",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "codeat(\"jerusalem\", 0)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [codeat(\"jerusalem\", 0)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "106"
+   ],
+   "memory": {},
+   "proof": "43a96de1082995b5b65c6b55f314aa01d0d3883f5c43f3cca77846fb083289f7",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "pow(9, 0.5)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [pow(9, 0.5)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3"
+   ],
+   "memory": {},
+   "proof": "ae5dbc50427f1b11d99b1f8c07b8b188c4d58e5866fe61b9ae0f1409d7d603bd",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "expr": "sqrt(2)",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 70, 85, 92, 60]\nRECORD [user = name: \"shariya\", level: 9]\nPRINT [sqrt(2)]\nREPORT [ledger, proof]",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "1.4142135623730951"
+   ],
+   "memory": {},
+   "proof": "d3ceceebf1bd8f577018d99cc9c7cf85e66467517d8cea18b6145324593e12d8",
+   "steps": 7,
+   "traceValid": true
+  }
+ ],
+ "programs": [
+  {
+   "name": "else-branch",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nSET [x = 3]\nWHEN [x > 5]\nPRINT [\"big\"]\nELSE\nPRINT [\"small\"]\nEND\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "small"
+   ],
+   "memory": {
+    "x": "3"
+   },
+   "proof": "41efeb90ecb30a938f21b77457ed6122d0d967b84c997c6e82e89c235d7f19f4",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "nested-loop",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nSET [t = 0]\nLOOP [i from 1 to 3]\nLOOP [j from 1 to 3]\nSET [t = t + i * j]\nEND\nEND\nPRINT [t]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "36"
+   ],
+   "memory": {
+    "t": "36"
+   },
+   "proof": "acc4316563e4dc34dd5fa7de9bbc26a873eba4c9bf4af676708b1052b6d1cfb5",
+   "steps": 43,
+   "traceValid": true
+  },
+  {
+   "name": "closure",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nSET [base = 100]\nFN [addbase n]\nRETURN [base + n]\nEND\nSET [base = 200]\nPRINT [addbase(1)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "201"
+   ],
+   "memory": {
+    "base": "200"
+   },
+   "proof": "469fd4a93027ea06ad87df9dbc091e2a37f33e7abaa23bb9866b05eb3ffa2701",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "name": "shadow-builtin",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nFN [sum a b]\nRETURN [a + b]\nEND\nPRINT [sum(20, 22)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "42"
+   ],
+   "memory": {},
+   "proof": "33b50771f3337ea888ac13f73f02f06c226780bf3342c529a49e4a4ca6e14d56",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "name": "record-field",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nRECORD [p = x: 3, y: 4]\nPRINT [p.x + p.y]\nSETF [p, x, 10]\nPRINT [p]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "7",
+    "{\"x\":10,\"y\":4}"
+   ],
+   "memory": {},
+   "proof": "ed37b9b68bffede3a9913ecbf3739e0250a94462ba7eb3585f417020b7bab358",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "list-mutate",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 1, 2]\nPUSH [xs, 3]\nSETAT [xs, 0, 9]\nPRINT [xs]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "[9,2,3]"
+   ],
+   "memory": {},
+   "proof": "ebc779bf7a71ae5615bf77930735ccbfd3dc7e9457e33fa0cd82dd8bf92de928",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "string-concat",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [\"n=\" + 42]\nPRINT [\"a\" + true]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "n=42",
+    "atrue"
+   ],
+   "memory": {},
+   "proof": "158d60a7994652e9003e1b72a7bbb8ce9a8458c60faeb1078a7178c7cd3e581d",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "bool-logic",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [1 < 2 && 3 > 2]\nPRINT [false || 0]\nPRINT [!0]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "true",
+    "false",
+    "true"
+   ],
+   "memory": {},
+   "proof": "5c333f0566b8ef2dd7904c4faeed4f0f0abe0ff7fa3625fd547bad49e5c23a5c",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "name": "verify-last",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [42]\nVERIFY [last == 42]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "42"
+   ],
+   "memory": {},
+   "proof": "76524b2df29a216b4f8b309b12eb0af2c86d5ab07f261dbab01112fdd2b4fc27",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "verify-contains",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [\"hello proof\"]\nVERIFY [contains: proof]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "hello proof"
+   ],
+   "memory": {},
+   "proof": "433ba3b91b78102cb5c3ce049e27dcad3e8f9df31dba5d2c34ecf32b20babab3",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "verify-fail",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nVERIFY [1 == 2]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "VERIFY failed: last=null",
+   "outputText": [],
+   "memory": {},
+   "proof": "70bd947a7efb61a12019e3ad1b5a961eb91fdf3212a97e62cc8439685c6d5b12",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "div-zero",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [1 / 0]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "division by zero",
+   "outputText": [],
+   "memory": {},
+   "proof": "161be4a0fc0db826bacce800ada2c018a63df06b05490590bf2e16ad87fce347",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "mod-zero",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [1 % 0]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "modulo by zero",
+   "outputText": [],
+   "memory": {},
+   "proof": "c20586e228fe3737b10a645e46a987946b80eed8eefcb4b305082de538d3f4df",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "unknown-var",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [nope]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "unknown variable nope",
+   "outputText": [],
+   "memory": {},
+   "proof": "fb01b79378b5864c51b9ec4da0201e5a56247882fff383b89b2fdc70727be9b6",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "arity",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nFN [f a]\nRETURN [a]\nEND\nPRINT [f(1, 2)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "f expects 1 args, got 2",
+   "outputText": [],
+   "memory": {},
+   "proof": "1a7c7de7d7abe01bc53a61df3f1cac8d72e2ae4c140608821c5404221e27a136",
+   "steps": 5,
+   "traceValid": true
+  },
+  {
+   "name": "not-callable",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nSET [x = 3]\nPRINT [x(1)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "not callable: x",
+   "outputText": [],
+   "memory": {
+    "x": "3"
+   },
+   "proof": "09d9a3eb7f971a15b7b25758e70a1d91d5206dcc1dca1ddd1196aa1a6817e734",
+   "steps": 5,
+   "traceValid": true
+  },
+  {
+   "name": "type-error",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [\"a\" - 1]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "- needs numbers, got string - number",
+   "outputText": [],
+   "memory": {},
+   "proof": "4549b9bdc2b259ae943ce1102fa936ecbf457918463c0912a78c54257c65268e",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "index-oob",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs = 1, 2]\nPRINT [get(xs, 5)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "index 5 out of bounds len 2",
+   "outputText": [],
+   "memory": {},
+   "proof": "8fc9fe4ec8db5618b5903023f3c1771db38e36b95b17bfbc4893bacb3ad38b71",
+   "steps": 5,
+   "traceValid": true
+  },
+  {
+   "name": "remember-link",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nREMEMBER [city: cumilla]\nLINK [city = town]\nPRINT [\"done\"]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "done"
+   ],
+   "memory": {
+    "city": "cumilla",
+    "town": "cumilla"
+   },
+   "proof": "2af6c8f09193937ef8fbe92c7ba554ee9ef56f019462c53da3a88963a1c2bd5e",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "name": "ask",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nASK [which one]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "WAITING",
+   "reason": "which one",
+   "outputText": [],
+   "memory": {},
+   "proof": "266aed3846016b71aaa253235bc2fc6e5360dcd0b0b0e5aae9ebd2c3ed4ecb56",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "stop",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete]\nPRINT [1]\nSTOP [halt]",
+   "modules": {},
+   "status": "STOPPED",
+   "reason": null,
+   "outputText": [
+    "1"
+   ],
+   "memory": {},
+   "proof": "746afece2317e27151ae5e67c55faf328ad17244cf3503d478738e864ed4ff6b",
+   "steps": 5,
+   "traceValid": true
+  },
+  {
+   "name": "repair-detention",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nACT [delete: old]\nVERIFY [1 == 1]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "REPAIR",
+   "reason": "detention violation: ACT touches held [delete]",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "name": "act-unregistered",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nACT [compile: demo]\nVERIFY [1 == 1]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "unregistered tool compile",
+   "outputText": [],
+   "memory": {},
+   "proof": "749ecd244ed4bbdb5c9927b33172e42ec1c2fecff10a078cf0e926b9e93eeeae",
+   "steps": 4,
+   "traceValid": true
+  },
+  {
+   "name": "import-mathx",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [mathx]\nPRINT [mathx.double(21)]\nREPORT [ledger, proof]",
+   "modules": {
+    "mathx": "MODULE [mathx]\nFN [double n]\nRETURN [n * 2]\nEND\nEND\n"
+   },
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "42"
+   ],
+   "memory": {},
+   "proof": "6049fe8c47178b3e42ed0f11f79e406f6cef7ce92166f7147f57dacc7be06a7c",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "import-notfound",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [nosuchmod]\nPRINT [1]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "import not found nosuchmod",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "name": "import-cycle",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [cyclea]\nPRINT [1]\nREPORT [ledger, proof]",
+   "modules": {
+    "cyclea": "IMPORT [cycleb]\nMODULE [cyclea]\nFN [f]\nRETURN [1]\nEND\nEND\n",
+    "cycleb": "IMPORT [cyclea]\nMODULE [cycleb]\nFN [g]\nRETURN [2]\nEND\nEND\n"
+   },
+   "status": "FAIL",
+   "reason": "import cycle cyclea",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "name": "import-print-detained",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [evilprint]\nPRINT [1]\nREPORT [ledger, proof]",
+   "modules": {
+    "evilprint": "PRINT [1]\n"
+   },
+   "status": "FAIL",
+   "reason": "import evilprint is declaration-only: PRINT detained",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "name": "import-act-detained",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nIMPORT [evilact]\nPRINT [1]\nREPORT [ledger, proof]",
+   "modules": {
+    "evilact": "MODULE [evilact]\nFN [go]\nRETURN [1]\nEND\nEND\nACT [send: x]\n"
+   },
+   "status": "FAIL",
+   "reason": "import evilact cannot act: ACT detained",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "name": "float-format",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [1 / 3]\nPRINT [0.1 + 0.2]\nPRINT [1000000 * 1000000]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0.3333333333333333",
+    "0.30000000000000004",
+    "1000000000000"
+   ],
+   "memory": {},
+   "proof": "58b831b5f2bb7cf1ceb315a9a13059c443efafeb902a7cb482294056630c94f3",
+   "steps": 7,
+   "traceValid": true
+  },
+  {
+   "name": "neg-mod",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nPRINT [(0 - 7) % 3]\nPRINT [7 % (0 - 3)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "-1",
+    "1"
+   ],
+   "memory": {},
+   "proof": "3aaa9c8bd58a75683cca1cd6ef1b75bedf0f585d4ef3d4bb52e16c58b490c883",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "recursion",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nFN [fact n]\nWHEN [n <= 1]\nRETURN [1]\nEND\nRETURN [n * fact(n - 1)]\nEND\nPRINT [fact(10)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "3628800"
+   ],
+   "memory": {},
+   "proof": "3dd3b5e623e451e85de5cfffca232c7bfca0c8e525309b005a410265460cd12c",
+   "steps": 26,
+   "traceValid": true
+  },
+  {
+   "name": "while-loop",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nSET [i = 0]\nSET [t = 0]\nLOOP [while i < 5]\nSET [t = t + i]\nSET [i = i + 1]\nEND\nPRINT [t]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "10"
+   ],
+   "memory": {
+    "i": "5",
+    "t": "10"
+   },
+   "proof": "32dc32428444748880c8cb075c1785ea0e7a8851ec19f22cabde38eb9bc4d7de",
+   "steps": 28,
+   "traceValid": true
+  },
+  {
+   "name": "module-conditional-fn",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nMODULE [m]\nWHEN [1 < 2]\nFN [f]\nRETURN [7]\nEND\nEND\nEND\nPRINT [m.f()]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "7"
+   ],
+   "memory": {},
+   "proof": "47ee8bf532bfaed85ce073275eb546e13e8e1d8ed99e56cf7d365fb357f52932",
+   "steps": 10,
+   "traceValid": true
+  },
+  {
+   "name": "interface",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nINTERFACE [Shape = area: number]\nPRINT [\"ok\"]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "ok"
+   ],
+   "memory": {},
+   "proof": "25e23b010828bb41bfe53c02007f3b22c8b4309cf806aa5056b31636dd7346a6",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "cost-context",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nCONTEXT [demo]\nTARGET [PRINT words]\nCOST [max 5]\nPRINT [\"ok\"]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "ok"
+   ],
+   "memory": {},
+   "proof": "d1016f1a7787282b571a438917b602ca4007dc5dd76a94679a68f45408bc863b",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "predict-no-jepa",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nCONTEXT [demo]\nTARGET [PRINT words]\nPREDICT [target]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "FAIL",
+   "reason": "JEPA verbs need a trained JEPA injected into runtime",
+   "outputText": [],
+   "memory": {},
+   "proof": "721b1c70a9e7ef94c4e82bd83cc4a1fc06acc70d7347816555660ce4eff38c92",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "name": "empty-list",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nLIST [xs =]\nPRINT [len(xs)]\nPRINT [sum(xs)]\nPRINT [avg(xs)]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "0",
+    "0",
+    "NaN"
+   ],
+   "memory": {},
+   "proof": "60a5975c3a859a01fd491393b722a5a0be9db7bb691704ce28e40f4ac4cef740",
+   "steps": 8,
+   "traceValid": true
+  },
+  {
+   "name": "null-return",
+   "text": "ASL [creator: differential]\nGOAL [probe]\nHOLD [delete, spend, send]\nFN [f]\nSET [x = 1]\nEND\nPRINT [f()]\nREPORT [ledger, proof]",
+   "modules": {},
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "null"
+   ],
+   "memory": {},
+   "proof": "44de2b2649913160995224219ef8042ba3c1c23d7b0315bf796e3ff6a3d44bc3",
+   "steps": 7,
+   "traceValid": true
+  }
+ ],
+ "files": [
+  {
+   "file": "examples/program.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "sum and fib correct",
+    "55",
+    "610"
+   ],
+   "memory": {
+    "total": "55",
+    "f": "610"
+   },
+   "proof": "ae9e709b6f64eee639b3f2fb3682a6b23063be8dcc65a36013a7ef5e40f1e1f0",
+   "steps": 3990,
+   "traceValid": true
+  },
+  {
+   "file": "examples/stdlib.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "100",
+    "12",
+    "55",
+    "2",
+    "76.75",
+    "JERUSALEM!",
+    "60-70-85-92"
+   ],
+   "memory": {},
+   "proof": "54d1b7fab78dcda25140079354c84d684ace3f705d76741fb7cead63c85fd1af",
+   "steps": 103,
+   "traceValid": true
+  },
+  {
+   "file": "examples/data.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4",
+    "312",
+    "60-75-85-92",
+    "10",
+    "{\"name\":\"shariya\",\"level\":10}"
+   ],
+   "memory": {},
+   "proof": "283e6a2e7e5bd1237a3d9d08376c24371820918ac8a87d3329a92fd40b6f868e",
+   "steps": 15,
+   "traceValid": true
+  },
+  {
+   "file": "examples/packages.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "42",
+    "42",
+    "600",
+    "630"
+   ],
+   "memory": {},
+   "proof": "f717bc38dbc21848e04d1bdb917b0f6ea41afb6270b1e418b0bfbc4bf4010ae8",
+   "steps": 20,
+   "traceValid": true
+  },
+  {
+   "file": "examples/detention-refused.jerusalem",
+   "status": "REPAIR",
+   "reason": "detention violation: ACT touches held [delete]",
+   "outputText": [],
+   "memory": {},
+   "proof": null,
+   "steps": 0,
+   "traceValid": false
+  },
+  {
+   "file": "examples/cookbook/countdown-sum.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "5050"
+   ],
+   "memory": {
+    "total": "5050"
+   },
+   "proof": "4e783efbfe91a9bd7e4eb083fd4f92b686ff10ff50f499c29831e9e9ecc304ad",
+   "steps": 308,
+   "traceValid": true
+  },
+  {
+   "file": "examples/cookbook/grade-report.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "76.75",
+    "2",
+    "60-70-85-92"
+   ],
+   "memory": {},
+   "proof": "515dbd0939b5f04ee79b824e1253a4ad085e19b5c44d804ecaec45e9fa0e7f07",
+   "steps": 50,
+   "traceValid": true
+  },
+  {
+   "file": "examples/cookbook/shop-total.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "567"
+   ],
+   "memory": {
+    "line": "600",
+    "disc": "540",
+    "taxed": "567"
+   },
+   "proof": "f8a84f0573de541a2a20e0551f6d9c42b9f12ed95c01f75eacb14ca4fc9f1616",
+   "steps": 22,
+   "traceValid": true
+  },
+  {
+   "file": "examples/cookbook/text-shout.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "JERUSALEM!"
+   ],
+   "memory": {},
+   "proof": "fafcd28d46a1f86ef7fa4373aab742f721b13b59b1a5b244aa8f8af341103548",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/01-hello-proof.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "hello, proof"
+   ],
+   "memory": {},
+   "proof": "37e429e4051252fd5b4a32982ba875ccab607c459c15f78892f69b857f06305e",
+   "steps": 6,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/02-compute.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "55",
+    "610"
+   ],
+   "memory": {
+    "total": "55"
+   },
+   "proof": "27cdded63f7653047135bd922fabaa00e5baccc7d66cde20bb40db56fd507f81",
+   "steps": 3986,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/03-data.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "4",
+    "307",
+    "9"
+   ],
+   "memory": {},
+   "proof": "7ead92c8e3c0900bc79121359d35c4a2fd773a1763851ad64119c0e1baf8c662",
+   "steps": 11,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/04-stdlib.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "12",
+    "2"
+   ],
+   "memory": {},
+   "proof": "247dd1a2ee9a9fd1d26c8e960ccd9df939bc19ced4766fa4e3940a3432742410",
+   "steps": 58,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/05-detention.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "600"
+   ],
+   "memory": {
+    "price": "200",
+    "qty": "3"
+   },
+   "proof": "0b3374e4c85a62d24c90fc79a2b7e04bd77c8b1ecf5250aed4461d72e5c374e4",
+   "steps": 9,
+   "traceValid": true
+  },
+  {
+   "file": "tutorials/06-packages.jerusalem",
+   "status": "DONE",
+   "reason": null,
+   "outputText": [
+    "42",
+    "630"
+   ],
+   "memory": {},
+   "proof": "3737b4d0157371638a3205acd6aa60a34baa83525e7577d869184bec8740dd51",
+   "steps": 16,
+   "traceValid": true
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+MODULE [year]
+FN [days years]
+RETURN [years*365]
+END
+END

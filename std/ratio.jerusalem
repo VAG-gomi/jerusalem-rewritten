@@ -1,0 +1,11 @@
+MODULE [ratio]
+FN [half x]
+RETURN [x / 2]
+END
+FN [double x]
+RETURN [x * 2]
+END
+FN [triple x]
+RETURN [x * 3]
+END
+END

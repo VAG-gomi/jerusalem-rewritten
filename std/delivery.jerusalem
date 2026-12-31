@@ -1,0 +1,11 @@
+MODULE [delivery]
+FN [fee distance]
+RETURN [distance * 10]
+END
+FN [eta distance speed]
+RETURN [distance / speed]
+END
+FN [free_over total limit]
+RETURN [total - limit]
+END
+END

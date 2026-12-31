@@ -1,0 +1,8 @@
+MODULE [time]
+FN [minutes hours]
+RETURN [hours * 60]
+END
+FN [seconds minutes]
+RETURN [minutes * 60]
+END
+END

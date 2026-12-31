@@ -1,0 +1,1898 @@
+// Serial 1-3 organ: bracket-program executor (oracle runtime.mjs +
+// expr.mjs + builtins.mjs semantics) in pure Blood/Wasm. Before this
+// organ, bracket programs validated/narrated but never executed in
+// the rewritten engine, so std modules, tutorials, examples and
+// packages could not run. Host only supplies file bytes as a
+// modules map; validate gate, import declaration-only/cannot-act,
+// detention, execution and hash-chained proof trace are Blood.
+//
+// Named bounds (not hidden): no host tools are registered in the
+// pure engine, so ACT/DELEGATE detain as unregistered after the
+// held-name check (oracle with no tools behaves the same); JEPA
+// verbs PREDICT/ROLLOUT/ENERGY fail as oracle-without-jepa (JEPA
+// organ is the separate `jepa` command); call-depth cap 400
+// (Wasm stack) vs oracle 50000, fail-closed same message shape;
+// upper/lower ASCII fold (oracle Unicode); text index builtins
+// (tlen/indexof/charat/substr/codeat/chr) are codepoint-consistent
+// (oracle JS is UTF-16 units for astral text — named deviation,
+// silent surrogate corruption refused); chr out of range fails;
+// fromjson bounded JSON (unsafe integers refused, oracle accepts)
+// and its parse-error text differs; tojson/display circular
+// handling matches oracle displayValue.
+namespace jerusalem
+
+pub enum PVal {
+    PNull,
+    PBool(bool),
+    PNum(f64),
+    PStr(str),
+    PList(u64),
+    PRecord(u64),
+    PFn(u64),
+    PBuiltin(str),
+}
+pub struct PPair { k: str, v: PVal }
+pub enum PCell {
+    CList(Vec<PVal>),
+    CRecord(Vec<PPair>),
+}
+pub struct PBinding { name: str, val: PVal }
+pub struct PEnv { parent: i64, vars: Vec<PBinding> }
+pub struct PFnDef {
+    name: str,
+    params: Vec<str>,
+    start: u64,
+    end: u64,
+    closure: u64,
+}
+pub struct PTrace {
+    i: u64,
+    head: str,
+    frame: str,
+    result: str,
+    has_result: bool,
+    prev: str,
+    hash: str,
+}
+pub struct PLoop {
+    pc: u64,
+    kind: str,
+    var_name: str,
+    cur: f64,
+    endv: f64,
+    expr: str,
+}
+pub struct Prog {
+    lines: Vec<AgentLine>,
+    match_of: Vec<i64>,
+    else_of: Vec<i64>,
+    heap: Vec<PCell>,
+    envs: Vec<PEnv>,
+    fns: Vec<PFnDef>,
+    steps: u64,
+    max_steps: u64,
+    depth: u64,
+    output: Vec<PVal>,
+    trace: Vec<PTrace>,
+    prev: str,
+    status: str,
+    reason: str,
+    has_reason: bool,
+    last: PVal,
+    memory: Vec<PPair>,
+    links: Vec<PPair>,
+    held: Vec<str>,
+}
+pub enum PSignal { SNone, SReturn(PVal), SHalt }
+
+pub fn p_type(v: PVal) -> str {
+    match v {
+        .PNull => "null",
+        .PBool(_) => "boolean",
+        .PNum(_) => "number",
+        .PStr(_) => "string",
+        .PList(_) => "list",
+        .PRecord(_) => "object",
+        .PFn(_) => "function",
+        .PBuiltin(_) => "function",
+    }
+}
+pub fn p_truthy(v: PVal) -> bool {
+    match v {
+        .PNull => false,
+        .PBool(b) => b,
+        .PNum(n) => n != 0.0 && n == n,
+        .PStr(s) => s.len() > 0,
+        _ => true,
+    }
+}
+pub fn p_num_str(x: f64) -> str {
+    if x != x { return "NaN" }
+    if x == 1.0 / 0.0 { return "Infinity" }
+    if x == -1.0 / 0.0 { return "-Infinity" }
+    js_number_str(x)
+}
+// JS String(v) for scalars; list joins with commas (null -> "").
+pub fn p_shown(mut rt: Prog, v: PVal) -> str {
+    match v {
+        .PNull => "null",
+        .PBool(b) => if b { "true" } else { "false" },
+        .PNum(n) => p_num_str(n),
+        .PStr(s) => s.clone(),
+        .PList(id) => {
+            let parts: Vec<str> = []
+            match rt.heap[id].clone() {
+                .CList(items) => {
+                    for it in items {
+                        match it.clone() {
+                            .PNull => parts.push(""),
+                            _ => parts.push(p_shown(mut rt, it)),
+                        }
+                    }
+                }
+                _ => {}
+            }
+            join_strs(parts, ",")
+        }
+        .PRecord(_) => "[object Object]",
+        .PFn(_) => "<function>",
+        .PBuiltin(_) => "<function>",
+    }
+}
+// Oracle displayValue: function -> <function>; object -> JSON with
+// function/circular placeholders; else String(v).
+pub fn p_display(mut rt: Prog, v: PVal) -> str {
+    match v {
+        .PFn(_) => "<function>",
+        .PBuiltin(_) => "<function>",
+        .PList(_) => p_display_json(mut rt, v, []),
+        .PRecord(_) => p_display_json(mut rt, v, []),
+        _ => p_shown(mut rt, v),
+    }
+}
+pub fn p_display_json(mut rt: Prog, v: PVal, seen: Vec<u64>) -> str {
+    match v {
+        .PFn(_) => json_escape("<function>"),
+        .PBuiltin(_) => json_escape("<function>"),
+        .PList(id) => {
+            if contains_u64(seen.clone(), id) {
+                return json_escape("<circular>")
+            }
+            let seen2 = seen.clone()
+            seen2.push(id)
+            let out: str = "["
+            match rt.heap[id].clone() {
+                .CList(items) => {
+                    for i in 0..items.len() {
+                        if i > 0 { out.push(",") }
+                        out.push(p_display_json(mut rt,
+                            items[i].clone(), seen2.clone()))
+                    }
+                }
+                _ => {}
+            }
+            out.push("]")
+            out
+        }
+        .PRecord(id) => {
+            if contains_u64(seen.clone(), id) {
+                return json_escape("<circular>")
+            }
+            let seen2 = seen.clone()
+            seen2.push(id)
+            let pairs: Vec<PPair> = []
+            match rt.heap[id].clone() {
+                .CRecord(ps) => pairs = ps.clone(),
+                _ => {}
+            }
+            // JS own-property order via stringify_json on a JVal
+            // shell is wrong for nested placeholders; render here
+            // in insertion order with int keys first (oracle JSON).
+            let ordered = p_order_pairs(pairs)
+            let out: str = "{"
+            for i in 0..ordered.len() {
+                if i > 0 { out.push(",") }
+                out.push(json_escape(ordered[i].k))
+                out.push(":")
+                out.push(p_display_json(mut rt,
+                    ordered[i].v.clone(), seen2.clone()))
+            }
+            out.push("}")
+            out
+        }
+        .PNull => "null",
+        .PBool(b) => if b { "true" } else { "false" },
+        .PNum(n) => {
+            if std.f64.is_finite(n) { js_number_str(n) } else { "null" }
+        }
+        .PStr(s) => json_escape(s),
+    }
+}
+pub fn p_order_pairs(pairs: Vec<PPair>) -> Vec<PPair> {
+    let ints: Vec<PPair> = []
+    let rest: Vec<PPair> = []
+    for p in pairs {
+        if is_int_key(p.k) { ints.push(p.clone()) }
+        else { rest.push(p.clone()) }
+    }
+    let i: u64 = 1
+    while i < ints.len() {
+        let j = i
+        while j > 0
+            && int_key_val(ints[j - 1].k) > int_key_val(ints[j].k) {
+            let tmp = ints[j - 1].clone()
+            ints[j - 1] = ints[j].clone()
+            ints[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    for p in rest { ints.push(p.clone()) }
+    ints
+}
+// JS Number(v) coercion (builtins numeric path).
+pub fn p_number(mut rt: Prog, v: PVal) -> f64 {
+    match v {
+        .PNum(n) => n,
+        .PBool(b) => if b { 1.0 } else { 0.0 },
+        .PNull => 0.0,
+        .PStr(s) => agent_js_number(s),
+        .PList(_) => agent_js_number(p_shown(mut rt, v)),
+        _ => 0.0 / 0.0,
+    }
+}
+pub fn p_need_str(mut rt: Prog, v: PVal, name: str) -> str fails { Err } {
+    match v {
+        .PStr(_) => p_shown(mut rt, v),
+        .PNum(_) => p_shown(mut rt, v),
+        .PBool(_) => p_shown(mut rt, v),
+        _ => fail .Msg("$name needs a string, got ${p_type(v)}"),
+    }
+}
+pub fn p_new_list(mut rt: Prog, items: Vec<PVal>) -> PVal {
+    rt.heap.push(.CList(items.clone()))
+    .PList(rt.heap.len() - 1)
+}
+pub fn p_new_record(mut rt: Prog, pairs: Vec<PPair>) -> PVal {
+    rt.heap.push(.CRecord(pairs.clone()))
+    .PRecord(rt.heap.len() - 1)
+}
+pub fn p_list_items(mut rt: Prog, v: PVal, name: str)
+    -> Vec<PVal> fails { Err } {
+    match v {
+        .PList(id) => match rt.heap[id].clone() {
+            .CList(items) => items.clone(),
+            _ => fail .Msg("$name needs a list"),
+        },
+        _ => fail .Msg("$name needs a list"),
+    }
+}
+pub fn p_record_pairs(mut rt: Prog, v: PVal) -> Vec<PPair> {
+    match v {
+        .PRecord(id) => match rt.heap[id].clone() {
+            .CRecord(ps) => ps.clone(),
+            _ => [],
+        },
+        _ => [],
+    }
+}
+pub fn p_field(mut rt: Prog, v: PVal, name: str) -> PVal fails { Err } {
+    match v {
+        .PRecord(_) => {
+            for p in p_record_pairs(mut rt, v) {
+                if p.k == name { return p.v.clone() }
+            }
+            fail .Msg("no field $name")
+        }
+        _ => fail .Msg("field access .$name needs a record"),
+    }
+}
+pub fn p_set_field(mut rt: Prog, id: u64, name: str, val: PVal) {
+    match rt.heap[id].clone() {
+        .CRecord(ps) => {
+            let out = ps.clone()
+            let done = false
+            for i in 0..out.len() {
+                if out[i].k == name {
+                    out[i].v = val.clone()
+                    done = true
+                }
+            }
+            if !done {
+                out.push(PPair { k: name.clone(), v: val.clone() })
+            }
+            rt.heap[id] = .CRecord(out)
+        }
+        _ => {}
+    }
+}
+// Env arena: lexical scopes, SET writes current frame only.
+pub fn p_env_new(mut rt: Prog, parent: i64) -> u64 {
+    rt.envs.push(PEnv { parent: parent, vars: [] })
+    rt.envs.len() - 1
+}
+pub fn p_env_has(mut rt: Prog, env: u64, name: str) -> bool {
+    let cur: i64 = env.to_i64()
+    while cur >= 0 {
+        for b in rt.envs[cur.to_u64()].vars.clone() {
+            if b.name == name { return true }
+        }
+        cur = rt.envs[cur.to_u64()].parent
+    }
+    expr_builtin_arity(name) >= 0
+}
+pub fn p_env_get(mut rt: Prog, env: u64, name: str)
+    -> PVal fails { Err } {
+    let cur: i64 = env.to_i64()
+    while cur >= 0 {
+        for b in rt.envs[cur.to_u64()].vars.clone() {
+            if b.name == name { return b.val.clone() }
+        }
+        cur = rt.envs[cur.to_u64()].parent
+    }
+    if expr_builtin_arity(name) >= 0 {
+        return .PBuiltin(name.clone())
+    }
+    fail .Msg("unknown variable $name")
+}
+pub fn p_env_set(mut rt: Prog, env: u64, name: str, val: PVal) {
+    let vars = rt.envs[env].vars.clone()
+    let done = false
+    for i in 0..vars.len() {
+        if vars[i].name == name {
+            vars[i].val = val.clone()
+            done = true
+        }
+    }
+    if !done {
+        vars.push(PBinding { name: name.clone(), val: val.clone() })
+    }
+    rt.envs[env].vars = vars
+}
+pub fn p_record(mut rt: Prog, head: str, frame: str,
+                result: str, has_result: bool) {
+    let i = rt.trace.len()
+    let res = if has_result { result.clone() } else { "" }
+    let hash = sha256_str("${rt.prev}|$i|$head|$frame|$res")
+    rt.trace.push(PTrace {
+        i: i, head: head.clone(), frame: frame.clone(),
+        result: result.clone(), has_result: has_result,
+        prev: rt.prev.clone(), hash: hash.clone(),
+    })
+    rt.prev = hash
+}
+
+// ---- expression evaluator (oracle expr.mjs) ----
+pub fn p_callee_name(n: ExprNode) -> str {
+    if n.kind == "var" { return n.name.clone() }
+    if n.kind == "field" {
+        return "${p_callee_name(n.kids[0].clone())}.${n.name}"
+    }
+    ""
+}
+pub fn p_resolve_callee(mut rt: Prog, n: ExprNode, env: u64)
+    -> PVal fails { Err } {
+    if n.kind == "var" {
+        return p_env_get(mut rt, env, n.name.clone())?
+    }
+    if n.kind == "field" {
+        let obj = p_resolve_callee(mut rt, n.kids[0].clone(), env)?
+        return p_field(mut rt, obj, n.name.clone())?
+    }
+    fail .Msg("not callable")
+}
+pub fn p_eval(mut rt: Prog, n: ExprNode, env: u64)
+    -> PVal fails { Err } {
+    match n.kind {
+        "litnum" => .PNum(std.num.parse_f64(n.name) ?? (0.0 / 0.0)),
+        "litstr" => .PStr(n.name.clone()),
+        "litbool" => .PBool(n.name == "true"),
+        "var" => p_env_get(mut rt, env, n.name.clone())?,
+        "field" => {
+            let obj = p_eval(mut rt, n.kids[0].clone(), env)?
+            p_field(mut rt, obj, n.name.clone())?
+        }
+        "call" => {
+            // resolve before argument evaluation (oracle order)
+            let callee_node = n.kids[0].clone()
+            let callee = p_resolve_callee(mut rt, callee_node.clone(),
+                env)?
+            let display = p_callee_name(callee_node)
+            let args: Vec<PVal> = []
+            for i in 1..n.kids.len() {
+                args.push(p_eval(mut rt, n.kids[i].clone(), env)?)
+            }
+            p_invoke(mut rt, callee, args, display)?
+        }
+        "neg" => {
+            let v = p_eval(mut rt, n.kids[0].clone(), env)?
+            match v {
+                .PNum(x) => .PNum(0.0 - x),
+                _ => fail .Msg(
+                    "unary - needs a number, got ${p_type(v)}"),
+            }
+        }
+        "not" => {
+            let v = p_eval(mut rt, n.kids[0].clone(), env)?
+            .PBool(!p_truthy(v))
+        }
+        "bin" => {
+            if n.name == "&&" {
+                let l = p_eval(mut rt, n.kids[0].clone(), env)?
+                if !p_truthy(l) { return .PBool(false) }
+                let r = p_eval(mut rt, n.kids[1].clone(), env)?
+                return .PBool(p_truthy(r))
+            }
+            if n.name == "||" {
+                let l = p_eval(mut rt, n.kids[0].clone(), env)?
+                if p_truthy(l) { return .PBool(true) }
+                let r = p_eval(mut rt, n.kids[1].clone(), env)?
+                return .PBool(p_truthy(r))
+            }
+            let l = p_eval(mut rt, n.kids[0].clone(), env)?
+            let r = p_eval(mut rt, n.kids[1].clone(), env)?
+            p_binary(mut rt, n.name.clone(), l, r)?
+        }
+        _ => fail .Msg("bad expression node ${n.kind}"),
+    }
+}
+pub fn p_strict_eq(l: PVal, r: PVal) -> bool {
+    match l {
+        .PNull => match r { .PNull => true, _ => false },
+        .PBool(a) => match r {
+            .PBool(b) => a == b, _ => false,
+        },
+        .PNum(a) => match r {
+            .PNum(b) => a == b, _ => false,
+        },
+        .PStr(a) => match r {
+            .PStr(b) => a == b, _ => false,
+        },
+        .PList(a) => match r {
+            .PList(b) => a == b, _ => false,
+        },
+        .PRecord(a) => match r {
+            .PRecord(b) => a == b, _ => false,
+        },
+        .PFn(a) => match r {
+            .PFn(b) => a == b, _ => false,
+        },
+        .PBuiltin(a) => match r {
+            .PBuiltin(b) => a == b, _ => false,
+        },
+    }
+}
+pub fn p_binary(mut rt: Prog, op: str, l: PVal, r: PVal)
+    -> PVal fails { Err } {
+    if op == "+" {
+        match l.clone() {
+            .PNum(a) => match r.clone() {
+                .PNum(b) => return .PNum(a + b),
+                _ => {}
+            },
+            _ => {}
+        }
+        let lok = match l.clone() {
+            .PStr(_) => true, .PNum(_) => true,
+            .PBool(_) => true, _ => false,
+        }
+        let rok = match r.clone() {
+            .PStr(_) => true, .PNum(_) => true,
+            .PBool(_) => true, _ => false,
+        }
+        let either_str = match l.clone() {
+            .PStr(_) => true,
+            _ => match r.clone() { .PStr(_) => true, _ => false },
+        }
+        if either_str && lok && rok {
+            return .PStr("${p_shown(mut rt, l)}${p_shown(mut rt, r)}")
+        }
+        fail .Msg(
+            "+ needs numbers or string concatenation, got ${p_type(l)} + ${p_type(r)}")
+    }
+    if op == "-" || op == "*" || op == "/" || op == "%" {
+        let a: f64 = 0.0
+        let b: f64 = 0.0
+        match l.clone() {
+            .PNum(x) => a = x,
+            _ => fail .Msg(
+                "$op needs numbers, got ${p_type(l)} $op ${p_type(r)}"),
+        }
+        match r.clone() {
+            .PNum(x) => b = x,
+            _ => fail .Msg(
+                "$op needs numbers, got ${p_type(l)} $op ${p_type(r)}"),
+        }
+        if (op == "/" || op == "%") && b == 0.0 {
+            fail .Msg(if op == "/" {
+                "division by zero"
+            } else { "modulo by zero" })
+        }
+        if op == "-" { return .PNum(a - b) }
+        if op == "*" { return .PNum(a * b) }
+        if op == "/" { return .PNum(a / b) }
+        // JS remainder: sign of dividend
+        return .PNum(a - std.f64.trunc(a / b) * b)
+    }
+    if op == "==" { return .PBool(p_strict_eq(l, r)) }
+    if op == "!=" { return .PBool(!p_strict_eq(l, r)) }
+    // comparisons: two numbers or two strings
+    match l.clone() {
+        .PNum(a) => match r.clone() {
+            .PNum(b) => {
+                if op == "<" { return .PBool(a < b) }
+                if op == ">" { return .PBool(a > b) }
+                if op == "<=" { return .PBool(a <= b) }
+                return .PBool(a >= b)
+            }
+            _ => {}
+        },
+        .PStr(a) => match r.clone() {
+            .PStr(b) => {
+                // JS string order is UTF-16 code units
+                let c = utf16_cmp(a, b)
+                if op == "<" { return .PBool(c < 0) }
+                if op == ">" { return .PBool(c > 0) }
+                if op == "<=" { return .PBool(c <= 0) }
+                return .PBool(c >= 0)
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    fail .Msg(
+        "$op needs two numbers or two strings, got ${p_type(l)} $op ${p_type(r)}")
+}
+pub fn p_invoke(mut rt: Prog, callee: PVal, args: Vec<PVal>,
+                name: str) -> PVal fails { Err } {
+    match callee {
+        .PFn(id) => {
+            let def = rt.fns[id].clone()
+            if args.len() != def.params.len() {
+                fail .Msg(
+                    "$name expects ${def.params.len()} args, got ${args.len()}")
+            }
+            rt.depth += 1
+            if rt.depth > 400 {
+                rt.depth -= 1
+                fail .Msg(
+                    "call depth cap 400 exceeded (unbounded recursion?)")
+            }
+            let env = p_env_new(mut rt, def.closure.to_i64())
+            for i in 0..def.params.len() {
+                p_env_set(mut rt, env, def.params[i].clone(),
+                    args[i].clone())
+            }
+            let sig = p_exec_range(mut rt, def.start + 1, def.end,
+                env, -1)?
+            rt.depth -= 1
+            match sig {
+                .SReturn(v) => v,
+                .SHalt => fail .Msg("\u{1}halt"),
+                .SNone => .PNull,
+            }
+        }
+        .PBuiltin(bname) => {
+            let arity = expr_builtin_arity(bname)
+            if args.len().to_i64() != arity {
+                fail .Msg(
+                    "$name expects $arity args, got ${args.len()}")
+            }
+            p_builtin(mut rt, bname, args)?
+        }
+        _ => fail .Msg("not callable: $name"),
+    }
+}
+pub fn p_pow(a: f64, b: f64) -> f64 {
+    if b == 0.0 { return 1.0 }
+    if b == 0.5 {
+        if a < 0.0 { return 0.0 / 0.0 }
+        return std.f64.sqrt(a)
+    }
+    if b == -0.5 {
+        if a < 0.0 { return 0.0 / 0.0 }
+        return 1.0 / std.f64.sqrt(a)
+    }
+    if a == 1.0 { return 1.0 }
+    if std.f64.trunc(b) == b && std.f64.abs(b) <= 10000.0 {
+        let n = std.f64.abs(b)
+        let r: f64 = 1.0
+        let i: f64 = 0.0
+        while i < n { r = r * a; i += 1.0 }
+        if b < 0.0 { return 1.0 / r }
+        return r
+    }
+    if a < 0.0 { return 0.0 / 0.0 }
+    if a == 0.0 { return if b > 0.0 { 0.0 } else { 1.0 / 0.0 } }
+    std.f64.exp(b * std.f64.ln(a))
+}
+pub fn p_split_str(s: str, sep: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if sep == "" {
+        // JS splits UTF-16 units; codepoints here (named bound)
+        let i: u64 = 0
+        while i < s.len() {
+            let b = s.byte(i)
+            let clen: u64 = 1
+            if b >= 240u8 { clen = 4 }
+            else if b >= 224u8 { clen = 3 }
+            else if b >= 192u8 { clen = 2 }
+            if i + clen > s.len() { clen = s.len() - i }
+            out.push(str_slice(s, i, i + clen))
+            i += clen
+        }
+        return out
+    }
+    let pos: u64 = 0
+    loop {
+        let rest = str_slice(s, pos, s.len())
+        let at = find_sub(rest, sep)
+        if at < 0 {
+            out.push(rest)
+            return out
+        }
+        out.push(str_slice(s, pos, pos + at.to_u64()))
+        pos = pos + at.to_u64() + sep.len()
+    }
+}
+pub fn p_codepoints(s: str) -> Vec<str> {
+    p_split_str(s, "")
+}
+pub fn p_slice_index(x: f64, len: f64, count: u64) -> u64 {
+    if x != x { return 0 }
+    let t = std.f64.trunc(x)
+    if t < 0.0 {
+        let v = len + t
+        if v < 0.0 { return 0 }
+        return std.f64.to_u64(v)
+    }
+    if t > len { return count }
+    std.f64.to_u64(t)
+}
+pub fn p_key_ok(s: str) -> bool {
+    if s == "" || s.byte(0) < 97u8 || s.byte(0) > 122u8 {
+        return false
+    }
+    for i in 1..s.len() {
+        let c = s.byte(i)
+        if !(c >= 97u8 && c <= 122u8) && !is_digit_b(c)
+            && c != 95u8 && c != 45u8 {
+            return false
+        }
+    }
+    true
+}
+pub fn p_substr(s: str, a_in: f64, b_in: f64, has_b: bool) -> str {
+    // JS slice over UTF-16 units; codepoint index here equals
+    // UTF-16 index for BMP text (named bound for astral).
+    let chars = p_codepoints(s)
+    let len = chars.len().to_f64()
+    let from = p_slice_index(a_in, len, chars.len())
+    let to = if has_b {
+        p_slice_index(b_in, len, chars.len())
+    } else { chars.len() }
+    if to <= from { return "" }
+    let out: str = ""
+    for i in from..to { out.push(chars[i]) }
+    out
+}
+pub fn p_to_jval(mut rt: Prog, v: PVal, seen: Vec<u64>)
+    -> JVal fails { Err } {
+    match v {
+        .PNull => .Null,
+        .PBool(b) => .Bool(b),
+        .PNum(n) => jf64(n),
+        .PStr(s) => .Str(s.clone()),
+        .PFn(_) => fail .Msg(
+            "tojson needs a JSON value, got function"),
+        .PBuiltin(_) => fail .Msg(
+            "tojson needs a JSON value, got function"),
+        .PList(id) => {
+            if contains_u64(seen.clone(), id) {
+                fail .Msg("tojson needs a JSON-serializable value")
+            }
+            let seen2 = seen.clone()
+            seen2.push(id)
+            let out: Vec<JVal> = []
+            for it in p_list_items(mut rt, v, "tojson")? {
+                out.push(p_to_jval(mut rt, it, seen2.clone())?)
+            }
+            .Arr(out)
+        }
+        .PRecord(id) => {
+            if contains_u64(seen.clone(), id) {
+                fail .Msg("tojson needs a JSON-serializable value")
+            }
+            let seen2 = seen.clone()
+            seen2.push(id)
+            let out: Vec<JPair> = []
+            for p in p_record_pairs(mut rt, v) {
+                out.push(jp(p.k.clone(),
+                    p_to_jval(mut rt, p.v.clone(), seen2.clone())?))
+            }
+            .Obj(out)
+        }
+    }
+}
+pub fn p_from_jval(mut rt: Prog, v: JVal) -> PVal {
+    match v {
+        .Null => .PNull,
+        .Bool(b) => .PBool(b),
+        .Int(n) => .PNum(n.to_f64()),
+        .Float(s) => .PNum(std.num.parse_f64(s) ?? (0.0 / 0.0)),
+        .Str(s) => .PStr(s.clone()),
+        .Arr(items) => {
+            let out: Vec<PVal> = []
+            for it in items {
+                out.push(p_from_jval(mut rt, it.clone()))
+            }
+            p_new_list(mut rt, out)
+        }
+        .Obj(pairs) => {
+            let out: Vec<PPair> = []
+            for p in pairs {
+                out.push(PPair { k: p.k.clone(),
+                    v: p_from_jval(mut rt, p.v.clone()) })
+            }
+            p_new_record(mut rt, out)
+        }
+    }
+}
+pub fn p_builtin(mut rt: Prog, name: str, args: Vec<PVal>)
+    -> PVal fails { Err } {
+    match name {
+        "get" => {
+            let items = p_list_items(mut rt, args[0].clone(), "get")?
+            let idx = p_number(mut rt, args[1].clone())
+            // oracle: Number.isInteger(idx) on the raw value;
+            // a numeric string index fails there. Match raw:
+            let raw_ok = match args[1].clone() {
+                .PNum(n) => std.f64.trunc(n) == n
+                    && std.f64.is_finite(n),
+                _ => false,
+            }
+            if !raw_ok || idx < 0.0
+                || idx >= items.len().to_f64() {
+                fail .Msg(
+                    "index ${p_shown(mut rt, args[1].clone())} out of bounds len ${items.len()}")
+            }
+            items[std.f64.to_u64(idx)].clone()
+        }
+        "len" => .PNum(
+            p_list_items(mut rt, args[0].clone(), "len")?.len()
+                .to_f64()),
+        "sum" => {
+            let total: f64 = 0.0
+            for it in p_list_items(mut rt, args[0].clone(), "sum")? {
+                total += p_number(mut rt, it)
+            }
+            .PNum(total)
+        }
+        "getf" => {
+            match args[0].clone() {
+                .PRecord(_) => {
+                    let key = p_shown(mut rt, args[1].clone())
+                    let found = false
+                    let out: PVal = .PNull
+                    for p in p_record_pairs(mut rt, args[0].clone()) {
+                        if p.k == key {
+                            out = p.v.clone()
+                            found = true
+                        }
+                    }
+                    if !found { fail .Msg("no field $key") }
+                    out
+                }
+                _ => fail .Msg("getf needs a record"),
+            }
+        }
+        "abs" => .PNum(std.f64.abs(p_number(mut rt, args[0].clone()))),
+        "min" => {
+            let a = p_number(mut rt, args[0].clone())
+            let b = p_number(mut rt, args[1].clone())
+            .PNum(if a != a || b != b { 0.0 / 0.0 }
+                else if a < b { a } else { b })
+        }
+        "max" => {
+            let a = p_number(mut rt, args[0].clone())
+            let b = p_number(mut rt, args[1].clone())
+            .PNum(if a != a || b != b { 0.0 / 0.0 }
+                else if a > b { a } else { b })
+        }
+        "sqrt" => {
+            let x = p_number(mut rt, args[0].clone())
+            if x < 0.0 { fail .Msg("sqrt of negative") }
+            .PNum(std.f64.sqrt(x))
+        }
+        "floor" => .PNum(std.f64.floor(
+            p_number(mut rt, args[0].clone()))),
+        "ceil" => .PNum(0.0 - std.f64.floor(
+            0.0 - p_number(mut rt, args[0].clone()))),
+        "round" => {
+            let x = p_number(mut rt, args[0].clone())
+            let r = std.f64.floor(x + 0.5)
+            // JS Math.round(-0.4) is -0; String(-0) is "0" either way
+            .PNum(r)
+        }
+        "pow" => .PNum(p_pow(p_number(mut rt, args[0].clone()),
+            p_number(mut rt, args[1].clone()))),
+        "upper" => .PStr(upper_str(
+            p_need_str(mut rt, args[0].clone(), "upper")?)),
+        "lower" => .PStr(lower_str(
+            p_need_str(mut rt, args[0].clone(), "lower")?)),
+        "trim" => .PStr(agent_trim(
+            p_need_str(mut rt, args[0].clone(), "trim")?)),
+        "tlen" => .PNum(p_codepoints(
+            p_need_str(mut rt, args[0].clone(), "tlen")?).len()
+            .to_f64()),
+        "contains" => .PBool(contains_sub(
+            p_need_str(mut rt, args[0].clone(), "contains")?,
+            p_need_str(mut rt, args[1].clone(), "contains")?)),
+        "starts" => {
+            let s = p_need_str(mut rt, args[0].clone(), "starts")?
+            let part = p_need_str(mut rt, args[1].clone(), "starts")?
+            .PBool(starts_with_at(s, 0, part))
+        }
+        "ends" => {
+            let s = p_need_str(mut rt, args[0].clone(), "ends")?
+            let part = p_need_str(mut rt, args[1].clone(), "ends")?
+            .PBool(part.len() <= s.len()
+                && str_slice(s, s.len() - part.len(), s.len()) == part)
+        }
+        "split" => {
+            let s = p_need_str(mut rt, args[0].clone(), "split")?
+            let sep = p_need_str(mut rt, args[1].clone(), "split")?
+            let out: Vec<PVal> = []
+            for part in p_split_str(s, sep) {
+                out.push(.PStr(part.clone()))
+            }
+            p_new_list(mut rt, out)
+        }
+        "join" => {
+            let items = p_list_items(mut rt, args[0].clone(),
+                "join")?
+            let sep = p_need_str(mut rt, args[1].clone(), "join")?
+            let parts: Vec<str> = []
+            for it in items {
+                parts.push(p_need_str(mut rt, it, "join")?)
+            }
+            .PStr(join_strs(parts, sep))
+        }
+        "reverse" => {
+            let items = p_list_items(mut rt, args[0].clone(),
+                "reverse")?
+            let out: Vec<PVal> = []
+            let i = items.len()
+            while i > 0 {
+                i -= 1
+                out.push(items[i].clone())
+            }
+            p_new_list(mut rt, out)
+        }
+        "sort" => {
+            let items = p_list_items(mut rt, args[0].clone(),
+                "sort")?
+            // stable insertion sort, numeric comparator, NaN = 0
+            let i: u64 = 1
+            while i < items.len() {
+                let j = i
+                while j > 0 {
+                    let a = p_number(mut rt, items[j - 1].clone())
+                    let b = p_number(mut rt, items[j].clone())
+                    let cmp = a - b
+                    if cmp != cmp || cmp <= 0.0 { break }
+                    let tmp = items[j - 1].clone()
+                    items[j - 1] = items[j].clone()
+                    items[j] = tmp
+                    j -= 1
+                }
+                i += 1
+            }
+            p_new_list(mut rt, items)
+        }
+        "avg" => {
+            let items = p_list_items(mut rt, args[0].clone(), "avg")?
+            let total: f64 = 0.0
+            for it in items.clone() {
+                total += p_number(mut rt, it)
+            }
+            .PNum(total / items.len().to_f64())
+        }
+        "maxlist" => {
+            let best: f64 = -1.0 / 0.0
+            for it in p_list_items(mut rt, args[0].clone(),
+                "maxlist")? {
+                let x = p_number(mut rt, it)
+                if x != x { best = 0.0 / 0.0 }
+                else if best == best && x > best { best = x }
+            }
+            .PNum(best)
+        }
+        "minlist" => {
+            let best: f64 = 1.0 / 0.0
+            for it in p_list_items(mut rt, args[0].clone(),
+                "minlist")? {
+                let x = p_number(mut rt, it)
+                if x != x { best = 0.0 / 0.0 }
+                else if best == best && x < best { best = x }
+            }
+            .PNum(best)
+        }
+        "tojson" => .PStr(stringify_json(
+            p_to_jval(mut rt, args[0].clone(), [])?, false)),
+        "fromjson" => {
+            let s = p_need_str(mut rt, args[0].clone(), "fromjson")?
+            let parsed = try parse_json(s)
+            match parsed {
+                .Ok(v) => p_from_jval(mut rt, v),
+                .Err(e) => match e {
+                    .Msg(m) => fail .Msg(m),
+                },
+            }
+        }
+        "substr" => {
+            let s = p_need_str(mut rt, args[0].clone(), "substr")?
+            .PStr(p_substr(s, p_number(mut rt, args[1].clone()),
+                p_number(mut rt, args[2].clone()), true))
+        }
+        "indexof" => {
+            let s = p_need_str(mut rt, args[0].clone(), "indexof")?
+            let part = p_need_str(mut rt, args[1].clone(),
+                "indexof")?
+            let at = find_sub(s, part)
+            if at < 0 { .PNum(-1.0) }
+            else {
+                // find_sub is a byte index; report codepoints so
+                // charat(s, indexof(s, x)) composes.
+                let sb = std.bytes.of_str(s)
+                let pre = std.bytes.Bytes.new()
+                for i in 0..at.to_u64() { pre.push_byte(sb[i]) }
+                .PNum(p_codepoints(pre.to_str() ?? "").len()
+                    .to_f64())
+            }
+        }
+        "charat" => {
+            let s = p_need_str(mut rt, args[0].clone(), "charat")?
+            let idx = p_number(mut rt, args[1].clone())
+            let chars = p_codepoints(s)
+            if idx != idx || idx < 0.0
+                || std.f64.trunc(idx) >= chars.len().to_f64() {
+                .PStr("")
+            } else {
+                .PStr(chars[std.f64.to_u64(
+                    std.f64.trunc(idx))].clone())
+            }
+        }
+        "chr" => {
+            let n = p_number(mut rt, args[0].clone())
+            let t = std.f64.trunc(n)
+            if t != t || t < 0.0 || t > 1114111.0
+                || (t >= 55296.0 && t <= 57343.0) {
+                fail .Msg("chr codepoint out of range")
+            }
+            let out = std.bytes.Bytes.new()
+            push_utf8(mut out, std.f64.to_u64(t))
+            .PStr(out.to_str() ?? "")
+        }
+        "codeat" => {
+            let s = p_need_str(mut rt, args[0].clone(), "codeat")?
+            let idx = p_number(mut rt, args[1].clone())
+            let chars = p_codepoints(s)
+            if idx != idx || idx < 0.0
+                || std.f64.trunc(idx) >= chars.len().to_f64() {
+                .PNum(0.0 / 0.0)
+            } else {
+                let ch = chars[std.f64.to_u64(
+                    std.f64.trunc(idx))].clone()
+                let cb = std.bytes.of_str(ch)
+                let cp: u64 = 0
+                if cb.len() == 1 { cp = cb[0].to_u64() }
+                else if cb.len() == 2 {
+                    cp = (cb[0].to_u64() - 192) * 64
+                        + (cb[1].to_u64() - 128)
+                } else if cb.len() == 3 {
+                    cp = (cb[0].to_u64() - 224) * 4096
+                        + (cb[1].to_u64() - 128) * 64
+                        + (cb[2].to_u64() - 128)
+                } else if cb.len() >= 4 {
+                    cp = (cb[0].to_u64() - 240) * 262144
+                        + (cb[1].to_u64() - 128) * 4096
+                        + (cb[2].to_u64() - 128) * 64
+                        + (cb[3].to_u64() - 128)
+                }
+                .PNum(cp.to_f64())
+            }
+        }
+        _ => fail .Msg("unknown builtin $name"),
+    }
+}
+
+// ---- program execution (oracle runtime.mjs execRange) ----
+pub struct PStep { pc: u64, sig: PSignal, has_sig: bool }
+pub fn p_step(pc: u64) -> PStep {
+    PStep { pc: pc, sig: .SNone, has_sig: false }
+}
+pub fn p_sig_step(sig: PSignal) -> PStep {
+    PStep { pc: 0, sig: sig.clone(), has_sig: true }
+}
+pub fn p_eval_src(mut rt: Prog, src: str, env: u64)
+    -> PVal fails { Err } {
+    let ast = expr_parse(src)?
+    p_eval(mut rt, ast, env)?
+}
+pub fn p_memory_set(mut rt: Prog, key: str, val: str) {
+    let done = false
+    for i in 0..rt.memory.len() {
+        if rt.memory[i].k == key {
+            rt.memory[i].v = .PStr(val.clone())
+            done = true
+        }
+    }
+    if !done {
+        rt.memory.push(PPair { k: key.clone(), v: .PStr(val.clone()) })
+    }
+}
+pub fn p_memory_get(mut rt: Prog, key: str) -> str {
+    for p in rt.memory.clone() {
+        if p.k == key {
+            match p.v.clone() {
+                .PStr(s) => return s.clone(),
+                _ => return "",
+            }
+        }
+    }
+    ""
+}
+pub fn p_memory_has(mut rt: Prog, key: str) -> bool {
+    for p in rt.memory.clone() {
+        if p.k == key { return true }
+    }
+    false
+}
+pub fn p_remember(mut rt: Prog, key: str, val: str) {
+    let seen: Vec<str> = [key.clone()]
+    let queue: Vec<str> = [key.clone()]
+    while queue.len() > 0 {
+        let cur = queue[queue.len() - 1].clone()
+        let _popped = queue.pop() ?? ""
+        p_memory_set(mut rt, cur.clone(), val.clone())
+        for link in rt.links.clone() {
+            if link.k == cur {
+                match link.v.clone() {
+                    .PStr(other) => {
+                        if !contains_str(seen.clone(), other) {
+                            seen.push(other.clone())
+                            queue.push(other.clone())
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+pub fn p_first_number(s: str) -> f64 {
+    // /\d+(\.\d+)?/ first match, oracle COST/ENERGY parse
+    let i: u64 = 0
+    while i < s.len() && !is_digit_b(s.byte(i)) { i += 1 }
+    if i >= s.len() { return 0.0 / 0.0 }
+    let start = i
+    while i < s.len() && is_digit_b(s.byte(i)) { i += 1 }
+    if i + 1 < s.len() && s.byte(i) == 46u8
+        && is_digit_b(s.byte(i + 1)) {
+        i += 1
+        while i < s.len() && is_digit_b(s.byte(i)) { i += 1 }
+    }
+    std.num.parse_f64(str_slice(s, start, i)) ?? (0.0 / 0.0)
+}
+pub fn p_match_tool(frame: str) -> AgentAssign {
+    // ^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$
+    let bad = AgentAssign { ok: false, name: "", rest: "" }
+    if frame == "" || !is_alpha_b(frame.byte(0)) { return bad }
+    let i: u64 = 1
+    while i < frame.len() {
+        let b = frame.byte(i)
+        if !is_alpha_b(b) && !is_digit_b(b) && b != 95u8 && b != 45u8 {
+            break
+        }
+        i += 1
+    }
+    let p = agent_skip_ws(frame, i)
+    if p >= frame.len() || frame.byte(p) != 58u8 { return bad }
+    AgentAssign { ok: true, name: str_slice(frame, 0, i),
+        rest: str_slice(frame, agent_skip_ws(frame, p + 1),
+            frame.len()) }
+}
+pub fn p_match_key(frame: str) -> AgentAssign {
+    // ^([a-z][a-z0-9_-]*)\s*:\s*(.*)$
+    let bad = AgentAssign { ok: false, name: "", rest: "" }
+    if frame == "" || frame.byte(0) < 97u8 || frame.byte(0) > 122u8 {
+        return bad
+    }
+    let i: u64 = 1
+    while i < frame.len() {
+        let b = frame.byte(i)
+        if !(b >= 97u8 && b <= 122u8) && !is_digit_b(b)
+            && b != 95u8 && b != 45u8 {
+            break
+        }
+        i += 1
+    }
+    let p = agent_skip_ws(frame, i)
+    if p >= frame.len() || frame.byte(p) != 58u8 { return bad }
+    AgentAssign { ok: true, name: str_slice(frame, 0, i),
+        rest: str_slice(frame, agent_skip_ws(frame, p + 1),
+            frame.len()) }
+}
+pub fn p_exec_range(mut rt: Prog, start: u64, end: u64, env: u64,
+                    module_id: i64) -> PSignal fails { Err } {
+    let loops: Vec<PLoop> = []
+    let pc = start
+    while pc < end {
+        rt.steps += 1
+        if rt.steps > rt.max_steps {
+            rt.status = "FAIL"
+            rt.reason = "step cap ${rt.max_steps} exceeded (infinite loop?)"
+            rt.has_reason = true
+            return .SHalt
+        }
+        let line = rt.lines[pc].clone()
+        let r = try p_exec_one(mut rt, pc, env, module_id,
+            mut loops)
+        match r {
+            .Ok(step) => {
+                if step.has_sig { return step.sig }
+                pc = step.pc
+            }
+            .Err(e) => match e {
+                .Msg(msg) => {
+                    if msg == "\u{1}halt" { return .SHalt }
+                    p_record(mut rt, line.head.clone(),
+                        line.frame.clone(), "error: $msg", true)
+                    rt.status = "FAIL"
+                    rt.reason = msg.clone()
+                    rt.has_reason = true
+                    return .SHalt
+                }
+            },
+        }
+    }
+    .SNone
+}
+pub fn p_exec_one(mut rt: Prog, pc: u64, env: u64, module_id: i64,
+                  mut loops: Vec<PLoop>) -> PStep fails { Err } {
+    let l = rt.lines[pc].clone()
+    let head = l.head.clone()
+    let frame = l.frame.clone()
+    if head == "MODULE" {
+        let mod_name = agent_trim(frame.clone())
+        let mend = rt.match_of[pc].to_u64()
+        let obj = p_new_record(mut rt, [])
+        p_env_set(mut rt, env, mod_name.clone(), obj.clone())
+        let mid: i64 = -1
+        match obj {
+            .PRecord(id) => mid = id.to_i64(),
+            _ => {}
+        }
+        let sig = p_exec_range(mut rt, pc + 1, mend, env, mid)?
+        p_record(mut rt, head, frame, "module $mod_name", true)
+        match sig {
+            .SNone => return p_step(mend + 1),
+            _ => return p_sig_step(sig),
+        }
+    }
+    if head == "LIST" {
+        let m = agent_match_assign(frame.clone(), true)
+        let items: Vec<PVal> = []
+        if agent_trim(m.rest) != "" {
+            for item in agent_split_top(m.rest.clone()) {
+                items.push(p_eval_src(mut rt, item, env)?)
+            }
+        }
+        let val = p_new_list(mut rt, items)
+        p_env_set(mut rt, env, m.name.clone(), val.clone())
+        rt.last = val.clone()
+        p_record(mut rt, head, frame, p_display(mut rt, val), true)
+        return p_step(pc + 1)
+    }
+    if head == "PUSH" {
+        let parts = agent_split_top(frame.clone())
+        let name = agent_trim(parts[0].clone())
+        if !p_env_has(mut rt, env, name.clone()) {
+            fail .Msg("unknown variable $name")
+        }
+        let arr = p_env_get(mut rt, env, name.clone())?
+        match arr.clone() {
+            .PList(id) => {
+                let v = p_eval_src(mut rt, parts[1].clone(), env)?
+                match rt.heap[id].clone() {
+                    .CList(items) => {
+                        let out = items.clone()
+                        out.push(v)
+                        rt.heap[id] = .CList(out)
+                    }
+                    _ => {}
+                }
+                rt.last = arr.clone()
+                p_record(mut rt, head, frame,
+                    p_display(mut rt, arr), true)
+                return p_step(pc + 1)
+            }
+            _ => fail .Msg("PUSH needs a list $name"),
+        }
+    }
+    if head == "SETAT" {
+        let parts = agent_split_top(frame.clone())
+        let name = agent_trim(parts[0].clone())
+        if !p_env_has(mut rt, env, name.clone()) {
+            fail .Msg("unknown variable $name")
+        }
+        let arr = p_env_get(mut rt, env, name.clone())?
+        match arr.clone() {
+            .PList(id) => {
+                let idx_v = p_eval_src(mut rt, parts[1].clone(),
+                    env)?
+                let items = p_list_items(mut rt, arr.clone(),
+                    "SETAT")?
+                let idx = p_number(mut rt, idx_v.clone())
+                let raw_ok = match idx_v.clone() {
+                    .PNum(n) => std.f64.trunc(n) == n
+                        && std.f64.is_finite(n),
+                    _ => false,
+                }
+                if !raw_ok || idx < 0.0
+                    || idx >= items.len().to_f64() {
+                    fail .Msg(
+                        "index ${p_shown(mut rt, idx_v)} out of bounds len ${items.len()}")
+                }
+                let v = p_eval_src(mut rt, parts[2].clone(), env)?
+                let out = items.clone()
+                out[std.f64.to_u64(idx)] = v
+                rt.heap[id] = .CList(out)
+                rt.last = arr.clone()
+                p_record(mut rt, head, frame,
+                    p_display(mut rt, arr), true)
+                return p_step(pc + 1)
+            }
+            _ => fail .Msg("SETAT needs a list"),
+        }
+    }
+    if head == "INTERFACE" {
+        let name: str = ""
+        if frame.len() > 0 && frame.byte(0) >= 65u8
+            && frame.byte(0) <= 90u8 {
+            let i: u64 = 1
+            while i < frame.len()
+                && (is_alpha_b(frame.byte(i))
+                    || is_digit_b(frame.byte(i))
+                    || frame.byte(i) == 95u8) {
+                i += 1
+            }
+            name = str_slice(frame, 0, i)
+        }
+        p_record(mut rt, head, frame, "interface $name", true)
+        return p_step(pc + 1)
+    }
+    if head == "RECORD" {
+        let m = agent_match_record(frame.clone())
+        let pairs: Vec<PPair> = []
+        if agent_trim(m.rest) != "" {
+            for part in agent_split_top(m.rest.clone()) {
+                let fm = agent_match_field(part.clone())
+                if !fm.ok {
+                    fail .Msg(
+                        "RECORD field needs name: value, got $part")
+                }
+                let v = p_eval_src(mut rt, fm.rest.clone(), env)?
+                // defineProperty: duplicate field replaces in place
+                let done = false
+                for i in 0..pairs.len() {
+                    if pairs[i].k == fm.name {
+                        pairs[i].v = v.clone()
+                        done = true
+                    }
+                }
+                if !done {
+                    pairs.push(PPair { k: fm.name.clone(), v: v })
+                }
+            }
+        }
+        let val = p_new_record(mut rt, pairs)
+        p_env_set(mut rt, env, m.name.clone(), val.clone())
+        rt.last = val.clone()
+        p_record(mut rt, head, frame, p_display(mut rt, val), true)
+        return p_step(pc + 1)
+    }
+    if head == "SETF" {
+        let parts = agent_split_top(frame.clone())
+        let name = agent_trim(parts[0].clone())
+        if !p_env_has(mut rt, env, name.clone()) {
+            fail .Msg("unknown variable $name")
+        }
+        let obj = p_env_get(mut rt, env, name.clone())?
+        match obj.clone() {
+            .PRecord(id) => {
+                let v = p_eval_src(mut rt, parts[2].clone(), env)?
+                p_set_field(mut rt, id,
+                    agent_trim(parts[1].clone()), v)
+                rt.last = obj.clone()
+                p_record(mut rt, head, frame,
+                    p_display(mut rt, obj), true)
+                return p_step(pc + 1)
+            }
+            _ => fail .Msg("SETF needs a record"),
+        }
+    }
+    if head == "FN" {
+        let parts = agent_split_ws(agent_trim(frame.clone()))
+        let params: Vec<str> = []
+        for i in 1..parts.len() { params.push(parts[i].clone()) }
+        rt.fns.push(PFnDef {
+            name: parts[0].clone(), params: params,
+            start: pc, end: rt.match_of[pc].to_u64(),
+            closure: env,
+        })
+        let fn_val: PVal = .PFn(rt.fns.len() - 1)
+        if module_id >= 0 {
+            p_set_field(mut rt, module_id.to_u64(),
+                parts[0].clone(), fn_val)
+        } else {
+            p_env_set(mut rt, env, parts[0].clone(), fn_val)
+        }
+        p_record(mut rt, head, frame, "defined", true)
+        return p_step(rt.match_of[pc].to_u64() + 1)
+    }
+    if head == "RETURN" {
+        let v = p_eval_src(mut rt, frame.clone(), env)?
+        p_record(mut rt, head, frame, p_display(mut rt, v.clone()),
+            true)
+        return p_sig_step(.SReturn(v))
+    }
+    if head == "SET" {
+        let m = agent_match_assign(frame.clone(), false)
+        let v = p_eval_src(mut rt, m.rest.clone(), env)?
+        p_env_set(mut rt, env, m.name.clone(), v.clone())
+        rt.last = v.clone()
+        if env == 0 {
+            p_memory_set(mut rt, m.name.clone(),
+                p_display(mut rt, v.clone()))
+        }
+        p_record(mut rt, head, frame, p_display(mut rt, v), true)
+        return p_step(pc + 1)
+    }
+    if head == "PRINT" {
+        let v = p_eval_src(mut rt, frame.clone(), env)?
+        rt.output.push(v.clone())
+        rt.last = v.clone()
+        p_record(mut rt, head, frame, p_display(mut rt, v), true)
+        return p_step(pc + 1)
+    }
+    if head == "WHEN" {
+        let v = p_eval_src(mut rt, frame.clone(), env)?
+        let ok = p_truthy(v)
+        p_record(mut rt, head, frame,
+            if ok { "true" } else { "false" }, true)
+        if ok { return p_step(pc + 1) }
+        if rt.else_of[pc] >= 0 {
+            return p_step(rt.else_of[pc].to_u64() + 1)
+        }
+        return p_step(rt.match_of[pc].to_u64() + 1)
+    }
+    if head == "ELSE" {
+        p_record(mut rt, head, frame, "", false)
+        return p_step(rt.match_of[pc].to_u64() + 1)
+    }
+    if head == "LOOP" {
+        let at: i64 = -1
+        for i in 0..loops.len() {
+            if loops[i].pc == pc { at = i.to_i64() }
+        }
+        if at < 0 {
+            let m = agent_match_loop(frame.clone())
+            if m.kind == "counted" {
+                let cur_v = p_eval_src(mut rt, m.expr1.clone(),
+                    env)?
+                let end_v = p_eval_src(mut rt, m.expr2.clone(),
+                    env)?
+                let cur_n: f64 = 0.0
+                let end_n: f64 = 0.0
+                match cur_v {
+                    .PNum(n) => cur_n = n,
+                    _ => fail .Msg("LOOP bounds must be numbers"),
+                }
+                match end_v {
+                    .PNum(n) => end_n = n,
+                    _ => fail .Msg("LOOP bounds must be numbers"),
+                }
+                loops.push(PLoop { pc: pc, kind: "for",
+                    var_name: m.var_name.clone(), cur: cur_n,
+                    endv: end_n, expr: "" })
+                p_env_set(mut rt, env, m.var_name.clone(),
+                    .PNum(cur_n))
+            } else {
+                loops.push(PLoop { pc: pc, kind: "while",
+                    var_name: "", cur: 0.0, endv: 0.0,
+                    expr: m.expr1.clone() })
+            }
+            at = (loops.len() - 1).to_i64()
+        }
+        let st = loops[at.to_u64()].clone()
+        let go = false
+        if st.kind == "for" {
+            go = st.cur <= st.endv
+        } else {
+            go = p_truthy(p_eval_src(mut rt, st.expr.clone(), env)?)
+        }
+        p_record(mut rt, head, frame,
+            if go { "iterate" } else { "done" }, true)
+        if !go {
+            // delete loop state (oracle loopState.delete)
+            let kept: Vec<PLoop> = []
+            for lp in loops.clone() {
+                if lp.pc != pc { kept.push(lp.clone()) }
+            }
+            loops = kept
+            return p_step(rt.match_of[pc].to_u64() + 1)
+        }
+        return p_step(pc + 1)
+    }
+    if head == "END" {
+        let open = rt.match_of[pc].to_u64()
+        if rt.lines[open].head == "LOOP" {
+            for i in 0..loops.len() {
+                if loops[i].pc == open
+                    && loops[i].kind == "for" {
+                    loops[i].cur += 1.0
+                    p_env_set(mut rt, env,
+                        loops[i].var_name.clone(),
+                        .PNum(loops[i].cur))
+                }
+            }
+            p_record(mut rt, head, frame, "loop-back", true)
+            return p_step(open)
+        }
+        p_record(mut rt, head, frame, "", false)
+        return p_step(pc + 1)
+    }
+    if head == "ACT" || head == "DELEGATE" {
+        let m = p_match_tool(frame.clone())
+        if !m.ok {
+            fail .Msg("$head needs tool form [name: args]")
+        }
+        let bad: Vec<str> = []
+        for w in agent_words(m.name.clone()) {
+            if contains_str(rt.held.clone(), agent_stem(w)) {
+                bad.push(w.clone())
+            }
+        }
+        if bad.len() > 0 {
+            fail .Msg("detention: tool ${m.name} is held")
+        }
+        // Pure engine registers no host tools (named bound);
+        // oracle with no tools detains the same way.
+        let kind = if head == "ACT" { "tool" } else { "delegate" }
+        fail .Msg("unregistered $kind ${m.name}")
+    }
+    if head == "REMEMBER" {
+        let m = p_match_key(frame.clone())
+        if !m.ok { fail .Msg("REMEMBER needs [key: value]") }
+        p_remember(mut rt, m.name.clone(), m.rest.clone())
+        p_record(mut rt, head, frame, m.rest.clone(), true)
+        return p_step(pc + 1)
+    }
+    if head == "LINK" {
+        let m = agent_match_assign(frame.clone(), false)
+        let a = agent_trim(m.name.clone())
+        let b = agent_trim(m.rest.clone())
+        if !m.ok || !p_key_ok(a) || !p_key_ok(b) {
+            fail .Msg("LINK needs [key = key]")
+        }
+        rt.links.push(PPair { k: a.clone(), v: .PStr(b.clone()) })
+        rt.links.push(PPair { k: b.clone(), v: .PStr(a.clone()) })
+        if p_memory_has(mut rt, a.clone()) {
+            p_memory_set(mut rt, b.clone(),
+                p_memory_get(mut rt, a.clone()))
+        } else if p_memory_has(mut rt, b.clone()) {
+            p_memory_set(mut rt, a.clone(),
+                p_memory_get(mut rt, b.clone()))
+        }
+        p_record(mut rt, head, frame, "linked", true)
+        return p_step(pc + 1)
+    }
+    if head == "VERIFY" {
+        if l.operator == "?" {
+            fail .Msg(
+                "VERIFY ? natural-language assertion cannot be mechanically verified")
+        }
+        let ok = false
+        let trimmed = agent_trim(frame.clone())
+        if starts_with_at(trimmed, 0, "last")
+            && agent_verify_special(frame.clone())
+            && starts_with_at(agent_trim(str_slice(trimmed, 4,
+                trimmed.len())), 0, "==") {
+            let rest = agent_trim(str_slice(trimmed, 4,
+                trimmed.len()))
+            let want = agent_trim(str_slice(rest, 2, rest.len()))
+            ok = p_display(mut rt, rt.last.clone()) == want
+        } else if starts_with_at(trimmed, 0, "contains:") {
+            let want = agent_trim(str_slice(trimmed, 9,
+                trimmed.len()))
+            ok = contains_sub(p_display(mut rt, rt.last.clone()),
+                want)
+        } else {
+            ok = p_truthy(p_eval_src(mut rt, frame.clone(), env)?)
+        }
+        p_record(mut rt, head, frame,
+            if ok { "pass" } else { "fail" }, true)
+        if !ok {
+            rt.status = "FAIL"
+            rt.reason = "VERIFY failed: last=${p_display(mut rt, rt.last.clone())}"
+            rt.has_reason = true
+            return p_sig_step(.SHalt)
+        }
+        return p_step(pc + 1)
+    }
+    if head == "CONTEXT" {
+        p_record(mut rt, head, frame, "context", true)
+        return p_step(pc + 1)
+    }
+    if head == "TARGET" {
+        p_record(mut rt, head, frame, "target", true)
+        return p_step(pc + 1)
+    }
+    if head == "COST" {
+        p_record(mut rt, head, frame,
+            p_num_str(p_first_number(frame.clone())), true)
+        return p_step(pc + 1)
+    }
+    if head == "PREDICT" || head == "ROLLOUT" {
+        fail .Msg(
+            "JEPA verbs need a trained JEPA injected into runtime")
+    }
+    if head == "ENERGY" {
+        fail .Msg("ENERGY before PREDICT")
+    }
+    if head == "ASK" {
+        p_record(mut rt, head, frame, "waiting", true)
+        rt.status = "WAITING"
+        rt.reason = frame.clone()
+        rt.has_reason = true
+        return p_sig_step(.SHalt)
+    }
+    if head == "STOP" {
+        p_record(mut rt, head, frame, "stopped", true)
+        rt.status = "STOPPED"
+        rt.has_reason = false
+        rt.reason = ""
+        return p_sig_step(.SHalt)
+    }
+    p_record(mut rt, head, frame, "", false)
+    p_step(pc + 1)
+}
+
+// ---- import expansion (oracle expand: declaration-only imports) ----
+pub fn p_expand(lines: Vec<AgentLine>, modules: JVal,
+                seen: Vec<str>) -> Vec<AgentLine> fails { Err } {
+    let out: Vec<AgentLine> = []
+    for l in lines {
+        if l.head != "IMPORT" {
+            out.push(l.clone())
+            continue
+        }
+        let name = agent_trim(l.frame.clone())
+        if !agent_match_import(name) {
+            fail .Msg("IMPORT needs [module-name]")
+        }
+        if contains_str(seen.clone(), name) {
+            fail .Msg("import cycle $name")
+        }
+        if !jhas(modules.clone(), name)
+            || !jis_str(jget(modules.clone(), name)) {
+            fail .Msg("import not found $name")
+        }
+        let src = jas_str(jget(modules.clone(), name))
+        if src.len() > 1048576 {
+            fail .Msg("import $name too large (cap 1048576 bytes)")
+        }
+        let imported = agent_parse_lines(src)?
+        let depth: i64 = 0
+        let stack: Vec<str> = []
+        for il in imported.clone() {
+            // Imports may only define/compute. Compute heads are
+            // allowed only inside a FN; directly under MODULE a
+            // WHEN/LOOP/SET/... executes at import time = acting.
+            let in_fn = contains_str(stack.clone(), "FN")
+            if il.head == "ACT" || il.head == "DELEGATE"
+                || il.head == "ASK"
+                || (depth > 0 && in_fn && !contains_str(
+                    ["MODULE", "FN", "WHEN", "ELSE", "LOOP",
+                     "SET", "LIST", "RECORD", "PUSH", "SETAT",
+                     "SETF", "RETURN", "END", "IMPORT"],
+                    il.head.clone()))
+                || (depth > 0 && !in_fn && !contains_str(
+                    ["MODULE", "FN", "END", "IMPORT"],
+                    il.head.clone())) {
+                fail .Msg(
+                    "import $name cannot act: ${il.head} detained")
+            }
+            if depth == 0
+                && !contains_str(["ASL", "GOAL", "HOLD", "SHK",
+                    "TNQ", "JSD", "MODULE", "FN", "IMPORT", "END"],
+                    il.head.clone()) {
+                fail .Msg(
+                    "import $name is declaration-only: ${il.head} detained")
+            }
+            if il.head == "MODULE" || il.head == "FN"
+                || il.head == "WHEN" || il.head == "LOOP" {
+                depth += 1
+                stack.push(il.head.clone())
+            }
+            if il.head == "END" {
+                depth -= 1
+                if depth < 0 { depth = 0 }
+                if stack.len() > 0 {
+                    let kept: Vec<str> = []
+                    for i in 0..stack.len() - 1 {
+                        kept.push(stack[i].clone())
+                    }
+                    stack = kept
+                }
+            }
+        }
+        let seen2 = seen.clone()
+        seen2.push(name.clone())
+        for el in p_expand(imported, modules.clone(), seen2)? {
+            out.push(el.clone())
+            if out.len() > 20000 {
+                fail .Msg(
+                    "expanded program too large (cap 20000 lines)")
+            }
+        }
+    }
+    if out.len() > 20000 {
+        fail .Msg("expanded program too large (cap 20000 lines)")
+    }
+    out
+}
+pub fn p_lines_text(lines: Vec<AgentLine>) -> str {
+    let parts: Vec<str> = []
+    for l in lines {
+        let s: str = l.head.clone()
+        if l.operator != "" { s.push(" ${l.operator}") }
+        if l.depth != "" { s.push(" @${l.depth}") }
+        if l.frame != "" { s.push(" [${l.frame}]") }
+        parts.push(s)
+    }
+    join_strs(parts, "\n")
+}
+pub fn p_empty_result(status: str, reason: str) -> JVal {
+    jobj([
+        jp("status", jstr(status)),
+        jp("reason", jstr(reason)),
+        jp("output", jarr([])),
+        jp("outputText", jarr([])),
+        jp("memory", jobj([])),
+        jp("vars", jobj([])),
+        jp("proof", jnull()),
+        jp("trace", jarr([])),
+        jp("steps", jint(0)),
+        jp("traceValid", jbool(false)),
+    ])
+}
+pub fn program_cmd(arg: JVal) -> JVal {
+    if jas_bool(jget(arg.clone(), "__parse_error")) {
+        return err_json("program payload must be bounded JSON")
+    }
+    if !jis_str(jget(arg.clone(), "text")) {
+        return err_json("program payload must be JSON {text, modules}")
+    }
+    let modules = jget(arg.clone(), "modules")
+    if jhas(arg.clone(), "modules") && !jis_obj(modules.clone()) {
+        return err_json("program modules must be an object")
+    }
+    for k in jkeys(modules.clone()) {
+        if !jis_str(jget(modules.clone(), k.clone())) {
+            return err_json("program module $k must be a string")
+        }
+    }
+    let max_steps: u64 = 1000000
+    if jhas(arg.clone(), "maxSteps") {
+        let ms = jget(arg.clone(), "maxSteps")
+        if !agent_is_num(ms.clone()) {
+            return p_empty_result("FAIL",
+                "createRuntime: maxSteps must be a finite non-negative number")
+        }
+        let v = jas_f64(ms)
+        if !std.f64.is_finite(v) || v < 0.0 {
+            return p_empty_result("FAIL",
+                "createRuntime: maxSteps must be a finite non-negative number")
+        }
+        if v > 10000000.0 {
+            return p_empty_result("FAIL",
+                "maxSteps cap 10000000 exceeded (pure engine bound)")
+        }
+        max_steps = std.f64.to_u64(std.f64.floor(v))
+    }
+    let text = jas_str(jget(arg.clone(), "text"))
+    if text.len() > 1048576 {
+        return p_empty_result("FAIL",
+            "program too large (cap 1048576 bytes)")
+    }
+    let verdict = agent_validate(text.clone())
+    if jas_str(jget(verdict.clone(), "verdict")) != "PASS" {
+        return p_empty_result("REPAIR",
+            jas_str(jget(verdict.clone(), "reason")))
+    }
+    let parsed = try agent_parse_lines(text.clone())
+    let lines: Vec<AgentLine> = []
+    match parsed {
+        .Ok(ls) => lines = ls,
+        .Err(e) => match e {
+            .Msg(m) => return p_empty_result("REPAIR", m),
+        },
+    }
+    let expanded_r = try p_expand(lines, modules.clone(), [])
+    let expanded: Vec<AgentLine> = []
+    match expanded_r {
+        .Ok(ls) => expanded = ls,
+        .Err(e) => match e {
+            .Msg(m) => return p_empty_result("FAIL", m),
+        },
+    }
+    let gate = agent_validate(p_lines_text(expanded.clone()))
+    if jas_str(jget(gate.clone(), "verdict")) != "PASS" {
+        let gate_reason = jas_str(jget(gate.clone(), "reason"))
+        return p_empty_result("FAIL", "gate blocked: $gate_reason")
+    }
+    let held: Vec<str> = []
+    for h in jas_arr(jget(gate.clone(), "held")) {
+        held.push(jas_str(h))
+    }
+    // block matching (oracle match/elseOf)
+    let match_of: Vec<i64> = []
+    let else_of: Vec<i64> = []
+    for _i in 0..expanded.len() {
+        match_of.push(-1)
+        else_of.push(-1)
+    }
+    let stack: Vec<u64> = []
+    for i in 0..expanded.len() {
+        let h = expanded[i].head.clone()
+        if h == "WHEN" || h == "LOOP" || h == "FN"
+            || h == "MODULE" {
+            stack.push(i)
+        } else if h == "ELSE" {
+            else_of[stack[stack.len() - 1]] = i.to_i64()
+        } else if h == "END" {
+            let open = stack[stack.len() - 1]
+            let _popped = stack.pop() ?? 0
+            match_of[open] = i.to_i64()
+            match_of[i] = open.to_i64()
+            if else_of[open] >= 0 {
+                match_of[else_of[open].to_u64()] = i.to_i64()
+            }
+        }
+    }
+    let rt = Prog {
+        lines: expanded.clone(),
+        match_of: match_of,
+        else_of: else_of,
+        heap: [],
+        envs: [PEnv { parent: -1, vars: [] }],
+        fns: [],
+        steps: 0,
+        max_steps: max_steps,
+        depth: 0,
+        output: [],
+        trace: [],
+        prev: "GENESIS",
+        status: "DONE",
+        reason: "",
+        has_reason: false,
+        last: .PNull,
+        memory: [],
+        links: [],
+        held: held,
+    }
+    let sig_r = try p_exec_range(mut rt, 0, expanded.len(), 0, -1)
+    match sig_r {
+        .Ok(_) => {}
+        .Err(e) => match e {
+            .Msg(m) => {
+                if m != "\u{1}halt" {
+                    rt.status = "FAIL"
+                    rt.reason = m.clone()
+                    rt.has_reason = true
+                }
+            }
+        },
+    }
+    // result JSON
+    let out_vals: Vec<JVal> = []
+    let out_text: Vec<JVal> = []
+    for v in rt.output.clone() {
+        out_text.push(jstr(p_display(mut rt, v.clone())))
+        let conv = try p_to_jval(mut rt, v.clone(), [])
+        match conv {
+            .Ok(jv) => out_vals.push(jv),
+            .Err(_) => out_vals.push(
+                jstr(p_display(mut rt, v.clone()))),
+        }
+    }
+    let mem_pairs: Vec<JPair> = []
+    for p in rt.memory.clone() {
+        match p.v.clone() {
+            .PStr(s) => mem_pairs.push(jp(p.k.clone(), jstr(s))),
+            _ => {}
+        }
+    }
+    let var_pairs: Vec<JPair> = []
+    for b in rt.envs[0].vars.clone() {
+        var_pairs.push(jp(b.name.clone(),
+            jstr(p_display(mut rt, b.val.clone()))))
+    }
+    let trace_vals: Vec<JVal> = []
+    for t in rt.trace.clone() {
+        trace_vals.push(jobj([
+            jp("i", jint(t.i.to_i64())),
+            jp("head", jstr(t.head.clone())),
+            jp("frame", jstr(t.frame.clone())),
+            jp("result", if t.has_result {
+                jstr(t.result.clone())
+            } else { jnull() }),
+            jp("prev", jstr(t.prev.clone())),
+            jp("hash", jstr(t.hash.clone())),
+        ]))
+    }
+    // traceValid: recompute chain against proof (oracle verifyTrace)
+    let trace_valid = false
+    if rt.trace.len() > 0 {
+        let prev: str = "GENESIS"
+        let ok = true
+        for t in rt.trace.clone() {
+            if t.prev != prev { ok = false }
+            let res = if t.has_result { t.result.clone() } else { "" }
+            if t.hash != sha256_str(
+                "$prev|${t.i}|${t.head}|${t.frame}|$res") {
+                ok = false
+            }
+            prev = t.hash.clone()
+        }
+        trace_valid = ok && prev == rt.prev
+    }
+    jobj([
+        jp("status", jstr(rt.status.clone())),
+        jp("reason", if rt.has_reason {
+            jstr(rt.reason.clone())
+        } else { jnull() }),
+        jp("output", jarr(out_vals)),
+        jp("outputText", jarr(out_text)),
+        jp("memory", jobj(mem_pairs)),
+        jp("vars", jobj(var_pairs)),
+        jp("proof", jstr(rt.prev.clone())),
+        jp("trace", jarr(trace_vals)),
+        jp("steps", jint(rt.steps.to_i64())),
+        jp("traceValid", jbool(trace_valid)),
+    ])
+}
+
+test "t_program_execute_print_proof" {
+    let out = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [compute]\\nHOLD [delete]\\nFN [fib n]\\nWHEN [n < 2]\\nRETURN [n]\\nEND\\nRETURN [fib(n - 1) + fib(n - 2)]\\nEND\\nPRINT [fib(10)]\\nVERIFY [fib(10) == 55]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(out, "\"status\":\"DONE\"")
+    assert contains_sub(out, "\"outputText\":[\"55\"]")
+    assert contains_sub(out, "\"traceValid\":true")
+}
+test "t_program_import_and_detention" {
+    let good = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nIMPORT [mathx]\\nPRINT [mathx.double(21)]\\nREPORT [ledger, proof]\",\"modules\":{\"mathx\":\"MODULE [mathx]\\nFN [double n]\\nRETURN [n * 2]\\nEND\\nEND\"}}")
+    assert contains_sub(good, "\"outputText\":[\"42\"]")
+    let acting = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nIMPORT [evil]\\nREPORT [ledger, proof]\",\"modules\":{\"evil\":\"PRINT [1]\"}}")
+    assert contains_sub(acting, "declaration-only")
+    let held = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nACT [delete: file]\\nVERIFY [1 == 1]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(held, "\"status\":\"REPAIR\"")
+}
+test "t_program_verify_fail_and_div_zero" {
+    let bad = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nPRINT [1 / 0]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(bad, "division by zero")
+    let vf = dispatch("program\n{\"text\":\"ASL [creator: t]\\nGOAL [g]\\nHOLD [delete]\\nVERIFY [1 == 2]\\nREPORT [ledger, proof]\",\"modules\":{}}")
+    assert contains_sub(vf, "VERIFY failed")
+}

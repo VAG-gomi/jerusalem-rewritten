@@ -769,8 +769,11 @@ pub fn expr_atom(mut p: ExprParser) -> ExprNode fails { Err } {
         fail .Msg("unexpected end of expression")
     }
     let t = expr_next(mut p)
-    if t.t == "num" || t.t == "str" {
-        return expr_node("lit", t.v, [])
+    if t.t == "num" {
+        return expr_node("litnum", t.v, [])
+    }
+    if t.t == "str" {
+        return expr_node("litstr", t.v, [])
     }
     if t.t == "op" && t.v == "(" {
         expr_enter(mut p)?
@@ -781,7 +784,7 @@ pub fn expr_atom(mut p: ExprParser) -> ExprNode fails { Err } {
     }
     if t.t == "id" {
         if t.v == "true" || t.v == "false" {
-            return expr_node("lit", t.v, [])
+            return expr_node("litbool", t.v, [])
         }
         if !expr_valid_name(t.v) {
             fail .Msg("unknown variable (invalid or reserved name): ${t.v}")
@@ -877,30 +880,32 @@ pub fn agent_split_top(s: str) -> Vec<str> {
     // depth may go negative, parts trimmed, always >= 1 part.
     let out: Vec<str> = []
     let depth: i64 = 0
-    let cur: str = ""
+    // Byte-wise accumulation: char-index slicing dropped multibyte
+    // chars in container literals (LIST/PUSH/RECORD/...).
+    let cur = std.bytes.Bytes.new()
     let quote: u8 = 0u8
     for i in 0..s.len() {
         let c = s.byte(i)
         if quote != 0u8 {
-            cur.push(str_slice(s, i, i + 1))
+            cur.push_byte(c)
             if c == quote { quote = 0u8 }
             continue
         }
         if c == 34u8 || c == 39u8 {
             quote = c
-            cur.push(str_slice(s, i, i + 1))
+            cur.push_byte(c)
             continue
         }
         if c == 40u8 { depth += 1 }
         if c == 41u8 { depth -= 1 }
         if c == 44u8 && depth == 0 {
-            out.push(agent_trim(cur))
-            cur = ""
+            out.push(agent_trim(cur.to_str() ?? ""))
+            cur = std.bytes.Bytes.new()
             continue
         }
-        cur.push(str_slice(s, i, i + 1))
+        cur.push_byte(c)
     }
-    out.push(agent_trim(cur))
+    out.push(agent_trim(cur.to_str() ?? ""))
     out
 }
 pub struct AgentAssign { ok: bool, name: str, rest: str }

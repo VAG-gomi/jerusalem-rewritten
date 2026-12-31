@@ -1,0 +1,6 @@
+ASL [creator: tutorial]
+GOAL [say hello]
+HOLD [delete, spend, send]
+PRINT ["hello, proof"]
+VERIFY [contains: proof]
+REPORT [ledger, proof]

@@ -1,0 +1,5 @@
+MODULE [sleep]
+FN [cycles hours]
+RETURN [hours*60/90]
+END
+END

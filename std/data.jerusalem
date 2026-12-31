@@ -1,0 +1,14 @@
+MODULE [data]
+FN [count_even xs]
+SET [total = 0]
+LOOP [i from 0 to len(xs) - 1]
+WHEN [get(xs, i) % 2 == 0]
+SET [total = total + 1]
+END
+END
+RETURN [total]
+END
+FN [spread xs]
+RETURN [maxlist(xs) - minlist(xs)]
+END
+END

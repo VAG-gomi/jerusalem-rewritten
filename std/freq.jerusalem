@@ -1,0 +1,5 @@
+MODULE [freq]
+FN [period f]
+RETURN [1/f]
+END
+END

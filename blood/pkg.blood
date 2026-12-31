@@ -388,9 +388,39 @@ pub fn pkg_cannot_act_error(source: JVal, present: bool) -> str {
     }
     let scan = pkg_parse_scan(jas_str(source))
     if scan.error != "" { return scan.error.clone() }
+    // Same declaration-only rules as import detention: packages
+    // may define/compute, never act — at publish, install, import.
+    let depth: i64 = 0
+    let stack: Vec<str> = []
     for h in scan.heads {
-        if h == "ACT" || h == "DELEGATE" || h == "ASK" {
+        let in_fn = contains_str(stack.clone(), "FN")
+        if h == "ACT" || h == "DELEGATE" || h == "ASK"
+            || (depth == 0 && !contains_str(
+                ["ASL", "GOAL", "HOLD", "SHK", "TNQ", "JSD",
+                 "MODULE", "FN", "IMPORT", "END"], h.clone()))
+            || (depth > 0 && in_fn && !contains_str(
+                ["MODULE", "FN", "WHEN", "ELSE", "LOOP", "SET",
+                 "LIST", "RECORD", "PUSH", "SETAT", "SETF",
+                 "RETURN", "END", "IMPORT"], h.clone()))
+            || (depth > 0 && !in_fn && !contains_str(
+                ["MODULE", "FN", "END", "IMPORT"], h.clone())) {
             return "package cannot act: $h detained"
+        }
+        if h == "MODULE" || h == "FN" || h == "WHEN"
+            || h == "LOOP" {
+            depth += 1
+            stack.push(h.clone())
+        }
+        if h == "END" {
+            depth -= 1
+            if depth < 0 { depth = 0 }
+            if stack.len() > 0 {
+                let kept: Vec<str> = []
+                for i in 0..stack.len() - 1 {
+                    kept.push(stack[i].clone())
+                }
+                stack = kept
+            }
         }
     }
     ""
@@ -1210,7 +1240,7 @@ pub fn ecosystem_init_plan(arg: JVal) -> JVal {
     }
     let main_text = "ASL [creator: $name]\nGOAL [first Jerusalem program]\nHOLD [delete, spend, send]\nSHK @S [new project, not yet proven]\nPRINT [\"hello from $name\"]\nSET [total = 0]\nLOOP [i from 1 to 10]\nSET [total = total + i]\nEND\nPRINT [total]\nVERIFY [total == 55]\nREPORT [ledger, proof]\n"
     let json_text = "{\n  \"name\": ${json_escape(name.clone())},\n  \"version\": \"0.1.0\",\n  \"main\": \"main.jerusalem\",\n  \"dependencies\": {}\n}\n"
-    let readme_text = "# $name\n\nA Jerusalem project. JEPA foresees, Jerusalem reasons and\ndetains, proof judges.\n\nRun:    jerusalem --run main.jerusalem\nCheck:  jerusalem --doctor main.jerusalem\nNative: jerusalem --native main.jerusalem -o $name\n\nLearn: tutorials/ and examples/cookbook/ in the\njerusalem-language package. Packages may define, never act.\n"
+    let readme_text = "# $name\n\nA Jerusalem project. JEPA foresees, Jerusalem reasons and\ndetains, proof judges.\n\nRun:    node host/cli.mjs program main.jerusalem\n(from the jerusalem-rewritten checkout; native binary is\nnot carried yet — serial 5.)\n\nLearn: tutorials/ and examples/cookbook/ in the\njerusalem-rewritten package. Packages may define, never act.\n"
     let files: Vec<JVal> = [
         jobj([jp("path", jstr("main.jerusalem")),
             jp("text", jstr(main_text))]),
@@ -1227,7 +1257,7 @@ pub fn ecosystem_init_plan(arg: JVal) -> JVal {
         jp("files", jarr(files)),
         jp("dirs", jarr([jstr("packages")])),
         jp("next", jstr(
-            "jerusalem --run ${ecosystem_join(dir, "main.jerusalem")}")),
+            "node host/cli.mjs program ${ecosystem_join(dir, "main.jerusalem")}")),
     ])
 }
 
@@ -1560,7 +1590,7 @@ test "t_pkg_ecosystem_init" {
     assert jas_bool(jget(r.clone(), "ok"))
     assert jas_str(jget(r.clone(), "name")) == "demo"
     assert jas_str(jget(r.clone(), "next"))
-        == "jerusalem --run demo/main.jerusalem"
+        == "node host/cli.mjs program demo/main.jerusalem"
     let files = jas_arr(jget(r.clone(), "files"))
     assert files.len() == 4
     assert jas_str(jget(files[0].clone(), "path"))

@@ -1,0 +1,18 @@
+MODULE [lists]
+FN [range_sum n]
+SET [total = 0]
+LOOP [i from 1 to n]
+SET [total = total + i]
+END
+RETURN [total]
+END
+FN [count_above scores limit]
+SET [c = 0]
+LOOP [i from 0 to len(scores) - 1]
+WHEN [get(scores, i) > limit]
+SET [c = c + 1]
+END
+END
+RETURN [c]
+END
+END

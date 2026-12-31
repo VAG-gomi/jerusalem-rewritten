@@ -1,0 +1,15 @@
+Jerusalem Rewritten
+Copyright 2026 Shariya Kabir
+
+Licensed under the Apache License, Version 2.0 (see LICENSE),
+except for the parts below.
+
+The standard library modules in std/, the example packages in
+packages/, and the example/tutorial programs in examples/ and
+tutorials/ are adapted from Jerusalem 0.52.0
+(https://github.com/VAG-gomi/Jerusalem-language-), which is
+licensed under the MIT License, Copyright 2026 Shariya Kabir.
+Those files remain available under the MIT License terms as
+published in the original repository; this notice preserves that
+provenance. The executor that runs them (blood/program.blood) is
+new code under Apache-2.0.

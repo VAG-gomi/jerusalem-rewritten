@@ -1,0 +1,6 @@
+ASL [creator: examples]
+GOAL [detention proof: this program must be refused]
+HOLD [delete, spend, send]
+ACT [delete: old-file]
+VERIFY [1 == 1]
+REPORT [ledger, proof]

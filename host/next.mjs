@@ -702,7 +702,7 @@ export async function initProject(dir, { name } = {}) {
     written.push(d + "/");
   }
   return { dir: path.resolve(dir), name: plan.name, files: written,
-    next: `jerusalem --run ${path.join(dir, "main.jerusalem")}` };
+    next: `node host/cli.mjs program ${path.join(dir, "main.jerusalem")}` };
 }
 export const ecosystemMap = () =>
   call("ecosystem", JSON.stringify({ op: "map" }));

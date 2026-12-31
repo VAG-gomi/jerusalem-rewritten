@@ -1,0 +1,59 @@
+# CLI and API reference
+
+`node host/cli.mjs <command> [payload-file]` — payload from file
+or stdin, JSON out, honest exit code (refusal/failure/detention
+exits 1). Library entry: `host/host.mjs` exports `call(command,
+payload)` plus convenience wrappers; `host/next.mjs` carries the
+package/registry/MCP host adapters. All semantics are in the
+Blood/Wasm engine; the host moves bytes.
+
+## Program surface
+
+- `program <file.jerusalem>` — run a bracket program. Host reads
+  the file plus `std/*.jerusalem` and
+  `packages/*/package.jerusalem` as a modules map; Blood decides
+  imports/detention/execution/proof. Result: `status`
+  (DONE/FAIL/REPAIR/WAITING/STOPPED), `reason`, `output`,
+  `outputText`, `memory`, `vars`, `proof`, `trace`, `steps`,
+  `traceValid`. Also accepts a JSON payload file or stdin:
+  `{"text": "...", "modules": {"math": "..."}, "maxSteps": 1000000}`.
+- `agent-validate` / `agent-parse` / `agent-narrate` /
+  `agent-format` — `{"text": "..."}` gate, parse tree, plain
+  narration, canonical formatting.
+
+## Compute surface (checked i64, law-bound)
+
+- `eval` — `{"source": "return 6*7;", "stdlib": false}`.
+- `bind` — `{"source": "...", "stdlib": false}` → bind token.
+- `run` — guarded: `{"law", "source", "stdlib", "claim",
+  "action", "heldActions"}`; detention, law PERMIT, claim gate,
+  exact bind, then execute.
+- `laws <file>` — validate a law text (raw payload).
+- `proof-verify` — `{"exported", "expectedHead",
+  "expectedSteps"}`; VERIFIED only with anchored head.
+- `json-parse` (raw), `json-stringify` (`{"value",
+  "canonical"}`), `sha` (raw text → SHA-256 hex).
+
+## Organs
+
+- `version` — version, organs list, engine.
+- `adjudicate` / `adjudicate-laws` / `adjudicate-plus` /
+  `headline` — claim gates: veto beats majority, load-bearing
+  UNKNOWN blocks PASS, THEORETICAL never counted.
+- `ownership` / `effects` / `property` — Blood-lesson organs.
+- `hunt` / `controls` — bug hunt with REAL/EDGE/THEORETICAL,
+  UNKNOWN abstain/HOLD, `NO_FINDINGS_BOUNDED` never clean.
+- `plus` — Plus organs by `{"op": ...}`.
+- `jepa` / `ml` — see [JEPA.md](JEPA.md).
+- `pkg` / `registry` / `ecosystem` — see
+  [PACKAGES.md](PACKAGES.md) and [ECOSYSTEM.md](ECOSYSTEM.md).
+- `mcp-server` — JSON-RPC stdio server, see [MCP.md](MCP.md).
+
+Examples:
+
+```sh
+node host/cli.mjs version
+echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
+node host/cli.mjs program examples/stdlib.jerusalem
+node host/cli.mjs controls
+```

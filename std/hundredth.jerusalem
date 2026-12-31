@@ -1,0 +1,5 @@
+MODULE [hundredth]
+FN [of x]
+RETURN [x/100]
+END
+END

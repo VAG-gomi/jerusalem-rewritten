@@ -1,38 +1,84 @@
-# Jerusalem Rewritten — pure Blood/Wasm v1.1.0
+# Jerusalem Rewritten — pure Blood/Wasm
 
-Owner explicit yes (2026-12-31, execution-risk explained): JEPA, MCP,
-packages and ecosystem — the named absent bound of v1.0.0 — built
-organ-by-organ in pure Blood/Wasm (CARD-NEXT.md), differential vs
-Jerusalem 0.52.0 oracle, blind refuter, push + CI + Latest release.
-**Outside user / production / world language: UNKNOWN, not claimed.**
-No npm publish (`private: true` kept). Apache-2.0.
+**JEPA foresees, Jerusalem reasons and detains, proof judges.**
+A language where an agent program declares its source, goal and
+detention list, computes under that detention, and carries a
+hash-chained proof of every executed line. All semantics live in
+`blood/*.blood`, compiled to one `dist/jerusalem.wasm`; the JS
+host only moves bytes.
 
-New organs (Blood decisions; JS host only IO primitives — stdio
-framing, spawn, HTTP, filesystem syscalls, Ed25519 sign/verify
-primitive Blood 0.0.28 std does not carry; every policy verdict is
-Blood): agent core (grammar/parser/validator detention/narrator),
-JEPA (features/encode/energy/rank/train, weights as data) + ML
-(tree/forest/MLP/metrics/split/crossval), MCP server (JSON-RPC stdio,
-8MiB line law) + client core (allowlist/coercion/id law), signed
-packages (cannot-act detention, manifest/hash/trusted-key/continuity
-policy, install plan) + registry routing/fetch policy, ecosystem
-map + init scaffold plan. CLI adds agent-validate/parse/narrate/
-format, jepa, ml, pkg, registry, ecosystem, mcp-server.
+**Outside user / production / world language: UNKNOWN, not
+claimed.** No npm publish yet (`private: true`; npm is a
+separate owner ruling). Apache-2.0, with std/packages/examples
+adapted from Jerusalem 0.52.0 under MIT (see NOTICE).
 
-Evidence: Blood tests 62/62; node suite 180/180 incl. differential
-vs 0.52.0 recorded oracle vectors (agent/JEPA/ML/MCP/packages/
-ecosystem) and live host publish/install/registry/MCP-client tests;
-blind refuter round 1 FAIL kept (446 attempts, 6 REAL / 2 roots:
-payload cap + CLI flush), round 2 FAIL kept (1 REAL: >2^53 numbers
-refused/masked), both ledger-fixed with regressions, fresh blind
-round 3 PASS BOUNDED (93 attacks = 80 HELD + 13 EDGE + 0 REAL,
-controls 6/6; see STATUS.md). Wasm 1449310 bytes,
-SHA-256 `61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf` (CI rebuilds from Blood source).
+## Run
 
-Bounds named: Ed25519 primitive + IO in host (818 host lines,
-decisions in Blood); JEPA/ML synthetic/small-data bounds as oracle,
-protocol caps fail-closed; native C-file build not carried;
-first real host / outside user remains next gate.
+```sh
+node host/cli.mjs version
+node host/cli.mjs program examples/stdlib.jerusalem
+node host/cli.mjs program examples/detention-refused.jerusalem
+```
+
+First program: status DONE, outputText `["100", "12", "55",
+"2", "76.75", "JERUSALEM!", "60-70-85-92"]`, proof hash chain,
+`traceValid: true`. Detention example: status REPAIR, exit 1 —
+the language has no hands of its own.
+
+## Learn
+
+[docs/START_HERE.md](docs/START_HERE.md) →
+[docs/INSTALL.md](docs/INSTALL.md) →
+[tutorials 01-06](tutorials/README.md) →
+[docs/LANGUAGE.md](docs/LANGUAGE.md) ·
+[docs/STDLIB.md](docs/STDLIB.md) ·
+[docs/STD_INDEX.md](docs/STD_INDEX.md) ·
+[docs/PACKAGES.md](docs/PACKAGES.md) ·
+[docs/JEPA.md](docs/JEPA.md) · [docs/MCP.md](docs/MCP.md) ·
+[docs/CLI.md](docs/CLI.md) ·
+[docs/MIGRATION.md](docs/MIGRATION.md) ·
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
+[examples](examples/README.md) ·
+[docs/FIRST_USER.md](docs/FIRST_USER.md)
+
+## Serial 1-3 build (owner explicit yes, 2026-12-31)
+
+1. Stranger docs/tutorials — docs set above, tutorials 01-06,
+   every shown command/output executed by the suite.
+2. Stdlib parity — 110 modules / 172 functions in `std/`, 33
+   builtins, bracket program executor (`blood/program.blood`)
+   with proof trace matching Jerusalem 0.52.0.
+3. Examples/packages proof — runnable examples/cookbook,
+   packages greet + shopmath, signed publish/install/registry.
+
+Evidence: Blood tests 65/65; node suite 190/190; serial
+differential 260/260 exact vs recorded 0.52.0 oracle vectors
+(172 std functions + 35 builtin cases + 38 programs + 15
+shipped files: status, reason, output, memory, proof hash,
+steps). Blind refuter: rounds 1-7 FAIL kept (R1 ~165 attacks/2 REAL
+import-FN PRINT + upper deletion; R2 477/1 root container
+non-ASCII; R3 ~240/1 family index units; R4 ~260/2 doc claims;
+R5 ~388/1 root agent heads in imported FN; R6 ~532/1 package
+publish/install detention; R7 ~78/2 roots MODULE-body WHEN/LOOP
+acting + stale scaffold commands), each ledger-fixed with
+regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
+9/9, 0 REAL, 6 EDGE). Wasm 1615661 bytes SHA-256
+9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
+(CI rebuilds from Blood source).
+
+Bounds named: no host tools registered (ACT detains
+unregistered, as oracle with no tools); JEPA verbs fail closed
+inside program runs (`jepa` command instead); call-depth cap
+400 vs oracle 50000; ASCII upper/lower; codepoint text indexes
+(original UTF-16 astral); bounded fromjson; imports/packages
+declaration-only (compute only inside FN); publish does not
+enforce dependency-declaration completeness (import detention
+still holds); transitive imports use IMPORT-before-MODULE;
+CLI missing-file stack trace exit 1; step/value-size DoS cost
+(proof hashing, PUSH quadratic) — caps fail closed, slowly;
+Ed25519 primitive + IO in host (855 host lines, decisions in
+Blood). Serial 4 editor/LSP/browser, 5 native binary,
+6 outside/production, 7 npm/hosting ruling — not in this build.
 
 ---
 

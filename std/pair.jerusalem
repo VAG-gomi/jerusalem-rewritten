@@ -1,0 +1,5 @@
+MODULE [pair]
+FN [items pairs]
+RETURN [pairs*2]
+END
+END

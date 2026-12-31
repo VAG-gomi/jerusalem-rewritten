@@ -1,0 +1,5 @@
+MODULE [ohm]
+FN [voltage current resistance]
+RETURN [current*resistance]
+END
+END

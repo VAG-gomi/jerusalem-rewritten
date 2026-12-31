@@ -1,0 +1,8 @@
+MODULE [data2]
+FN [mb gb]
+RETURN [gb*1000]
+END
+FN [gb mb]
+RETURN [mb/1000]
+END
+END

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 — 2026-12-31 (Serial 1-3; no npm; outside UNKNOWN)
+Stranger docs/tutorials, stdlib parity (110 modules/172 fns,
+33 builtins), bracket program executor with proof trace,
+examples/cookbook/packages greet+shopmath, pure Blood/Wasm.
+Differential 260/260 vs 0.52.0 oracle; Blood 65/65; node
+190/190. Blind refuter: rounds 1-7 FAIL kept (R1 ~165 attacks/2 REAL
+import-FN PRINT + upper deletion; R2 477/1 root container
+non-ASCII; R3 ~240/1 family index units; R4 ~260/2 doc claims;
+R5 ~388/1 root agent heads in imported FN; R6 ~532/1 package
+publish/install detention; R7 ~78/2 roots MODULE-body WHEN/LOOP
+acting + stale scaffold commands), each ledger-fixed with
+regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
+9/9, 0 REAL, 6 EDGE). Wasm 1615661 bytes SHA-256
+9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
+(CI rebuilds from Blood source).
+Outside user/production/world UNKNOWN. No npm publish.
+
 ## 1.1.0 — 2026-12-31 (Latest; no npm; outside UNKNOWN)
 JEPA/ML, MCP server/client, signed packages/registry, ecosystem
 organs in pure Blood/Wasm (CARD-NEXT.md), differential vs 0.52.0,
