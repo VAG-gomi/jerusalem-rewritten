@@ -16,12 +16,18 @@ jobs:
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build native standalone binary
+        run: |
+          mkdir -p native
+          (cd blood && blood build jerusalem.main --emit exe --release -o ../native/jerusalem)
+          test -x native/jerusalem
+          ./native/jerusalem version
       - name: Blood tests
         run: cd blood && blood test .
       - name: Build dist/jerusalem.wasm
         run: |
           mkdir -p dist
-          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
+          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-abi scalar -o ../dist/jerusalem.wasm
       - name: Node tests
         run: node --test --test-concurrency=1 test/*.test.mjs
       - name: CLI smoke
@@ -29,3 +35,16 @@ jobs:
           node host/cli.mjs version
           echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
           node host/cli.mjs controls
+      - name: Package native binary
+        run: |
+          cp native/jerusalem jerusalem-linux-x86_64
+          sha256sum jerusalem-linux-x86_64 > jerusalem-linux-x86_64.sha256
+          cat jerusalem-linux-x86_64.sha256
+      - name: Upload native binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerusalem-linux-x86_64
+          path: |
+            jerusalem-linux-x86_64
+            jerusalem-linux-x86_64.sha256
+          if-no-files-found: error
