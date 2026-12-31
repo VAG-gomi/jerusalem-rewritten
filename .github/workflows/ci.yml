@@ -16,13 +16,18 @@ jobs:
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          ls -la "$HOME/.blood/bin" || true
           "$HOME/.blood/bin/blood" --version || true
       - name: Blood tests
         run: cd blood && blood test .
       - name: Build dist/jerusalem.wasm
         run: |
           mkdir -p dist
-          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release -o ../dist/jerusalem.wasm
+          BIN=blood
+          if command -v blood-dev >/dev/null 2>&1; then BIN=blood-dev; fi
+          echo "wasm build binary: $BIN"
+          $BIN --version || true
+          cd blood && $BIN build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-abi scalar -o ../dist/jerusalem.wasm
       - name: Build native standalone binary
         run: |
           mkdir -p native
@@ -37,11 +42,13 @@ jobs:
           echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
           node host/cli.mjs controls
       - name: Package native binary
+        if: always()
         run: |
           cp native/jerusalem jerusalem-linux-x86_64
           sha256sum jerusalem-linux-x86_64 > jerusalem-linux-x86_64.sha256
           cat jerusalem-linux-x86_64.sha256
       - name: Upload native binary artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jerusalem-linux-x86_64
