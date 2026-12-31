@@ -23,7 +23,7 @@ jobs:
           mkdir -p dist
           cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
       - name: Node tests
-        run: node --test --test-concurrency=1
+        run: node --test --test-concurrency=1 test/*.test.mjs
       - name: CLI smoke
         run: |
           node host/cli.mjs version
