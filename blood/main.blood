@@ -3,7 +3,7 @@
 // All Jerusalem semantics live in Blood organs.
 namespace jerusalem
 
-pub fn version_str() -> str { "1.0.0" }
+pub fn version_str() -> str { "1.1.0" }
 
 pub fn value_json(v: i64) -> JVal {
     // JSON numbers are f64: exact only to 2^53-1. Unsafe i64 values
@@ -27,9 +27,14 @@ pub fn dispatch(input: str) -> str {
     stringify_json(result, false)
 }
 pub fn payload_json(payload: str) -> JVal {
-    // protocol payloads carry source/law/claims up to candidate caps
-    // (source 256KiB); json-parse command keeps candidate JSON caps
-    let parsed = try parse_json_limits(payload, 1048576, 256)
+    payload_json_mode(payload, true)
+}
+pub fn payload_json_mode(payload: str, allow_big: bool) -> JVal {
+    // Protocol payloads carry JEPA weights-as-data (dim 128 ~3MiB),
+    // ML datasets and agent programs; cap 64MiB fail-closed.
+    // json-parse command keeps candidate JSON caps.
+    // (Refuter R-1: 1MiB cap silently ate MCP/JEPA payloads.)
+    let parsed = try parse_json_limits_nodes(payload, 67108864, 256, 4000000, allow_big)
     match parsed {
         .Ok(v) => v,
         .Err(_) => jobj([jp("__parse_error", jbool(true))]),
@@ -48,7 +53,10 @@ pub fn dispatch_cmd(cmd: str, payload: str) -> JVal {
                 jstr("laws+adjudicate"), jstr("ownership+effects+property"),
                 jstr("json"), jstr("plus-core"), jstr("plus-council"),
                 jstr("plus-detect+bughunt"), jstr("plus-packet"),
-                jstr("hunt-all"), jstr("bridge+cli")])),
+                jstr("hunt-all"), jstr("bridge+cli"),
+                jstr("agent-core"), jstr("jepa+ml"),
+                jstr("mcp-server+client"), jstr("packages+registry"),
+                jstr("ecosystem")])),
         ]),
         "sha" => jobj([jp("ok", jbool(true)),
             jp("hash", jstr(sha256_str(payload)))]),
@@ -140,7 +148,9 @@ pub fn dispatch_cmd(cmd: str, payload: str) -> JVal {
             }
         }
         "json-stringify" => {
-            let arg = payload_json(payload)
+            // Candidate parity: unsafe integers refused here even
+            // though JEPA/ML protocol data carries them as Float.
+            let arg = payload_json_mode(payload, false)
             if jas_bool(jget(arg.clone(), "__parse_error")) {
                 return err_json("json-stringify payload must be bounded JSON {value, canonical}")
             }
@@ -172,6 +182,23 @@ pub fn dispatch_cmd(cmd: str, payload: str) -> JVal {
         "hunt" => hunt_all(payload_json(payload)),
         "controls" => hunt_controls(),
         "plus" => plus_cmd(payload_json(payload)),
+        "agent-validate" => agent_validate(
+            jas_str(jget(payload_json(payload), "text"))),
+        "agent-parse" => agent_parse(
+            jas_str(jget(payload_json(payload), "text"))),
+        "agent-narrate" => agent_narrate(
+            jas_str(jget(payload_json(payload), "text"))),
+        "agent-format" => agent_format(
+            jas_str(jget(payload_json(payload), "text"))),
+        "jepa" => next_cmd(payload, "jepa"),
+        "ml" => next_cmd(payload, "ml"),
+        // Raw line payload (no JSON wrapper): an 8MiB MCP line must
+        // reach the Blood 8MiB law unescaped and untruncated (R-1).
+        "mcp-server-line" => mcp_server_line(payload),
+        "mcp-client-core" => next_cmd(payload, "mcp-client-core"),
+        "pkg" => next_cmd(payload, "pkg"),
+        "registry" => next_cmd(payload, "registry"),
+        "ecosystem" => next_cmd(payload, "ecosystem"),
         _ => err_json("unknown_command:$cmd"),
     }
 }
@@ -411,9 +438,26 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
 
 test "t_dispatch_version" {
     let out = dispatch("version")
-    assert contains_sub(out, "1.0.0")
+    assert contains_sub(out, "1.1.0")
 }
 test "t_dispatch_eval" {
     let out = dispatch("eval\n{\"source\":\"return 6 * 7;\"}")
     assert contains_sub(out, "\"value\":42")
+}
+
+pub fn next_cmd(payload: str, which: str) -> JVal {
+    // Parse failure must report as parse failure, never masked as
+    // "unknown op" (blind refuter REAL-1).
+    let arg = payload_json(payload)
+    if jas_bool(jget(arg.clone(), "__parse_error")) {
+        return err_json("payload must be bounded JSON")
+    }
+    match which {
+        "jepa" => jepa_cmd(arg),
+        "ml" => ml_cmd(arg),
+        "mcp-client-core" => mcp_client_core(arg),
+        "pkg" => pkg_cmd(arg),
+        "registry" => registry_cmd(arg),
+        _ => ecosystem_cmd(arg),
+    }
 }

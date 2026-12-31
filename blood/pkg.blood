@@ -1,0 +1,1586 @@
+// N6 packages + N7 registry route + N8 ecosystem (CARD-NEXT).
+// Policy parity with Jerusalem 0.52.0 pkg.mjs / registry-server.mjs /
+// ecosystem.mjs / parser.mjs (oracle, read-only). Every decision is
+// here in Blood. Host primitives only (named bound): Ed25519
+// sign/verify, canonicalPublicKey, filesystem syscalls, HTTP socket,
+// transactional write of the approved plan. Host supplies facts as
+// JSON data (manifest, source, signatureValid/legacySignatureValid,
+// canonical keys, pinned keys, registry listing, fs state) and
+// executes the returned plan. First contact with no pin and no
+// trustedKeys is trust-on-first-use, exactly as the oracle.
+namespace jerusalem
+
+pub fn pkg_err(msg: str) -> JVal {
+    jobj([jp("ok", jbool(false)), jp("error", jstr(msg))])
+}
+// JS template-string coercion of a JSON value (for oracle messages).
+pub fn pkg_shown(v: JVal, present: bool) -> str {
+    if !present { return "undefined" }
+    match v {
+        .Str(s) => s.clone(),
+        .Int(n) => "$n",
+        .Float(s) => s.clone(),
+        .Bool(b) => if b { "true" } else { "false" },
+        .Null => "null",
+        .Obj(_) => "[object Object]",
+        .Arr(items) => {
+            let parts: Vec<str> = []
+            for it in items {
+                match it {
+                    .Null => parts.push(""),
+                    _ => parts.push(pkg_shown(it.clone(), true)),
+                }
+            }
+            join_strs(parts, ",")
+        }
+    }
+}
+pub fn pkg_arg_shown(arg: JVal, key: str) -> str {
+    pkg_shown(jget(arg.clone(), key), jhas(arg, key))
+}
+pub fn pkg_is_ws_b(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 11u8
+        || b == 12u8
+}
+pub fn pkg_split_byte(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == sep {
+            out.push(str_slice(s, start, i))
+            start = i + 1
+        }
+    }
+    out.push(str_slice(s, start, s.len()))
+    out
+}
+pub fn pkg_str_vec(v: JVal) -> Vec<str> {
+    // Canonical-key lists from host: keep non-empty strings only
+    // (oracle pinned sets only ever hold canonical keys).
+    let out: Vec<str> = []
+    for it in jas_arr(v) {
+        if jis_str(it.clone()) && jas_str(it.clone()) != "" {
+            out.push(jas_str(it))
+        }
+    }
+    out
+}
+pub fn pkg_dedupe(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        if !contains_str(out, x.clone()) { out.push(x.clone()) }
+    }
+    out
+}
+// JS own-property order: integer-index keys ascending, then insertion.
+pub fn pkg_js_pairs(v: JVal) -> Vec<JPair> {
+    let ints: Vec<JPair> = []
+    let rest: Vec<JPair> = []
+    match v {
+        .Obj(pairs) => {
+            for p in pairs {
+                if is_int_key(p.k) { ints.push(p.clone()) }
+                else { rest.push(p.clone()) }
+            }
+        }
+        .Arr(items) => {
+            for i in 0..items.len() {
+                ints.push(JPair { k: "$i", v: items[i].clone() })
+            }
+        }
+        _ => {}
+    }
+    let i: u64 = 1
+    while i < ints.len() {
+        let j = i
+        while j > 0 && int_key_val(ints[j - 1].k) > int_key_val(ints[j].k) {
+            let tmp = ints[j - 1].clone()
+            ints[j - 1] = ints[j].clone()
+            ints[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    for p in rest { ints.push(p.clone()) }
+    ints
+}
+
+// ---- name / version / range (oracle regexes, byte-exact) ----
+// NAME /^[a-z][a-z0-9_-]*$/
+pub fn pkg_valid_name(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let b0 = s.byte(0)
+    if b0 < 97u8 || b0 > 122u8 { return false }
+    for i in 1..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 97u8 && b <= 122u8) || is_digit_b(b)
+            || b == 95u8 || b == 45u8
+        if !ok { return false }
+    }
+    true
+}
+// Strict semver core segment: 0 | [1-9]\d*
+pub fn pkg_strict_num(s: str) -> bool {
+    if s.len() == 0 { return false }
+    if s.len() > 1 && s.byte(0) == 48u8 { return false }
+    for i in 0..s.len() {
+        if !is_digit_b(s.byte(i)) { return false }
+    }
+    true
+}
+// VERSION /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+pub fn pkg_valid_version(s: str) -> bool {
+    let parts = pkg_split_byte(s, 46u8)
+    if parts.len() != 3 { return false }
+    for p in parts {
+        if !pkg_strict_num(p) { return false }
+    }
+    true
+}
+pub fn pkg_version_parts(s: str) -> Vec<str> {
+    let parts = pkg_split_byte(s, 46u8)
+    while parts.len() < 3 { parts.push("0") }
+    parts
+}
+// Numeric compare of strict digit strings (no leading zeros).
+pub fn pkg_num_cmp(a: str, b: str) -> i64 {
+    if a.len() != b.len() {
+        return if a.len() < b.len() { -1 } else { 1 }
+    }
+    if a == b { return 0 }
+    if a < b { -1 } else { 1 }
+}
+pub fn pkg_num_capped(s: str) -> i64 {
+    // Oracle compareVersions returns the numeric difference; cap the
+    // magnitude so the difference always fits i64 (JS doubles lose
+    // exactness far below this cap anyway).
+    let v: i64 = 0
+    for i in 0..s.len() {
+        if v > 461168601842738790 {
+            return 4611686018427387904
+        }
+        v = v * 10 + (s.byte(i) - 48u8).to_i64()
+    }
+    v
+}
+// Assumes both valid versions. Oracle: first differing component diff.
+pub fn pkg_compare(a: str, b: str) -> i64 {
+    let x = pkg_version_parts(a)
+    let y = pkg_version_parts(b)
+    for i in 0..3 {
+        if pkg_num_cmp(x[i], y[i]) != 0 {
+            return pkg_num_capped(x[i]) - pkg_num_capped(y[i])
+        }
+    }
+    0
+}
+pub struct PkgRange {
+    ok: bool,
+    op: str,
+    seg: Vec<str>,
+    has: Vec<bool>,
+}
+pub fn pkg_range_bad() -> PkgRange {
+    PkgRange { ok: false, op: "", seg: ["0", "0", "0"],
+        has: [false, false, false] }
+}
+// parsePartial: "1", "1.2", "1.2.3", x/X/* wildcards trailing only.
+pub fn pkg_parse_partial(s: str) -> PkgRange {
+    let parts = pkg_split_byte(s, 46u8)
+    if parts.len() == 0 || parts.len() > 3 { return pkg_range_bad() }
+    let seg: Vec<str> = ["0", "0", "0"]
+    let has: Vec<bool> = [false, false, false]
+    let wild = false
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p == "x" || p == "X" || p == "*" {
+            wild = true
+        } else if pkg_strict_num(p) {
+            if wild { return pkg_range_bad() }
+            seg[i] = p.clone()
+            has[i] = true
+        } else {
+            return pkg_range_bad()
+        }
+    }
+    PkgRange { ok: true, op: "", seg: seg, has: has }
+}
+// Full range parse + oracle isValidRange rules. op "" = bare,
+// "*" = any, else ^ ~ >= <= > < =.
+pub fn pkg_parse_range(range: str) -> PkgRange {
+    let r = trim_str(range)
+    if r == "" { return pkg_range_bad() }
+    if r == "*" || r == "x" || r == "X" {
+        return PkgRange { ok: true, op: "*",
+            seg: ["0", "0", "0"], has: [true, true, true] }
+    }
+    let op = ""
+    let rest_at: u64 = 0
+    if starts_with_at(r, 0, ">=") || starts_with_at(r, 0, "<=") {
+        op = str_slice(r, 0, 2)
+        rest_at = 2
+    } else if r.len() > 0 && contains_sub("^~><=", str_slice(r, 0, 1)) {
+        op = str_slice(r, 0, 1)
+        rest_at = 1
+    }
+    let i = rest_at
+    while i < r.len() && pkg_is_ws_b(r.byte(i)) { i += 1 }
+    if i >= r.len() { return pkg_range_bad() }
+    let rest = trim_str(str_slice(r, i, r.len()))
+    // Oracle regex (.+)$ cannot cross a newline inside the range.
+    if contains_sub(rest, "\n") || contains_sub(rest, "\r") {
+        return pkg_range_bad()
+    }
+    let seg = pkg_parse_partial(rest)
+    if !seg.ok || !seg.has[0] { return pkg_range_bad() }
+    // Comparison operators need a full version; ^/~ accept partials.
+    if op == ">=" || op == "<=" || op == ">" || op == "<"
+        || op == "=" {
+        if !seg.has[0] || !seg.has[1] || !seg.has[2] {
+            return pkg_range_bad()
+        }
+    }
+    PkgRange { ok: true, op: op, seg: seg.seg, has: seg.has }
+}
+pub fn pkg_valid_range(range: str) -> bool {
+    pkg_parse_range(range).ok
+}
+pub fn pkg_satisfies(version: str, range: str) -> bool {
+    if !pkg_valid_version(version) { return false }
+    let pr = pkg_parse_range(range)
+    if !pr.ok { return false }
+    if pr.op == "*" { return true }
+    let op = if pr.op == "" { "=" } else { pr.op.clone() }
+    let v = pkg_version_parts(version)
+    let base = "${pr.seg[0]}.${pr.seg[1]}.${pr.seg[2]}"
+    let cmp = pkg_compare(version, base)
+    if op == "=" {
+        if !pr.has[1] { return v[0] == pr.seg[0] }
+        if !pr.has[2] { return v[0] == pr.seg[0] && v[1] == pr.seg[1] }
+        return cmp == 0
+    }
+    if op == ">=" { return cmp >= 0 }
+    if op == "<=" { return cmp <= 0 }
+    if op == ">" { return cmp > 0 }
+    if op == "<" { return cmp < 0 }
+    if cmp < 0 { return false }
+    if op == "~" {
+        // ~1.2.3 / ~1.2 := <1.3.0 ; ~1 := <2.0.0
+        if !pr.has[1] { return v[0] == pr.seg[0] }
+        return v[0] == pr.seg[0] && v[1] == pr.seg[1]
+    }
+    // Caret: leftmost non-zero component is pinned.
+    if pr.seg[0] != "0" { return v[0] == pr.seg[0] }
+    if !pr.has[1] { return v[0] == "0" }
+    if pr.seg[1] != "0" { return v[0] == "0" && v[1] == pr.seg[1] }
+    if !pr.has[2] { return v[0] == "0" && v[1] == "0" }
+    cmp == 0
+}
+
+// ---- minimal package parser (oracle parser.mjs + grammar.mjs) ----
+// Detention law needs heads + exact parse errors only; the agent
+// organ owns full validation. Heads = ROOTS+VERBS+JEPA+PROG (47).
+pub fn pkg_heads() -> Vec<str> {
+    ["ASL", "JSD", "LSN", "ATH", "BSM", "MRK", "TNQ", "SHK", "HRB",
+        "ILT", "BRZ", "HDD", "BAD", "NZR",
+        "GOAL", "PLAN", "ACT", "ASK", "HOLD", "LINK", "VERIFY",
+        "REPORT", "REMEMBER", "DELEGATE", "STOP",
+        "CONTEXT", "TARGET", "PREDICT", "ENERGY", "ROLLOUT", "COST",
+        "SET", "WHEN", "ELSE", "LOOP", "END", "FN", "RETURN", "PRINT",
+        "LIST", "PUSH", "SETAT", "MODULE", "RECORD", "SETF", "IMPORT",
+        "INTERFACE"]
+}
+pub struct PkgParse { heads: Vec<str>, error: str }
+// One line vs /^([A-Z]+)(?:\s+([!?>~&]))?(?:\s+@([NKSJ]))?
+// (?:\s*\[(.*)\])?$/ with regex backtracking order (greedy op,
+// then depth, then frame). Returns error "" and pushes the head,
+// or the exact oracle ParseError message.
+pub fn pkg_parse_line(s: str, lineno: u64, mut heads: Vec<str>) -> str {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && s.byte(i) >= 65u8 && s.byte(i) <= 90u8 { i += 1 }
+    if i == 0 { return "line $lineno: bad form: $s" }
+    let head = str_slice(s, 0, i)
+    // Candidate positions after optional operator / depth, in the
+    // order the regex tries them.
+    let after_op: Vec<u64> = []
+    let j = i
+    while j < n && pkg_is_ws_b(s.byte(j)) { j += 1 }
+    if j > i && j < n
+        && contains_sub("!?>~&", str_slice(s, j, j + 1)) {
+        after_op.push(j + 1)
+    }
+    after_op.push(i)
+    let matched = false
+    let frame_present = false
+    let frame = ""
+    for p0 in after_op {
+        if matched { break }
+        let after_depth: Vec<u64> = []
+        let k = p0
+        while k < n && pkg_is_ws_b(s.byte(k)) { k += 1 }
+        if k > p0 && k + 1 < n && s.byte(k) == 64u8
+            && contains_sub("NKSJ", str_slice(s, k + 1, k + 2)) {
+            after_depth.push(k + 2)
+        }
+        after_depth.push(p0)
+        for p1 in after_depth {
+            if matched { break }
+            let q = p1
+            while q < n && pkg_is_ws_b(s.byte(q)) { q += 1 }
+            if q < n && s.byte(q) == 91u8 && s.byte(n - 1) == 93u8
+                && q + 1 <= n - 1 {
+                matched = true
+                frame_present = true
+                frame = str_slice(s, q + 1, n - 1)
+            } else if p1 == n {
+                matched = true
+                frame_present = false
+            }
+        }
+    }
+    if !matched { return "line $lineno: bad form: $s" }
+    if !contains_str(pkg_heads(), head.clone()) {
+        return "line $lineno: unknown head $head"
+    }
+    if !frame_present && head != "END" && head != "ELSE" {
+        return "line $lineno: missing frame"
+    }
+    if frame_present && (head == "END" || head == "ELSE") {
+        return "line $lineno: $head takes no frame"
+    }
+    if frame_present && trim_str(frame) == "" {
+        return "line $lineno: empty frame"
+    }
+    if frame_present
+        && (contains_sub(frame, "[") || contains_sub(frame, "]")) {
+        return "line $lineno: nested frame not allowed in v0.1"
+    }
+    heads.push(head)
+    ""
+}
+pub fn pkg_parse_scan(source: str) -> PkgParse {
+    let heads: Vec<str> = []
+    let lines = pkg_split_byte(source, 10u8)
+    for idx in 0..lines.len() {
+        let s = trim_str(lines[idx])
+        if s == "" || starts_with_at(s, 0, "#") { continue }
+        let err = pkg_parse_line(s, idx + 1, mut heads)
+        if err != "" {
+            return PkgParse { heads: heads, error: err }
+        }
+    }
+    if heads.len() == 0 {
+        return PkgParse { heads: heads, error: "empty program" }
+    }
+    PkgParse { heads: heads, error: "" }
+}
+pub fn pkg_parse_heads(source: str) -> Vec<str> {
+    pkg_parse_scan(source).heads
+}
+pub fn pkg_parse_error(source: str) -> str {
+    pkg_parse_scan(source).error
+}
+// assertPackageCannotAct: parse fully first, then detention.
+pub fn pkg_cannot_act_error(source: JVal, present: bool) -> str {
+    if !present || !jis_str(source.clone()) {
+        return "package source must be a string"
+    }
+    let scan = pkg_parse_scan(jas_str(source))
+    if scan.error != "" { return scan.error.clone() }
+    for h in scan.heads {
+        if h == "ACT" || h == "DELEGATE" || h == "ASK" {
+            return "package cannot act: $h detained"
+        }
+    }
+    ""
+}
+
+// ---- dependencies ----
+// validateDependencies: undefined -> {}; non-object refused; each
+// name/range checked in JS own-property order. Returns "" or error.
+pub fn pkg_deps_error(deps: JVal, present: bool) -> str {
+    if !present { return "" }
+    if !jis_obj(deps.clone()) { return "bad package dependencies" }
+    for p in pkg_js_pairs(deps) {
+        if !pkg_valid_name(p.k) {
+            return "bad package name ${p.k}"
+        }
+        if !jis_str(p.v.clone()) || !pkg_valid_range(jas_str(p.v)) {
+            return "bad dependency range for ${p.k}"
+        }
+    }
+    ""
+}
+pub fn pkg_deps_obj(deps: JVal, present: bool) -> JVal {
+    if !present { return jobj([]) }
+    deps.clone()
+}
+
+// ---- signing payload ----
+// Canonical: dependency keys sorted (JS string <, UTF-16 units).
+// Legacy: stored order. JSON.stringify key order is reproduced by
+// stringify_json(..., false) incl. integer-index keys first.
+pub fn pkg_sorted_deps(deps: JVal) -> JVal {
+    let pairs = pkg_js_pairs(deps)
+    let i: u64 = 1
+    while i < pairs.len() {
+        let j = i
+        while j > 0 && utf16_cmp(pairs[j - 1].k, pairs[j].k) > 0 {
+            let tmp = pairs[j - 1].clone()
+            pairs[j - 1] = pairs[j].clone()
+            pairs[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    jobj(pairs)
+}
+pub fn pkg_payload(name: JVal, name_ok: bool, version: JVal,
+                   version_ok: bool, hash: JVal, hash_ok: bool,
+                   deps: JVal) -> str {
+    let pairs: Vec<JPair> = []
+    if name_ok { pairs.push(jp("name", name)) }
+    if version_ok { pairs.push(jp("version", version)) }
+    if hash_ok { pairs.push(jp("hash", hash)) }
+    pairs.push(jp("dependencies", deps))
+    stringify_json(jobj(pairs), false)
+}
+pub fn pkg_signing_payloads(arg: JVal) -> JVal {
+    let deps_present = jhas(arg.clone(), "dependencies")
+        && !jis_null(jget(arg.clone(), "dependencies"))
+    let deps = if deps_present {
+        jget(arg.clone(), "dependencies")
+    } else {
+        jobj([])
+    }
+    let canon = pkg_payload(jget(arg.clone(), "name"),
+        jhas(arg.clone(), "name"), jget(arg.clone(), "version"),
+        jhas(arg.clone(), "version"), jget(arg.clone(), "hash"),
+        jhas(arg.clone(), "hash"), pkg_sorted_deps(deps.clone()))
+    let legacy = pkg_payload(jget(arg.clone(), "name"),
+        jhas(arg.clone(), "name"), jget(arg.clone(), "version"),
+        jhas(arg.clone(), "version"), jget(arg.clone(), "hash"),
+        jhas(arg.clone(), "hash"), deps)
+    jobj([jp("ok", jbool(true)), jp("payload", jstr(canon)),
+        jp("legacyPayload", jstr(legacy))])
+}
+
+// ---- manifest policy (verifyPackageManifest given host crypto) ----
+pub fn pkg_manifest_valid(manifest: JVal, source: JVal,
+                          sig_valid: bool, legacy_sig_valid: bool,
+                          canon_key: JVal) -> bool {
+    if !jis_obj(manifest.clone()) || !jis_str(source.clone()) {
+        return false
+    }
+    let allowed: Vec<str> = ["name", "version", "hash",
+        "dependencies", "signature", "publicKey"]
+    for k in jkeys(manifest.clone()) {
+        if !contains_str(allowed, k) { return false }
+    }
+    let name = jget(manifest.clone(), "name")
+    let version = jget(manifest.clone(), "version")
+    if !jis_str(name.clone()) || !pkg_valid_name(jas_str(name)) {
+        return false
+    }
+    if !jis_str(version.clone())
+        || !pkg_valid_version(jas_str(version)) {
+        return false
+    }
+    let hash = jget(manifest.clone(), "hash")
+    if !jis_str(hash.clone())
+        || jas_str(hash) != sha256_str(jas_str(source)) {
+        return false
+    }
+    let sig = jget(manifest.clone(), "signature")
+    if !jis_str(sig.clone()) || jas_str(sig) == "" { return false }
+    if !jis_str(canon_key.clone()) || jas_str(canon_key) == "" {
+        return false
+    }
+    if pkg_deps_error(jget(manifest.clone(), "dependencies"),
+        jhas(manifest.clone(), "dependencies")) != "" {
+        return false
+    }
+    sig_valid || legacy_sig_valid
+}
+
+// ---- trusted keys (assertTrustedKey given canonical facts) ----
+// trustedKeysCanonical: null/absent = no trust set supplied;
+// [str] = explicit set; {name:[str],"*":[str]} = map (no entry for
+// the name trusts nothing). A null entry stands for a key the host
+// could not canonicalize: oracle "bad trustedKeys option: invalid
+// public key". Only picked map entries are checked, as the oracle.
+pub struct PkgTrust { ok: bool, explicitly: bool, error: str }
+pub fn pkg_trusted(trusted: JVal, present: bool, name: str,
+                   canon_key: JVal) -> PkgTrust {
+    if !present || jis_null(trusted.clone()) {
+        return PkgTrust { ok: true, explicitly: false, error: "" }
+    }
+    let picked: Vec<JVal> = []
+    if jis_str(trusted.clone()) {
+        picked.push(trusted.clone())
+    } else if jis_arr(trusted.clone()) {
+        for it in jas_arr(trusted.clone()) { picked.push(it.clone()) }
+    } else if jis_obj(trusted.clone()) {
+        let keys: Vec<str> = [name.clone(), "*"]
+        for k in keys {
+            if !jhas(trusted.clone(), k) { continue }
+            let v = jget(trusted.clone(), k)
+            if jis_str(v.clone()) {
+                picked.push(v)
+            } else if jis_arr(v.clone()) {
+                for it in jas_arr(v) { picked.push(it.clone()) }
+            } else {
+                return PkgTrust { ok: false, explicitly: false,
+                    error: "bad trustedKeys option" }
+            }
+        }
+    } else {
+        return PkgTrust { ok: false, explicitly: false,
+            error: "bad trustedKeys option" }
+    }
+    let list: Vec<str> = []
+    for it in picked {
+        if !jis_str(it.clone()) || jas_str(it.clone()) == "" {
+            return PkgTrust { ok: false, explicitly: false,
+                error: "bad trustedKeys option: invalid public key" }
+        }
+        list.push(jas_str(it))
+    }
+    if !jis_str(canon_key.clone())
+        || !contains_str(list, jas_str(canon_key)) {
+        return PkgTrust { ok: false, explicitly: false,
+            error: "package $name signed by untrusted key" }
+    }
+    PkgTrust { ok: true, explicitly: true, error: "" }
+}
+
+// ---- key continuity (assertKeyContinuity given pinned facts) ----
+pub fn pkg_continuity_error(name: str, canon_key: JVal,
+                            pinned: Vec<str>, explicitly: bool,
+                            resolved_by_existing: bool) -> str {
+    if !jis_str(canon_key.clone()) || jas_str(canon_key.clone()) == "" {
+        return "package $name has invalid public key"
+    }
+    let key = jas_str(canon_key)
+    let pins = pkg_dedupe(pinned)
+    if pins.len() > 0 && !contains_str(pins, key.clone())
+        && !explicitly {
+        return "package $name key does not match pinned key for $name"
+    }
+    if pins.len() > 1 && contains_str(pins, key) && !explicitly
+        && !resolved_by_existing {
+        return "package $name has ambiguous pinned keys; supply trustedKeys"
+    }
+    ""
+}
+
+// ---- install plan (installPackage resolution policy) ----
+// Registry entries supply every fact per package version. Plan is
+// insertion-ordered like the oracle Map; result expands the first
+// occurrence of each package, later diamond occurrences are
+// {shared:true, dependencies:[]} stubs. Host commits the plan
+// transactionally (snapshot/rollback mechanics are host IO).
+pub struct PkgPlanEntry {
+    name: str,
+    version: str,
+    hash: str,
+    source: str,
+    manifest: JVal,
+    deps: Vec<str>,
+}
+pub struct PkgInstall {
+    registry: Vec<JVal>,
+    plan: Vec<PkgPlanEntry>,
+    stack: Vec<str>,
+    error: str,
+}
+pub fn pkg_plan_index(st: PkgInstall, name: str) -> i64 {
+    for i in 0..st.plan.len() {
+        if st.plan[i].name == name { return i.to_i64() }
+    }
+    -1
+}
+pub fn pkg_registry_entry(st: PkgInstall, name: str,
+                          version: str) -> JVal {
+    for e in st.registry {
+        if jis_obj(e.clone())
+            && jis_str(jget(e.clone(), "name"))
+            && jas_str(jget(e.clone(), "name")) == name
+            && jis_str(jget(e.clone(), "version"))
+            && jas_str(jget(e.clone(), "version")) == version {
+            return e.clone()
+        }
+    }
+    jnull()
+}
+pub fn pkg_resolve(mut st: PkgInstall, pkg_name: str,
+                   pkg_version: str) -> bool {
+    if !pkg_valid_name(pkg_name) {
+        st.error = "bad package name $pkg_name"
+        return false
+    }
+    if !pkg_valid_version(pkg_version) {
+        st.error = "bad version $pkg_version"
+        return false
+    }
+    if contains_str(st.stack, pkg_name.clone()) {
+        let chain = st.stack.clone()
+        chain.push(pkg_name.clone())
+        st.error = "package dependency cycle: ${join_strs(chain, " -> ")}"
+        return false
+    }
+    let planned_at = pkg_plan_index(st, pkg_name.clone())
+    if planned_at >= 0 {
+        let planned = st.plan[planned_at.to_u64()]
+        if planned.version != pkg_version {
+            st.error = "package dependency conflict: $pkg_name@${planned.version} vs $pkg_version"
+            return false
+        }
+        return true
+    }
+    let entry = pkg_registry_entry(st, pkg_name.clone(),
+        pkg_version.clone())
+    let manifest = jget(entry.clone(), "manifest")
+    if jis_null(entry.clone()) || !jis_obj(manifest.clone()) {
+        st.error = "bad package manifest for $pkg_name@$pkg_version"
+        return false
+    }
+    let source = jget(entry.clone(), "source")
+    if !jis_str(source.clone()) {
+        st.error = "bad package manifest for $pkg_name@$pkg_version"
+        return false
+    }
+    let m_name = jget(manifest.clone(), "name")
+    let m_version = jget(manifest.clone(), "version")
+    if !jis_str(m_name.clone()) || jas_str(m_name) != pkg_name
+        || !jis_str(m_version.clone())
+        || jas_str(m_version) != pkg_version {
+        st.error = "package manifest does not match name/version"
+        return false
+    }
+    let m_hash = jget(manifest.clone(), "hash")
+    if !jis_str(m_hash.clone())
+        || jas_str(m_hash.clone()) != sha256_str(jas_str(source.clone())) {
+        st.error = "package hash mismatch"
+        return false
+    }
+    let deps = jget(manifest.clone(), "dependencies")
+    let deps_err = pkg_deps_error(deps.clone(),
+        jhas(manifest.clone(), "dependencies"))
+    if deps_err != "" {
+        st.error = deps_err
+        return false
+    }
+    let canon_key = jget(entry.clone(), "canonicalPublicKey")
+    if !pkg_manifest_valid(manifest.clone(), source.clone(),
+        jas_bool(jget(entry.clone(), "signatureValid")),
+        jas_bool(jget(entry.clone(), "legacySignatureValid")),
+        canon_key.clone()) {
+        st.error = "package signature invalid"
+        return false
+    }
+    let trust = pkg_trusted(jget(entry.clone(), "trustedKeysCanonical"),
+        jhas(entry.clone(), "trustedKeysCanonical"), pkg_name.clone(),
+        canon_key.clone())
+    if !trust.ok {
+        st.error = trust.error.clone()
+        return false
+    }
+    let cont_err = pkg_continuity_error(pkg_name.clone(),
+        canon_key.clone(),
+        pkg_str_vec(jget(entry.clone(), "pinnedKeys")),
+        trust.explicitly, false)
+    if cont_err != "" {
+        st.error = cont_err
+        return false
+    }
+    // Pin against a previously installed manifest sidecar, if the
+    // host found one (installedPinnedKey = its canonical key).
+    let installed_pin = jget(entry.clone(), "installedPinnedKey")
+    if jis_str(installed_pin.clone())
+        && jas_str(installed_pin.clone()) != ""
+        && jas_str(installed_pin) != jas_str(canon_key.clone())
+        && !trust.explicitly {
+        st.error = "package $pkg_name key does not match installed pinned key"
+        return false
+    }
+    // Detention law re-checked at install, after every trust check.
+    let act_err = pkg_cannot_act_error(source.clone(), true)
+    if act_err != "" {
+        st.error = act_err
+        return false
+    }
+    st.plan.push(PkgPlanEntry {
+        name: pkg_name.clone(), version: pkg_version.clone(),
+        hash: jas_str(m_hash), source: jas_str(source),
+        manifest: manifest.clone(), deps: [],
+    })
+    let my_at = st.plan.len() - 1
+    st.stack.push(pkg_name.clone())
+    let dep_pairs = pkg_js_pairs(pkg_deps_obj(deps.clone(),
+        jhas(manifest.clone(), "dependencies")))
+    for p in dep_pairs {
+        let dep = p.k.clone()
+        let range = jas_str(p.v.clone())
+        if !pkg_valid_name(dep.clone()) {
+            st.error = "bad package name $dep"
+            st.stack = pkg_pop_str(st.stack)
+            return false
+        }
+        if !jis_str(p.v.clone()) || !pkg_valid_range(range.clone()) {
+            st.error = "bad dependency range for $dep"
+            st.stack = pkg_pop_str(st.stack)
+            return false
+        }
+        if contains_str(st.stack, dep.clone()) {
+            let chain = st.stack.clone()
+            chain.push(dep.clone())
+            st.error = "package dependency cycle: ${join_strs(chain, " -> ")}"
+            st.stack = pkg_pop_str(st.stack)
+            return false
+        }
+        // Highest registry version satisfying the range; no fallback
+        // if that version then fails verification (oracle parity).
+        let versions: Vec<str> = []
+        for e in st.registry {
+            if jis_obj(e.clone())
+                && jis_str(jget(e.clone(), "name"))
+                && jas_str(jget(e.clone(), "name")) == dep
+                && jis_str(jget(e.clone(), "version")) {
+                let v = jas_str(jget(e.clone(), "version"))
+                if pkg_valid_version(v.clone())
+                    && pkg_satisfies(v.clone(), range.clone())
+                    && !contains_str(versions, v.clone()) {
+                    versions.push(v)
+                }
+            }
+        }
+        if versions.len() == 0 {
+            st.error = "no version of $dep satisfies $range"
+            st.stack = pkg_pop_str(st.stack)
+            return false
+        }
+        let i: u64 = 1
+        while i < versions.len() {
+            let j = i
+            while j > 0 && pkg_compare(versions[j - 1], versions[j]) > 0 {
+                let tmp = versions[j - 1].clone()
+                versions[j - 1] = versions[j].clone()
+                versions[j] = tmp
+                j -= 1
+            }
+            i += 1
+        }
+        let chosen = versions[versions.len() - 1].clone()
+        if !pkg_resolve(mut st, dep.clone(), chosen) {
+            st.stack = pkg_pop_str(st.stack)
+            return false
+        }
+        st.plan[my_at].deps.push(dep)
+    }
+    st.stack = pkg_pop_str(st.stack)
+    true
+}
+pub fn pkg_pop_str(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..xs.len() {
+        if i + 1 < xs.len() { out.push(xs[i].clone()) }
+    }
+    out
+}
+pub fn pkg_build_result(st: PkgInstall, name: str,
+                        mut expanded: Vec<str>) -> JVal {
+    let at = pkg_plan_index(st, name.clone())
+    let e = st.plan[at.to_u64()]
+    if contains_str(expanded, name.clone()) {
+        return jobj([
+            jp("name", jstr(e.name.clone())),
+            jp("version", jstr(e.version.clone())),
+            jp("hash", jstr(e.hash.clone())),
+            jp("installed", jbool(true)),
+            jp("shared", jbool(true)),
+            jp("dependencies", jarr([])),
+        ])
+    }
+    expanded.push(name.clone())
+    let kids: Vec<JVal> = []
+    for d in e.deps {
+        kids.push(pkg_build_result(st, d, mut expanded))
+    }
+    jobj([
+        jp("name", jstr(e.name.clone())),
+        jp("version", jstr(e.version.clone())),
+        jp("hash", jstr(e.hash.clone())),
+        jp("installed", jbool(true)),
+        jp("dependencies", jarr(kids)),
+    ])
+}
+pub fn pkg_install_plan(arg: JVal) -> JVal {
+    let registry = jas_arr(jget(arg.clone(), "registry"))
+    let st = PkgInstall { registry: registry, plan: [], stack: [],
+        error: "" }
+    let name = pkg_arg_shown(arg.clone(), "name")
+    let version = pkg_arg_shown(arg.clone(), "version")
+    if !pkg_resolve(mut st, name.clone(), version) {
+        return pkg_err(st.error.clone())
+    }
+    let plan: Vec<JVal> = []
+    for e in st.plan {
+        plan.push(jobj([
+            jp("name", jstr(e.name.clone())),
+            jp("version", jstr(e.version.clone())),
+            jp("hash", jstr(e.hash.clone())),
+            jp("source", jstr(e.source.clone())),
+            jp("manifest", e.manifest.clone()),
+        ]))
+    }
+    let expanded: Vec<str> = []
+    let result = pkg_build_result(st, name, mut expanded)
+    jobj([jp("ok", jbool(true)), jp("plan", jarr(plan)),
+        jp("result", result)])
+}
+
+// ---- list filter (listPackages policy given fs facts) ----
+pub fn pkg_list_filter(arg: JVal) -> JVal {
+    let packages: Vec<JVal> = []
+    for e in jas_arr(jget(arg.clone(), "entries")) {
+        if !jis_obj(e.clone()) { continue }
+        let name = jget(e.clone(), "name")
+        let version = jget(e.clone(), "version")
+        if !jas_bool(jget(e.clone(), "isDir")) { continue }
+        if !jis_str(name.clone())
+            || !pkg_valid_name(jas_str(name.clone())) { continue }
+        if !jis_str(version.clone())
+            || !pkg_valid_version(jas_str(version.clone())) { continue }
+        if !jas_bool(jget(e.clone(), "hasManifestFile"))
+            || !jas_bool(jget(e.clone(), "hasSourceFile")) { continue }
+        if !jas_bool(jget(e.clone(), "manifestOk")) { continue }
+        let m_name = jget(e.clone(), "manifestName")
+        let m_version = jget(e.clone(), "manifestVersion")
+        if !jis_str(m_name.clone())
+            || jas_str(m_name) != jas_str(name.clone()) { continue }
+        if !jis_str(m_version.clone())
+            || jas_str(m_version) != jas_str(version.clone()) { continue }
+        packages.push(jobj([jp("name", name), jp("version", version)]))
+    }
+    jobj([jp("ok", jbool(true)), jp("packages", jarr(packages))])
+}
+
+// ---- publish pre-write policy (publishPackage) ----
+// Host then signs payload with the identity private key, self-
+// verifies via manifest-check (mismatch = oracle "publishPackage
+// identity privateKey does not match publicKey"), and writes
+// package.jerusalem + manifest.json symlink-safely. existingManifest
+// may carry publicKeyCanonical (host canonical fact); otherwise its
+// publicKey string is compared as supplied.
+pub fn pkg_existing_canon(existing: JVal) -> JVal {
+    if jhas(existing.clone(), "publicKeyCanonical") {
+        return jget(existing, "publicKeyCanonical")
+    }
+    jget(existing, "publicKey")
+}
+pub fn pkg_publish_check(arg: JVal) -> JVal {
+    let name_v = jget(arg.clone(), "name")
+    let name = pkg_arg_shown(arg.clone(), "name")
+    if !jis_str(name_v.clone()) || !pkg_valid_name(name.clone()) {
+        return pkg_err("bad package name $name")
+    }
+    let version_v = jget(arg.clone(), "version")
+    let version = pkg_arg_shown(arg.clone(), "version")
+    if !jis_str(version_v.clone())
+        || !pkg_valid_version(version.clone()) {
+        return pkg_err("bad version $version")
+    }
+    let key = jget(arg.clone(), "identityPublicKeyCanonical")
+    if !jis_str(key.clone()) || jas_str(key.clone()) == "" {
+        return pkg_err(
+            "publishPackage needs identity {publicKey, privateKey}")
+    }
+    let deps_err = pkg_deps_error(jget(arg.clone(), "dependencies"),
+        jhas(arg.clone(), "dependencies"))
+    if deps_err != "" { return pkg_err(deps_err) }
+    let source = jget(arg.clone(), "source")
+    let act_err = pkg_cannot_act_error(source.clone(),
+        jhas(arg.clone(), "source"))
+    if act_err != "" { return pkg_err(act_err) }
+    let existing = jget(arg.clone(), "existingManifest")
+    let existing_match = jis_obj(existing.clone())
+        && jis_str(jget(existing.clone(), "name"))
+        && jas_str(jget(existing.clone(), "name")) == name
+        && jis_str(jget(existing.clone(), "version"))
+        && jas_str(jget(existing.clone(), "version")) == version
+    // Same-version overwrite under a different key: always refused,
+    // even if the new key is explicitly trusted.
+    if existing_match {
+        let prev_key = pkg_existing_canon(existing.clone())
+        if !jis_str(prev_key.clone())
+            || jas_str(prev_key) != jas_str(key.clone()) {
+            return pkg_err("publish refused: $name@$version already exists under a different key")
+        }
+    }
+    let trust = pkg_trusted(jget(arg.clone(), "trustedKeysCanonical"),
+        jhas(arg.clone(), "trustedKeysCanonical"), name.clone(),
+        key.clone())
+    if !trust.ok { return pkg_err(trust.error.clone()) }
+    let resolved = existing_match
+        && jis_str(pkg_existing_canon(existing.clone()))
+        && jas_str(pkg_existing_canon(existing)) == jas_str(key.clone())
+    let cont_err = pkg_continuity_error(name.clone(), key.clone(),
+        pkg_str_vec(jget(arg.clone(), "pinnedKeys")),
+        trust.explicitly, resolved)
+    if cont_err != "" { return pkg_err(cont_err) }
+    let hash = sha256_str(jas_str(source))
+    let deps = pkg_deps_obj(jget(arg.clone(), "dependencies"),
+        jhas(arg.clone(), "dependencies"))
+    let payload = pkg_payload(jstr(name), true, jstr(version), true,
+        jstr(hash.clone()), true, pkg_sorted_deps(deps))
+    jobj([jp("ok", jbool(true)), jp("hash", jstr(hash)),
+        jp("payload", jstr(payload))])
+}
+
+// ---- pkg_cmd dispatch ----
+pub fn pkg_cmd(arg: JVal) -> JVal {
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op == "valid-name" {
+        let v = jget(arg.clone(), "name")
+        return jobj([jp("ok", jbool(true)), jp("valid",
+            jbool(jis_str(v.clone())
+                && pkg_valid_name(jas_str(v))))])
+    }
+    if op == "valid-version" {
+        let v = jget(arg.clone(), "version")
+        return jobj([jp("ok", jbool(true)), jp("valid",
+            jbool(jis_str(v.clone())
+                && pkg_valid_version(jas_str(v))))])
+    }
+    if op == "valid-range" {
+        let v = jget(arg.clone(), "range")
+        return jobj([jp("ok", jbool(true)), jp("valid",
+            jbool(jis_str(v.clone())
+                && pkg_valid_range(jas_str(v))))])
+    }
+    if op == "satisfies" {
+        let v = jget(arg.clone(), "version")
+        let r = jget(arg.clone(), "range")
+        return jobj([jp("ok", jbool(true)), jp("satisfies",
+            jbool(jis_str(v.clone()) && jis_str(r.clone())
+                && pkg_satisfies(jas_str(v), jas_str(r))))])
+    }
+    if op == "compare" {
+        let a = jget(arg.clone(), "a")
+        let b = jget(arg.clone(), "b")
+        if !jis_str(a.clone()) || !pkg_valid_version(jas_str(a.clone()))
+            || !jis_str(b.clone())
+            || !pkg_valid_version(jas_str(b.clone())) {
+            let shown_a = pkg_arg_shown(arg.clone(), "a")
+            let shown_b = pkg_arg_shown(arg.clone(), "b")
+            return pkg_err(
+                "bad version comparison $shown_a vs $shown_b")
+        }
+        return jobj([jp("ok", jbool(true)),
+            jp("cmp", jint(pkg_compare(jas_str(a), jas_str(b))))])
+    }
+    if op == "cannot-act" {
+        let err = pkg_cannot_act_error(jget(arg.clone(), "source"),
+            jhas(arg.clone(), "source"))
+        if err != "" { return pkg_err(err) }
+        return jobj([jp("ok", jbool(true))])
+    }
+    if op == "deps-validate" {
+        let err = pkg_deps_error(jget(arg.clone(), "dependencies"),
+            jhas(arg.clone(), "dependencies"))
+        if err != "" { return pkg_err(err) }
+        return jobj([jp("ok", jbool(true)),
+            jp("dependencies", pkg_deps_obj(
+                jget(arg.clone(), "dependencies"),
+                jhas(arg.clone(), "dependencies")))])
+    }
+    if op == "signing-payload" {
+        return pkg_signing_payloads(arg)
+    }
+    if op == "manifest-check" {
+        let source = jget(arg.clone(), "source")
+        let hash = if jis_str(source.clone()) {
+            sha256_str(jas_str(source.clone()))
+        } else {
+            ""
+        }
+        let valid = pkg_manifest_valid(jget(arg.clone(), "manifest"),
+            source,
+            jas_bool(jget(arg.clone(), "signatureValid")),
+            jas_bool(jget(arg.clone(), "legacySignatureValid")),
+            jget(arg.clone(), "canonicalPublicKey"))
+        return jobj([jp("ok", jbool(true)), jp("valid", jbool(valid)),
+            jp("hash", jstr(hash))])
+    }
+    if op == "trusted-resolve" {
+        let name = pkg_arg_shown(arg.clone(), "name")
+        let trust = pkg_trusted(
+            jget(arg.clone(), "trustedKeysCanonical"),
+            jhas(arg.clone(), "trustedKeysCanonical"), name,
+            jget(arg.clone(), "publicKeyCanonical"))
+        if !trust.ok { return pkg_err(trust.error.clone()) }
+        return jobj([jp("ok", jbool(true)),
+            jp("explicitlyTrusted", jbool(trust.explicitly))])
+    }
+    if op == "continuity" {
+        let name = pkg_arg_shown(arg.clone(), "name")
+        let err = pkg_continuity_error(name,
+            jget(arg.clone(), "publicKeyCanonical"),
+            pkg_str_vec(jget(arg.clone(), "pinnedKeys")),
+            jas_bool(jget(arg.clone(), "explicitlyTrusted")),
+            jas_bool(jget(arg.clone(), "resolvedByExisting")))
+        if err != "" { return pkg_err(err) }
+        return jobj([jp("ok", jbool(true))])
+    }
+    if op == "install-plan" { return pkg_install_plan(arg) }
+    if op == "list-filter" { return pkg_list_filter(arg) }
+    if op == "publish-check" { return pkg_publish_check(arg) }
+    pkg_err("unknown pkg op $op")
+}
+
+// ---- N7 registry route (registry-server.mjs routing decision) ----
+// Host owns the HTTP socket, capped download, and the contained-
+// regular-file fact (both files regular + realpath inside the
+// registry root). bodyKind "listing": host serves JSON of its
+// listPackages listing; "file": host serves that package file;
+// "text": serve text verbatim.
+pub fn registry_route_reply(status: i64, content_type: JVal,
+                            body_kind: str, file: JVal, name: JVal,
+                            version: JVal, allow: JVal,
+                            text: JVal) -> JVal {
+    jobj([
+        jp("status", jint(status)),
+        jp("contentType", content_type),
+        jp("bodyKind", jstr(body_kind)),
+        jp("file", file),
+        jp("name", name),
+        jp("version", version),
+        jp("allow", allow),
+        jp("text", text),
+    ])
+}
+pub fn registry_cmd(arg: JVal) -> JVal {
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op != "route" {
+        return registry_route_reply(404, jnull(), "text", jnull(),
+            jnull(), jnull(), jnull(), jstr("not found"))
+    }
+    let method = jas_str(jget(arg.clone(), "method"))
+    if method != "GET" {
+        return registry_route_reply(405, jnull(), "text", jnull(),
+            jnull(), jnull(), jstr("GET"),
+            jstr("method not allowed"))
+    }
+    // Oracle routes on URL pathname: query/fragment never reach it.
+    let path = jas_str(jget(arg.clone(), "path"))
+    let cut = path.len()
+    for i in 0..path.len() {
+        if path.byte(i) == 63u8 || path.byte(i) == 35u8 {
+            cut = i
+            break
+        }
+    }
+    path = str_slice(path, 0, cut)
+    if path == "/packages" {
+        return registry_route_reply(200, jstr("application/json"),
+            "listing", jnull(), jnull(), jnull(), jnull(), jnull())
+    }
+    // ^/packages/([a-z][a-z0-9_-]*)/(\d+\.\d+\.\d+)/
+    // (manifest\.json|package\.jerusalem)$ then version validity
+    // (the regex admits leading zeros; isValidPackageVersion does
+    // not) and the host contained fact.
+    let parts = pkg_split_byte(path, 47u8)
+    if parts.len() == 5 && parts[0] == "" && parts[1] == "packages"
+        && pkg_valid_name(parts[2])
+        && (parts[4] == "manifest.json"
+            || parts[4] == "package.jerusalem") {
+        let vparts = pkg_split_byte(parts[3], 46u8)
+        let digits = vparts.len() == 3
+        if digits {
+            for vp in vparts {
+                if vp.len() == 0 { digits = false }
+                for i in 0..vp.len() {
+                    if !is_digit_b(vp.byte(i)) { digits = false }
+                }
+            }
+        }
+        if digits && pkg_valid_version(parts[3])
+            && jas_bool(jget(arg.clone(), "contained")) {
+            let ctype = if parts[4] == "manifest.json" {
+                "application/json"
+            } else {
+                "text/plain"
+            }
+            return registry_route_reply(200, jstr(ctype), "file",
+                jstr(parts[4].clone()), jstr(parts[2].clone()),
+                jstr(parts[3].clone()), jnull(), jnull())
+        }
+    }
+    registry_route_reply(404, jnull(), "text", jnull(), jnull(),
+        jnull(), jnull(), jstr("not found"))
+}
+
+// ---- N8 ecosystem (ecosystem.mjs map + init plan) ----
+// Native-file build is NOT carried (C-subset compiler organ
+// absent; named bound, not hidden). Host executes the plan:
+// mkdir dir (recursive) + packages/, write files in order with
+// flag wx. Refusals are decided here from fs-state facts.
+pub fn ecosystem_cmd(arg: JVal) -> JVal {
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op == "map" {
+        return jobj([jp("ok", jbool(true)), jp("ecosystem", jobj([
+            jp("tutorials", jstr("tutorials/")),
+            jp("cookbook", jstr("examples/cookbook/")),
+            jp("packages", jstr("packages/")),
+            jp("firstUser", jstr("FIRST_USER.md")),
+            jp("map", jstr("ECOSYSTEM.md")),
+            jp("bound", jstr("inside ecosystem complete; outside users, third-party packages, hosted registry at scale and production trust remain UNKNOWN until real outside use")),
+        ]))])
+    }
+    if op == "init-plan" { return ecosystem_init_plan(arg) }
+    pkg_err("unknown ecosystem op $op")
+}
+// NAME /^[a-z][a-z0-9-]{0,63}$/ (project names: no underscore)
+pub fn ecosystem_valid_name(s: str) -> bool {
+    if s.len() == 0 || s.len() > 64 { return false }
+    let b0 = s.byte(0)
+    if b0 < 97u8 || b0 > 122u8 { return false }
+    for i in 1..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 97u8 && b <= 122u8) || is_digit_b(b)
+            || b == 45u8
+        if !ok { return false }
+    }
+    true
+}
+// path.join(dir, file) normalisation for the oracle `next` string.
+pub fn ecosystem_join(dir: str, file: str) -> str {
+    let absolute = starts_with_at(dir, 0, "/")
+    let segs: Vec<str> = []
+    for part in pkg_split_byte(dir, 47u8) {
+        if part == "" || part == "." { continue }
+        if part == ".." {
+            if segs.len() > 0 && segs[segs.len() - 1] != ".." {
+                segs = pkg_pop_str(segs)
+            } else if !absolute {
+                segs.push(part.clone())
+            }
+            continue
+        }
+        segs.push(part.clone())
+    }
+    segs.push(file.clone())
+    let joined = join_strs(segs, "/")
+    if absolute { return "/$joined" }
+    joined
+}
+pub fn ecosystem_init_plan(arg: JVal) -> JVal {
+    let dir_v = jget(arg.clone(), "dir")
+    if !jis_str(dir_v.clone()) || jas_str(dir_v.clone()) == "" {
+        return pkg_err("init needs a directory")
+    }
+    let dir = jas_str(dir_v)
+    // name ?? basename(resolve(dir)); host supplies baseName.
+    let name_v = jget(arg.clone(), "name")
+    let name = if !jhas(arg.clone(), "name")
+        || jis_null(name_v.clone()) {
+        pkg_arg_shown(arg.clone(), "baseName")
+    } else {
+        pkg_shown(name_v, true)
+    }
+    if !ecosystem_valid_name(name.clone()) {
+        return pkg_err(
+            "bad project name $name (lowercase letters, digits, -)")
+    }
+    let state = jget(arg.clone(), "state")
+    if jas_bool(jget(state.clone(), "parentNotDir")) {
+        return pkg_err("init parent is not a directory: $dir")
+    }
+    if jas_bool(jget(state.clone(), "exists")) {
+        if jas_bool(jget(state.clone(), "isSymlink"))
+            || !jas_bool(jget(state.clone(), "isDirectory")) {
+            return pkg_err("refusing init into non-directory $dir")
+        }
+        if jas_bool(jget(state.clone(), "nonEmpty")) {
+            return pkg_err(
+                "refusing init into non-empty directory $dir")
+        }
+    }
+    let main_text = "ASL [creator: $name]\nGOAL [first Jerusalem program]\nHOLD [delete, spend, send]\nSHK @S [new project, not yet proven]\nPRINT [\"hello from $name\"]\nSET [total = 0]\nLOOP [i from 1 to 10]\nSET [total = total + i]\nEND\nPRINT [total]\nVERIFY [total == 55]\nREPORT [ledger, proof]\n"
+    let json_text = "{\n  \"name\": ${json_escape(name.clone())},\n  \"version\": \"0.1.0\",\n  \"main\": \"main.jerusalem\",\n  \"dependencies\": {}\n}\n"
+    let readme_text = "# $name\n\nA Jerusalem project. JEPA foresees, Jerusalem reasons and\ndetains, proof judges.\n\nRun:    jerusalem --run main.jerusalem\nCheck:  jerusalem --doctor main.jerusalem\nNative: jerusalem --native main.jerusalem -o $name\n\nLearn: tutorials/ and examples/cookbook/ in the\njerusalem-language package. Packages may define, never act.\n"
+    let files: Vec<JVal> = [
+        jobj([jp("path", jstr("main.jerusalem")),
+            jp("text", jstr(main_text))]),
+        jobj([jp("path", jstr("jerusalem.json")),
+            jp("text", jstr(json_text))]),
+        jobj([jp("path", jstr("README.md")),
+            jp("text", jstr(readme_text))]),
+        jobj([jp("path", jstr(".gitignore")),
+            jp("text", jstr("packages/\n*.manifest.json\n"))]),
+    ]
+    jobj([
+        jp("ok", jbool(true)),
+        jp("name", jstr(name)),
+        jp("files", jarr(files)),
+        jp("dirs", jarr([jstr("packages")])),
+        jp("next", jstr(
+            "jerusalem --run ${ecosystem_join(dir, "main.jerusalem")}")),
+    ])
+}
+
+// ---- tests (controls: known-bad refused, known-good clear) ----
+pub fn pkg_test_entry(name: str, version: str, deps: JVal,
+                      source: str, trusted: JVal,
+                      pinned: JVal) -> JVal {
+    jobj([
+        jp("name", jstr(name.clone())),
+        jp("version", jstr(version.clone())),
+        jp("manifest", jobj([
+            jp("name", jstr(name)),
+            jp("version", jstr(version)),
+            jp("hash", jstr(sha256_str(source.clone()))),
+            jp("dependencies", deps),
+            jp("signature", jstr("c2ln")),
+            jp("publicKey", jstr("KEY")),
+        ])),
+        jp("source", jstr(source)),
+        jp("signatureValid", jbool(true)),
+        jp("legacySignatureValid", jbool(false)),
+        jp("canonicalPublicKey", jstr("KEY")),
+        jp("trustedKeysCanonical", trusted),
+        jp("pinnedKeys", pinned),
+        jp("installedPinnedKey", jnull()),
+    ])
+}
+pub fn pkg_test_good(name: str, version: str, deps: JVal) -> JVal {
+    pkg_test_entry(name.clone(), version, deps,
+        "MODULE [$name]\n", jnull(), jarr([]))
+}
+test "t_pkg_name_version_range" {
+    assert pkg_valid_name("a")
+    assert pkg_valid_name("my-pkg_2")
+    assert !pkg_valid_name("2pkg")
+    assert !pkg_valid_name("Pkg")
+    assert !pkg_valid_name("")
+    assert pkg_valid_version("0.0.0")
+    assert pkg_valid_version("10.20.30")
+    assert !pkg_valid_version("01.2.3")
+    assert !pkg_valid_version("1.2")
+    assert !pkg_valid_version("1.2.3.4")
+    assert pkg_valid_range("*")
+    assert pkg_valid_range("^1.2")
+    assert pkg_valid_range("~0.0.3")
+    assert pkg_valid_range(">= 1.2.3")
+    assert pkg_valid_range("1.x")
+    assert !pkg_valid_range("=1.2")
+    assert !pkg_valid_range(">=1.2")
+    assert !pkg_valid_range("^x")
+    assert !pkg_valid_range("")
+    assert !pkg_valid_range("1.2.3.4")
+    assert pkg_compare("1.10.0", "1.9.0") == 1
+    assert pkg_compare("2.0.0", "10.0.0") == -8
+    let bad = pkg_cmd(parse_json(
+        "{\"op\":\"compare\",\"a\":\"1.2\",\"b\":\"1.2.3\"}")?)
+    assert jas_str(jget(bad, "error"))
+        == "bad version comparison 1.2 vs 1.2.3"
+}
+test "t_pkg_satisfies_table" {
+    let versions: Vec<str> = ["1.2.3", "1.9.9", "2.0.0", "0.2.9",
+        "0.3.0", "0.0.3", "0.0.4", "1.2.9", "1.3.0", "3.0.0",
+        "1.0.0", "0.9.9", "1.2.3", "1.2.3", "2.0.0"]
+    let ranges: Vec<str> = ["^1.2.3", "^1.2.3", "^1.2.3", "^0.2.3",
+        "^0.2.3", "^0.0.3", "^0.0.3", "~1.2.3", "~1.2.3", "~1",
+        ">=1.0.0", ">=1.0.0", "1.2.x", "1.x", "<2.0.0"]
+    let expect: Vec<bool> = [true, true, false, true, false, true,
+        false, true, false, false, true, false, true, true, false]
+    for i in 0..versions.len() {
+        assert pkg_satisfies(versions[i], ranges[i]) == expect[i]
+    }
+    assert pkg_satisfies("9.9.9", "*")
+    assert !pkg_satisfies("1.2", "*")
+    assert !pkg_satisfies("1.2.3", "bogus!")
+}
+test "t_pkg_cannot_act_control" {
+    let acting = pkg_cmd(parse_json(
+        "{\"op\":\"cannot-act\",\"source\":\"MODULE [x]\\nACT [send]\\n\"}")?)
+    assert !jas_bool(jget(acting.clone(), "ok"))
+    assert jas_str(jget(acting, "error"))
+        == "package cannot act: ACT detained"
+    let good = pkg_cmd(parse_json(
+        "{\"op\":\"cannot-act\",\"source\":\"MODULE [x]\\nFN [f]\\nRETURN [1]\\nEND\\n\"}")?)
+    assert jas_bool(jget(good, "ok"))
+    assert pkg_parse_error("FOO [x]\n")
+        == "line 1: unknown head FOO"
+    assert pkg_parse_error("ACT\n") == "line 1: missing frame"
+    assert pkg_parse_error("ACT []\n") == "line 1: empty frame"
+    assert pkg_parse_error("SET [a [b]]\n")
+        == "line 1: nested frame not allowed in v0.1"
+    assert pkg_parse_error("# only a comment\n") == "empty program"
+    assert pkg_parse_error("hello world\n")
+        == "line 1: bad form: hello world"
+    assert pkg_parse_error("END [x]\n")
+        == "line 1: END takes no frame"
+    // Parse error later in the file beats an earlier ACT (oracle
+    // parses the whole program before detention).
+    assert pkg_parse_error("ACT [x]\nFOO [y]\n")
+        == "line 2: unknown head FOO"
+}
+test "t_pkg_manifest_tamper_control" {
+    let source = "MODULE [demo]\n"
+    let manifest = jobj([
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("hash", jstr(sha256_str(source.clone()))),
+        jp("dependencies", jobj([])),
+        jp("signature", jstr("c2ln")),
+        jp("publicKey", jstr("KEY")),
+    ])
+    let arg = jobj([jp("op", jstr("manifest-check")),
+        jp("manifest", manifest.clone()), jp("source", jstr(source.clone())),
+        jp("signatureValid", jbool(true)),
+        jp("legacySignatureValid", jbool(false)),
+        jp("canonicalPublicKey", jstr("KEY"))])
+    let good = pkg_cmd(arg)
+    assert jas_bool(jget(good.clone(), "valid"))
+    assert jas_str(jget(good, "hash")) == sha256_str(source.clone())
+    // Tampered source: hash no longer matches.
+    let tampered = pkg_cmd(jobj([jp("op", jstr("manifest-check")),
+        jp("manifest", manifest.clone()),
+        jp("source", jstr("MODULE [evil]\n")),
+        jp("signatureValid", jbool(true)),
+        jp("legacySignatureValid", jbool(false)),
+        jp("canonicalPublicKey", jstr("KEY"))]))
+    assert !jas_bool(jget(tampered, "valid"))
+    // Bad signature facts, extra field, and null key all invalid.
+    let bad_sig = pkg_cmd(jobj([jp("op", jstr("manifest-check")),
+        jp("manifest", manifest.clone()), jp("source", jstr(source.clone())),
+        jp("signatureValid", jbool(false)),
+        jp("legacySignatureValid", jbool(false)),
+        jp("canonicalPublicKey", jstr("KEY"))]))
+    assert !jas_bool(jget(bad_sig, "valid"))
+    let legacy_ok = pkg_cmd(jobj([jp("op", jstr("manifest-check")),
+        jp("manifest", manifest), jp("source", jstr(source)),
+        jp("signatureValid", jbool(false)),
+        jp("legacySignatureValid", jbool(true)),
+        jp("canonicalPublicKey", jstr("KEY"))]))
+    assert jas_bool(jget(legacy_ok, "valid"))
+}
+test "t_pkg_signing_payload_sorted" {
+    let r = pkg_cmd(parse_json("{\"op\":\"signing-payload\",\"name\":\"demo\",\"version\":\"1.0.0\",\"hash\":\"abc\",\"dependencies\":{\"zeta\":\"^1.0.0\",\"alpha\":\"~2.0.0\"}}")?)
+    assert jas_str(jget(r.clone(), "payload"))
+        == "{\"name\":\"demo\",\"version\":\"1.0.0\",\"hash\":\"abc\",\"dependencies\":{\"alpha\":\"~2.0.0\",\"zeta\":\"^1.0.0\"}}"
+    assert jas_str(jget(r, "legacyPayload"))
+        == "{\"name\":\"demo\",\"version\":\"1.0.0\",\"hash\":\"abc\",\"dependencies\":{\"zeta\":\"^1.0.0\",\"alpha\":\"~2.0.0\"}}"
+    let deps_bad = pkg_cmd(parse_json(
+        "{\"op\":\"deps-validate\",\"dependencies\":{\"Bad\":\"^1.0.0\"}}")?)
+    assert jas_str(jget(deps_bad, "error")) == "bad package name Bad"
+    let range_bad = pkg_cmd(parse_json(
+        "{\"op\":\"deps-validate\",\"dependencies\":{\"ok\":\"nope!\"}}")?)
+    assert jas_str(jget(range_bad, "error"))
+        == "bad dependency range for ok"
+}
+test "t_pkg_trusted_continuity" {
+    let no_trust = pkg_cmd(parse_json("{\"op\":\"trusted-resolve\",\"trustedKeysCanonical\":null,\"name\":\"demo\",\"publicKeyCanonical\":\"KEY\"}")?)
+    assert jas_bool(jget(no_trust.clone(), "ok"))
+    assert !jas_bool(jget(no_trust, "explicitlyTrusted"))
+    let untrusted = pkg_cmd(parse_json("{\"op\":\"trusted-resolve\",\"trustedKeysCanonical\":[\"OTHER\"],\"name\":\"demo\",\"publicKeyCanonical\":\"KEY\"}")?)
+    assert jas_str(jget(untrusted, "error"))
+        == "package demo signed by untrusted key"
+    let map_miss = pkg_cmd(parse_json("{\"op\":\"trusted-resolve\",\"trustedKeysCanonical\":{\"other\":[\"KEY\"]},\"name\":\"demo\",\"publicKeyCanonical\":\"KEY\"}")?)
+    assert jas_str(jget(map_miss, "error"))
+        == "package demo signed by untrusted key"
+    let star = pkg_cmd(parse_json("{\"op\":\"trusted-resolve\",\"trustedKeysCanonical\":{\"*\":[\"KEY\"]},\"name\":\"demo\",\"publicKeyCanonical\":\"KEY\"}")?)
+    assert jas_bool(jget(star, "explicitlyTrusted"))
+    let pin = pkg_cmd(parse_json("{\"op\":\"continuity\",\"name\":\"demo\",\"publicKeyCanonical\":\"NEW\",\"pinnedKeys\":[\"KEY\"],\"explicitlyTrusted\":false,\"resolvedByExisting\":false}")?)
+    assert jas_str(jget(pin, "error"))
+        == "package demo key does not match pinned key for demo"
+    let ambiguous = pkg_cmd(parse_json("{\"op\":\"continuity\",\"name\":\"demo\",\"publicKeyCanonical\":\"KEY\",\"pinnedKeys\":[\"KEY\",\"OTHER\"],\"explicitlyTrusted\":false,\"resolvedByExisting\":false}")?)
+    assert jas_str(jget(ambiguous, "error"))
+        == "package demo has ambiguous pinned keys; supply trustedKeys"
+    let rotated = pkg_cmd(parse_json("{\"op\":\"continuity\",\"name\":\"demo\",\"publicKeyCanonical\":\"NEW\",\"pinnedKeys\":[\"KEY\"],\"explicitlyTrusted\":true,\"resolvedByExisting\":false}")?)
+    assert jas_bool(jget(rotated, "ok"))
+}
+test "t_pkg_install_diamond_highest" {
+    let registry = jarr([
+        pkg_test_good("app", "1.0.0", jobj([
+            jp("b", jstr("^1.0.0")), jp("c", jstr("1.0.0"))])),
+        pkg_test_good("c", "1.0.0", jobj([jp("b", jstr("^1.0.0"))])),
+        pkg_test_good("b", "1.0.0", jobj([])),
+        pkg_test_good("b", "1.2.0", jobj([])),
+        pkg_test_good("b", "2.0.0", jobj([])),
+    ])
+    let r = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("app")), jp("version", jstr("1.0.0")),
+        jp("registry", registry)]))
+    assert jas_bool(jget(r.clone(), "ok"))
+    let plan = jas_arr(jget(r.clone(), "plan"))
+    assert plan.len() == 3
+    assert jas_str(jget(plan[1].clone(), "name")) == "b"
+    assert jas_str(jget(plan[1].clone(), "version")) == "1.2.0"
+    let result = jget(r, "result")
+    let kids = jas_arr(jget(result, "dependencies"))
+    assert kids.len() == 2
+    let c_kids = jas_arr(jget(kids[1].clone(), "dependencies"))
+    assert c_kids.len() == 1
+    assert jas_bool(jget(c_kids[0].clone(), "shared"))
+    assert jas_str(jget(c_kids[0].clone(), "version")) == "1.2.0"
+}
+test "t_pkg_install_cycle_conflict_refused" {
+    let cycle = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("a")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([
+            pkg_test_good("a", "1.0.0",
+                jobj([jp("b", jstr("1.0.0"))])),
+            pkg_test_good("b", "1.0.0",
+                jobj([jp("a", jstr("1.0.0"))])),
+        ]))]))
+    assert jas_str(jget(cycle, "error"))
+        == "package dependency cycle: a -> b -> a"
+    let conflict = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("app")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([
+            pkg_test_good("app", "1.0.0", jobj([
+                jp("b", jstr("1.0.0")), jp("c", jstr("1.0.0"))])),
+            pkg_test_good("c", "1.0.0",
+                jobj([jp("b", jstr("2.0.0"))])),
+            pkg_test_good("b", "1.0.0", jobj([])),
+            pkg_test_good("b", "2.0.0", jobj([])),
+        ]))]))
+    assert jas_str(jget(conflict, "error"))
+        == "package dependency conflict: b@1.0.0 vs 2.0.0"
+    let missing = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("app")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([
+            pkg_test_good("app", "1.0.0",
+                jobj([jp("ghost", jstr("^1.0.0"))])),
+        ]))]))
+    assert jas_str(jget(missing, "error"))
+        == "no version of ghost satisfies ^1.0.0"
+}
+test "t_pkg_install_acting_untrusted_refused" {
+    let acting = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("evil")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([pkg_test_entry("evil", "1.0.0",
+            jobj([]), "ACT [send]\n", jnull(), jarr([]))]))]))
+    assert jas_str(jget(acting, "error"))
+        == "package cannot act: ACT detained"
+    let untrusted = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([pkg_test_entry("demo", "1.0.0",
+            jobj([]), "MODULE [demo]\n",
+            jarr([jstr("OTHER")]), jarr([]))]))]))
+    assert jas_str(jget(untrusted, "error"))
+        == "package demo signed by untrusted key"
+    let pin_break = pkg_cmd(jobj([jp("op", jstr("install-plan")),
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("registry", jarr([pkg_test_entry("demo", "1.0.0",
+            jobj([]), "MODULE [demo]\n", jnull(),
+            jarr([jstr("PINNED")]))]))]))
+    assert jas_str(jget(pin_break, "error"))
+        == "package demo key does not match pinned key for demo"
+}
+test "t_pkg_publish_check" {
+    let good = pkg_cmd(jobj([jp("op", jstr("publish-check")),
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("source", jstr("MODULE [demo]\n")),
+        jp("dependencies", jobj([jp("zeta", jstr("^1.0.0")),
+            jp("alpha", jstr("~2.0.0"))])),
+        jp("identityPublicKeyCanonical", jstr("KEY")),
+        jp("existingManifest", jnull()),
+        jp("trustedKeysCanonical", jnull()),
+        jp("pinnedKeys", jarr([]))]))
+    assert jas_bool(jget(good.clone(), "ok"))
+    assert jas_str(jget(good.clone(), "hash"))
+        == sha256_str("MODULE [demo]\n")
+    assert contains_sub(jas_str(jget(good, "payload")),
+        "\"alpha\":\"~2.0.0\",\"zeta\"")
+    let overwrite = pkg_cmd(jobj([jp("op", jstr("publish-check")),
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("source", jstr("MODULE [demo]\n")),
+        jp("dependencies", jobj([])),
+        jp("identityPublicKeyCanonical", jstr("KEY")),
+        jp("existingManifest", jobj([
+            jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+            jp("publicKeyCanonical", jstr("OTHER"))])),
+        jp("trustedKeysCanonical", jarr([jstr("KEY")])),
+        jp("pinnedKeys", jarr([jstr("OTHER")]))]))
+    assert jas_str(jget(overwrite, "error"))
+        == "publish refused: demo@1.0.0 already exists under a different key"
+    let acting = pkg_cmd(jobj([jp("op", jstr("publish-check")),
+        jp("name", jstr("demo")), jp("version", jstr("1.0.0")),
+        jp("source", jstr("DELEGATE [x]\n")),
+        jp("dependencies", jobj([])),
+        jp("identityPublicKeyCanonical", jstr("KEY")),
+        jp("existingManifest", jnull()),
+        jp("trustedKeysCanonical", jnull()),
+        jp("pinnedKeys", jarr([]))]))
+    assert jas_str(jget(acting, "error"))
+        == "package cannot act: DELEGATE detained"
+}
+test "t_pkg_list_filter" {
+    let r = pkg_cmd(parse_json("{\"op\":\"list-filter\",\"entries\":[{\"name\":\"demo\",\"version\":\"1.0.0\",\"manifestOk\":true,\"manifestName\":\"demo\",\"manifestVersion\":\"1.0.0\",\"hasManifestFile\":true,\"hasSourceFile\":true,\"isDir\":true},{\"name\":\"demo\",\"version\":\"2.0.0\",\"manifestOk\":true,\"manifestName\":\"demo\",\"manifestVersion\":\"9.9.9\",\"hasManifestFile\":true,\"hasSourceFile\":true,\"isDir\":true},{\"name\":\"Bad\",\"version\":\"1.0.0\",\"manifestOk\":true,\"manifestName\":\"Bad\",\"manifestVersion\":\"1.0.0\",\"hasManifestFile\":true,\"hasSourceFile\":true,\"isDir\":true},{\"name\":\"half\",\"version\":\"1.0.0\",\"manifestOk\":true,\"manifestName\":\"half\",\"manifestVersion\":\"1.0.0\",\"hasManifestFile\":true,\"hasSourceFile\":false,\"isDir\":true}]}")?)
+    let packages = jas_arr(jget(r, "packages"))
+    assert packages.len() == 1
+    assert jas_str(jget(packages[0].clone(), "name")) == "demo"
+}
+test "t_pkg_registry_route" {
+    let post = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"POST\",\"path\":\"/packages\",\"listing\":[],\"contained\":false}")?)
+    assert jas_int(jget(post.clone(), "status")) == 405
+    assert jas_str(jget(post.clone(), "allow")) == "GET"
+    assert jas_str(jget(post, "text")) == "method not allowed"
+    let listing = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"GET\",\"path\":\"/packages\",\"listing\":[],\"contained\":false}")?)
+    assert jas_int(jget(listing.clone(), "status")) == 200
+    assert jas_str(jget(listing, "bodyKind")) == "listing"
+    let file = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"GET\",\"path\":\"/packages/demo/1.0.0/package.jerusalem\",\"listing\":[],\"contained\":true}")?)
+    assert jas_int(jget(file.clone(), "status")) == 200
+    assert jas_str(jget(file.clone(), "contentType")) == "text/plain"
+    assert jas_str(jget(file, "name")) == "demo"
+    let escaped = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"GET\",\"path\":\"/packages/demo/1.0.0/manifest.json\",\"listing\":[],\"contained\":false}")?)
+    assert jas_int(jget(escaped.clone(), "status")) == 404
+    assert jas_str(jget(escaped, "text")) == "not found"
+    let leading_zero = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"GET\",\"path\":\"/packages/demo/01.0.0/manifest.json\",\"listing\":[],\"contained\":true}")?)
+    assert jas_int(jget(leading_zero, "status")) == 404
+    let other = registry_cmd(parse_json(
+        "{\"op\":\"route\",\"method\":\"GET\",\"path\":\"/etc/passwd\",\"listing\":[],\"contained\":true}")?)
+    assert jas_int(jget(other, "status")) == 404
+}
+test "t_pkg_ecosystem_init" {
+    let map = ecosystem_cmd(parse_json("{\"op\":\"map\"}")?)
+    let eco = jget(map, "ecosystem")
+    assert jas_str(jget(eco.clone(), "tutorials")) == "tutorials/"
+    assert contains_sub(jas_str(jget(eco, "bound")), "UNKNOWN")
+    let r = ecosystem_cmd(parse_json("{\"op\":\"init-plan\",\"dir\":\"demo\",\"baseName\":\"demo\",\"state\":{\"exists\":false,\"isSymlink\":false,\"isDirectory\":false,\"nonEmpty\":false,\"parentNotDir\":false}}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    assert jas_str(jget(r.clone(), "name")) == "demo"
+    assert jas_str(jget(r.clone(), "next"))
+        == "jerusalem --run demo/main.jerusalem"
+    let files = jas_arr(jget(r.clone(), "files"))
+    assert files.len() == 4
+    assert jas_str(jget(files[0].clone(), "path"))
+        == "main.jerusalem"
+    assert contains_sub(jas_str(jget(files[0].clone(), "text")),
+        "HOLD [delete, spend, send]")
+    assert contains_sub(jas_str(jget(files[0].clone(), "text")),
+        "VERIFY [total == 55]")
+    assert jas_str(jget(files[1].clone(), "text"))
+        == "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"main\": \"main.jerusalem\",\n  \"dependencies\": {}\n}\n"
+    assert jas_str(jget(files[3].clone(), "path")) == ".gitignore"
+    let dirs = jas_arr(jget(r, "dirs"))
+    assert jas_str(dirs[0].clone()) == "packages"
+    let nonempty = ecosystem_cmd(parse_json("{\"op\":\"init-plan\",\"dir\":\"demo\",\"baseName\":\"demo\",\"state\":{\"exists\":true,\"isSymlink\":false,\"isDirectory\":true,\"nonEmpty\":true,\"parentNotDir\":false}}")?)
+    assert jas_str(jget(nonempty, "error"))
+        == "refusing init into non-empty directory demo"
+    let bad_name = ecosystem_cmd(parse_json("{\"op\":\"init-plan\",\"dir\":\"x\",\"name\":\"Bad_Name\",\"baseName\":\"x\",\"state\":{\"exists\":false,\"isSymlink\":false,\"isDirectory\":false,\"nonEmpty\":false,\"parentNotDir\":false}}")?)
+    assert jas_str(jget(bad_name, "error"))
+        == "bad project name Bad_Name (lowercase letters, digits, -)"
+    let symlink = ecosystem_cmd(parse_json("{\"op\":\"init-plan\",\"dir\":\"demo\",\"baseName\":\"demo\",\"state\":{\"exists\":true,\"isSymlink\":true,\"isDirectory\":false,\"nonEmpty\":false,\"parentNotDir\":false}}")?)
+    assert jas_str(jget(symlink, "error"))
+        == "refusing init into non-directory demo"
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-31 (Latest; no npm; outside UNKNOWN)
+JEPA/ML, MCP server/client, signed packages/registry, ecosystem
+organs in pure Blood/Wasm (CARD-NEXT.md), differential vs 0.52.0,
+blind refuter FAIL,FAIL-then-fix-then-PASS BOUNDED (93 attacks, 0 REAL). Blood 62/62, node
+181/181, wasm 1449310 bytes SHA-256 61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf.
+Outside user/production/world language UNKNOWN. No npm publish.
+
 ## 1.0.0 — 2026-12-31 (Latest; owner eye PASS; no npm)
 Owner explicit yes after execution/visibility risk explanation:
 pure Blood/Wasm build bumped 0.5.0-candidate -> 1.0.0, pushed,

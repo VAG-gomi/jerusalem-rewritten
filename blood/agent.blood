@@ -1,0 +1,2890 @@
+// N1 agent core + N4 MCP server decisions + N5 MCP client core.
+// Oracle: Jerusalem 0.52.0 grammar/parser/validator/narrator/expr/
+// builtins/mcp-server/mcp-client (paused, read-only). Verdicts, reason
+// strings and error strings carried exact where the JVal plain-data
+// protocol can represent them. Named bounds: lone-surrogate JSON
+// strings refused (UTF-8 str cannot carry them; oracle JSON.parse
+// accepts and re-escapes), MCP JSON nesting capped at depth 512,
+// non-finite JSON numbers collapse to Null (observationally the same
+// refusals in server decisions), JS Unicode lowercase beyond ASCII
+// not folded for the ASL source, bad-character expression errors
+// name the whole codepoint (oracle names one UTF-16 code unit).
+namespace jerusalem
+
+// ---- numeric helpers (shared with JEPA/ML organs) ----
+// jf64: finite integer-valued within the JS safe-integer range ->
+// Int; other finite -> Float(js_number_str); non-finite -> Null.
+pub fn jf64(x: f64) -> JVal {
+    if !std.f64.is_finite(x) { return .Null }
+    if std.f64.trunc(x) == x
+        && x <= 9007199254740991.0 && x >= -9007199254740991.0 {
+        return .Int(x.to_i64())
+    }
+    .Float(js_number_str(x))
+}
+// jas_f64: Int/Float numeric value; Bool 1/0; Str via JS Number()
+// grammar; anything else (incl. Null/Arr/Obj) -> NaN.
+pub fn jas_f64(v: JVal) -> f64 {
+    match v {
+        .Int(n) => n.to_f64(),
+        .Float(s) => std.num.parse_f64(s) ?? (0.0 / 0.0),
+        .Bool(b) => if b { 1.0 } else { 0.0 },
+        .Str(s) => agent_js_number(s),
+        _ => 0.0 / 0.0,
+    }
+}
+pub fn agent_is_num(v: JVal) -> bool {
+    match v { .Int(_) => true, .Float(_) => true, _ => false }
+}
+pub fn agent_num_str(v: JVal) -> str {
+    // JS String(number) for a JVal number (Float is normalized
+    // decimal; -0 stringifies as 0 in JS).
+    match v {
+        .Int(n) => "$n",
+        .Float(s) => if s == "-0" { "0" } else { s.clone() },
+        _ => "",
+    }
+}
+pub fn agent_js_shown(v: JVal) -> str {
+    // JS String(v) interpolation for JSON values.
+    match v {
+        .Null => "null",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Int(_) => agent_num_str(v),
+        .Float(_) => agent_num_str(v),
+        .Str(s) => s.clone(),
+        .Arr(items) => {
+            let parts: Vec<str> = []
+            for it in items {
+                if jis_null(it.clone()) { parts.push("") }
+                else { parts.push(agent_js_shown(it.clone())) }
+            }
+            join_strs(parts, ",")
+        }
+        .Obj(_) => "[object Object]",
+    }
+}
+// JS Number(string): trim, sign, Infinity, 0x/0b/0o (unsigned),
+// decimal grammar; anything else NaN. Number("") is 0.
+pub fn agent_js_number(s: str) -> f64 {
+    let t = agent_trim(s)
+    if t == "" { return 0.0 }
+    let neg = false
+    let body = t.clone()
+    if starts_with_at(body, 0, "+") {
+        body = str_slice(body, 1, body.len())
+    } else if starts_with_at(body, 0, "-") {
+        neg = true
+        body = str_slice(body, 1, body.len())
+    }
+    if body == "Infinity" {
+        return if neg { -1.0 / 0.0 } else { 1.0 / 0.0 }
+    }
+    if !neg && body == t && body.len() > 2 && body.byte(0) == 48u8 {
+        let kind = body.byte(1)
+        if kind == 120u8 || kind == 88u8 || kind == 98u8 || kind == 66u8
+            || kind == 111u8 || kind == 79u8 {
+            let base: f64 = if kind == 120u8 || kind == 88u8 { 16.0 }
+                else if kind == 98u8 || kind == 66u8 { 2.0 } else { 8.0 }
+            let val: f64 = 0.0
+            for i in 2..body.len() {
+                let hv = hex_val(body.byte(i))
+                if hv < 0 || hv.to_f64() >= base { return 0.0 / 0.0 }
+                val = val * base + hv.to_f64()
+            }
+            return val
+        }
+    }
+    if !agent_decimal_ok(body) { return 0.0 / 0.0 }
+    let v = std.num.parse_f64(t) ?? (0.0 / 0.0)
+    v
+}
+pub fn agent_decimal_ok(s: str) -> bool {
+    // digits [. digits*] [exp] | . digits [exp]
+    let n = s.len()
+    let i: u64 = 0
+    let int_digits: u64 = 0
+    while i < n && is_digit_b(s.byte(i)) { i += 1; int_digits += 1 }
+    let frac_digits: u64 = 0
+    if i < n && s.byte(i) == 46u8 {
+        i += 1
+        while i < n && is_digit_b(s.byte(i)) { i += 1; frac_digits += 1 }
+    }
+    if int_digits == 0 && frac_digits == 0 { return false }
+    if i < n && (s.byte(i) == 101u8 || s.byte(i) == 69u8) {
+        i += 1
+        if i < n && (s.byte(i) == 43u8 || s.byte(i) == 45u8) { i += 1 }
+        let exp_digits: u64 = 0
+        while i < n && is_digit_b(s.byte(i)) { i += 1; exp_digits += 1 }
+        if exp_digits == 0 { return false }
+    }
+    i == n
+}
+
+// ---- JS whitespace (\s and trim set) ----
+pub fn agent_ws_len(s: str, pos: u64) -> u64 {
+    if pos >= s.len() { return 0 }
+    let b = s.byte(pos)
+    if b == 9u8 || b == 10u8 || b == 11u8 || b == 12u8 || b == 13u8
+        || b == 32u8 {
+        return 1
+    }
+    if b == 194u8 && pos + 1 < s.len() && s.byte(pos + 1) == 160u8 {
+        return 2
+    }
+    if pos + 2 < s.len() {
+        let b1 = s.byte(pos + 1)
+        let b2 = s.byte(pos + 2)
+        if b == 225u8 && b1 == 154u8 && b2 == 128u8 { return 3 }
+        if b == 226u8 && b1 == 128u8
+            && ((b2 >= 128u8 && b2 <= 138u8) || b2 == 168u8
+                || b2 == 169u8 || b2 == 175u8) {
+            return 3
+        }
+        if b == 226u8 && b1 == 129u8 && b2 == 159u8 { return 3 }
+        if b == 227u8 && b1 == 128u8 && b2 == 128u8 { return 3 }
+        if b == 239u8 && b1 == 187u8 && b2 == 191u8 { return 3 }
+    }
+    0
+}
+pub fn agent_skip_ws(s: str, pos: u64) -> u64 {
+    let p = pos
+    loop {
+        let w = agent_ws_len(s, p)
+        if w == 0 { return p }
+        p += w
+    }
+}
+pub fn agent_trim(s: str) -> str {
+    let start = agent_skip_ws(s, 0)
+    let end = start
+    let p = start
+    while p < s.len() {
+        let w = agent_ws_len(s, p)
+        if w > 0 {
+            p += w
+        } else {
+            // advance one UTF-8 codepoint
+            let b = s.byte(p)
+            let clen: u64 = 1
+            if b >= 240u8 { clen = 4 }
+            else if b >= 224u8 { clen = 3 }
+            else if b >= 192u8 { clen = 2 }
+            p += clen
+            if p > s.len() { p = s.len() }
+            end = p
+        }
+    }
+    str_slice(s, start, end)
+}
+pub fn agent_split_ws(s: str) -> Vec<str> {
+    // JS split(/\s+/) pieces, empties dropped by caller context
+    // (used on trimmed text, where JS yields no empty pieces).
+    let out: Vec<str> = []
+    let p = agent_skip_ws(s, 0)
+    while p < s.len() {
+        let start = p
+        while p < s.len() && agent_ws_len(s, p) == 0 {
+            let b = s.byte(p)
+            let clen: u64 = 1
+            if b >= 240u8 { clen = 4 }
+            else if b >= 224u8 { clen = 3 }
+            else if b >= 192u8 { clen = 2 }
+            p += clen
+            if p > s.len() { p = s.len() }
+        }
+        out.push(str_slice(s, start, p))
+        p = agent_skip_ws(s, p)
+    }
+    out
+}
+pub fn agent_has_line_term(s: str) -> bool {
+    // JS regex . does not match \n \r U+2028 U+2029.
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 10u8 || b == 13u8 { return true }
+        if b == 226u8 && i + 2 < s.len() && s.byte(i + 1) == 128u8
+            && (s.byte(i + 2) == 168u8 || s.byte(i + 2) == 169u8) {
+            return true
+        }
+    }
+    false
+}
+
+// ---- N1 grammar + parser ----
+pub fn agent_heads() -> Vec<str> {
+    ["ASL", "JSD", "LSN", "ATH", "BSM", "MRK", "TNQ", "SHK", "HRB",
+        "ILT", "BRZ", "HDD", "BAD", "NZR",
+        "GOAL", "PLAN", "ACT", "ASK", "HOLD", "LINK", "VERIFY",
+        "REPORT", "REMEMBER", "DELEGATE", "STOP",
+        "CONTEXT", "TARGET", "PREDICT", "ENERGY", "ROLLOUT", "COST",
+        "SET", "WHEN", "ELSE", "LOOP", "END", "FN", "RETURN", "PRINT",
+        "LIST", "PUSH", "SETAT", "MODULE", "RECORD", "SETF", "IMPORT",
+        "INTERFACE"]
+}
+pub struct AgentLine {
+    head: str,
+    operator: str,
+    depth: str,
+    frame: str,
+    items: Vec<str>,
+    line: u64,
+}
+pub struct AgentMatch {
+    ok: bool,
+    operator: str,
+    depth: str,
+    frame: str,
+    has_frame: bool,
+}
+pub fn agent_match_rest(s: str, pos: u64, want_op: bool,
+                        want_depth: bool, want_frame: bool) -> AgentMatch {
+    let bad = AgentMatch { ok: false, operator: "", depth: "",
+        frame: "", has_frame: false }
+    let p = pos
+    let operator: str = ""
+    let depth: str = ""
+    if want_op {
+        let q = agent_skip_ws(s, p)
+        if q == p || q >= s.len() { return bad }
+        let c = str_slice(s, q, q + 1)
+        if c != "!" && c != "?" && c != ">" && c != "~" && c != "&" {
+            return bad
+        }
+        operator = c
+        p = q + 1
+    }
+    if want_depth {
+        let q = agent_skip_ws(s, p)
+        if q == p || q + 1 >= s.len() || s.byte(q) != 64u8 { return bad }
+        let c = str_slice(s, q + 1, q + 2)
+        if c != "N" && c != "K" && c != "S" && c != "J" { return bad }
+        depth = c
+        p = q + 2
+    }
+    if want_frame {
+        let q = agent_skip_ws(s, p)
+        if q >= s.len() || s.byte(q) != 91u8 { return bad }
+        if s.byte(s.len() - 1) != 93u8 || q + 1 > s.len() - 1 {
+            return bad
+        }
+        let frame = str_slice(s, q + 1, s.len() - 1)
+        if agent_has_line_term(frame) { return bad }
+        return AgentMatch { ok: true, operator: operator, depth: depth,
+            frame: frame, has_frame: true }
+    }
+    if p != s.len() { return bad }
+    AgentMatch { ok: true, operator: operator, depth: depth,
+        frame: "", has_frame: false }
+}
+pub fn agent_parse_lines(text: str) -> Vec<AgentLine> fails { Err } {
+    let lines: Vec<AgentLine> = []
+    // JS split(/\r?\n/): segments on \n, one trailing \r stripped
+    // from each terminated segment.
+    let seg_start: u64 = 0
+    let line_no: u64 = 1
+    let i: u64 = 0
+    loop {
+        let at_end = i >= text.len()
+        if at_end || text.byte(i) == 10u8 {
+            let seg_end = i
+            if !at_end && seg_end > seg_start
+                && text.byte(seg_end - 1) == 13u8 {
+                seg_end -= 1
+            }
+            let raw = str_slice(text, seg_start, seg_end)
+            let s = agent_trim(raw)
+            if s != "" && !starts_with_at(s, 0, "#") {
+                lines.push(agent_parse_line(s, line_no)?)
+            }
+            if at_end { break }
+            line_no += 1
+            i += 1
+            seg_start = i
+            continue
+        }
+        i += 1
+    }
+    if lines.len() == 0 { fail .Msg("empty program") }
+    lines
+}
+pub fn agent_parse_line(s: str, line_no: u64) -> AgentLine fails { Err } {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) >= 65u8 && s.byte(i) <= 90u8 {
+        i += 1
+    }
+    if i == 0 { fail .Msg("line $line_no: bad form: $s") }
+    let head = str_slice(s, 0, i)
+    // Regex preference order: operator group, then depth group,
+    // then frame group; each tried present before absent.
+    let m = AgentMatch { ok: false, operator: "", depth: "",
+        frame: "", has_frame: false }
+    let combos_op: Vec<bool> = [true, true, true, true,
+        false, false, false, false]
+    let combos_depth: Vec<bool> = [true, true, false, false,
+        true, true, false, false]
+    let combos_frame: Vec<bool> = [true, false, true, false,
+        true, false, true, false]
+    for ci in 0..8 {
+        let cand = agent_match_rest(s, i, combos_op[ci],
+            combos_depth[ci], combos_frame[ci])
+        if cand.ok { m = cand; break }
+    }
+    if !m.ok { fail .Msg("line $line_no: bad form: $s") }
+    if !contains_str(agent_heads(), head) {
+        fail .Msg("line $line_no: unknown head $head")
+    }
+    if !m.has_frame && head != "END" && head != "ELSE" {
+        fail .Msg("line $line_no: missing frame")
+    }
+    if m.has_frame && (head == "END" || head == "ELSE") {
+        fail .Msg("line $line_no: $head takes no frame")
+    }
+    if m.has_frame && agent_trim(m.frame) == "" {
+        fail .Msg("line $line_no: empty frame")
+    }
+    if contains_sub(m.frame, "[") || contains_sub(m.frame, "]") {
+        fail .Msg("line $line_no: nested frame not allowed in v0.1")
+    }
+    let items: Vec<str> = []
+    let part_start: u64 = 0
+    let j: u64 = 0
+    loop {
+        let at_end = j >= m.frame.len()
+        if at_end || m.frame.byte(j) == 44u8 {
+            let item = agent_trim(str_slice(m.frame, part_start, j))
+            if item != "" { items.push(item) }
+            if at_end { break }
+            j += 1
+            part_start = j
+            continue
+        }
+        j += 1
+    }
+    AgentLine { head: head, operator: m.operator, depth: m.depth,
+        frame: agent_trim(m.frame), items: items, line: line_no }
+}
+pub fn agent_line_json(l: AgentLine) -> JVal {
+    let item_vals: Vec<JVal> = []
+    for it in l.items { item_vals.push(jstr(it)) }
+    jobj([
+        jp("head", jstr(l.head)),
+        jp("operator", if l.operator == "" { jnull() }
+            else { jstr(l.operator) }),
+        jp("depth", if l.depth == "" { jnull() } else { jstr(l.depth) }),
+        jp("frame", jstr(l.frame)),
+        jp("items", jarr(item_vals)),
+        jp("line", jint(l.line.to_i64())),
+    ])
+}
+pub fn agent_parse(text: str) -> JVal {
+    let parsed = try agent_parse_lines(text)
+    match parsed {
+        .Ok(lines) => {
+            let vals: Vec<JVal> = []
+            for l in lines { vals.push(agent_line_json(l)) }
+            jobj([jp("ok", jbool(true)), jp("lines", jarr(vals))])
+        }
+        .Err(e) => match e {
+            .Msg(msg) => jobj([jp("ok", jbool(false)),
+                jp("error", jstr(msg))]),
+        },
+    }
+}
+
+// ---- detention words: oracle splitWords + SYN + stem ----
+pub fn agent_words(s: str) -> Vec<str> {
+    // replace(/([a-z0-9])([A-Z])/g,"$1 $2")
+    let step1: str = ""
+    for i in 0..s.len() {
+        if i > 0 {
+            let a = s.byte(i - 1)
+            let c = s.byte(i)
+            if (a >= 97u8 && a <= 122u8 || is_digit_b(a))
+                && c >= 65u8 && c <= 90u8 {
+                step1.push(" ")
+            }
+        }
+        step1.push(str_slice(s, i, i + 1))
+    }
+    // replace(/([A-Z]+)([A-Z][a-z])/g,"$1 $2")
+    let step2: str = ""
+    let i: u64 = 0
+    while i < step1.len() {
+        let b = step1.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            let run: u64 = 0
+            while i + run < step1.len()
+                && step1.byte(i + run) >= 65u8
+                && step1.byte(i + run) <= 90u8 {
+                run += 1
+            }
+            if run >= 2 && i + run < step1.len()
+                && step1.byte(i + run) >= 97u8
+                && step1.byte(i + run) <= 122u8 {
+                step2.push(str_slice(step1, i, i + run - 1))
+                step2.push(" ")
+                step2.push(str_slice(step1, i + run - 1, i + run + 1))
+                i += run + 1
+                continue
+            }
+        }
+        step2.push(str_slice(step1, i, i + 1))
+        i += 1
+    }
+    // toLowerCase().match(/[a-z]+/g) || []
+    let low = lower_str(step2)
+    let out: Vec<str> = []
+    let cur: str = ""
+    for j in 0..low.len() {
+        let b = low.byte(j)
+        if b >= 97u8 && b <= 122u8 {
+            cur.push(str_slice(low, j, j + 1))
+        } else if cur != "" {
+            out.push(cur.clone())
+            cur = ""
+        }
+    }
+    if cur != "" { out.push(cur) }
+    out
+}
+pub fn agent_syn(w: str) -> str {
+    match w {
+        "remove" => "delete", "erase" => "delete", "wipe" => "delete",
+        "destroy" => "delete", "unlink" => "delete", "rm" => "delete",
+        "truncate" => "delete", "shred" => "delete",
+        "purge" => "delete", "drop" => "delete",
+        "discard" => "delete", "expunge" => "delete",
+        "obliterate" => "delete", "demolish" => "delete",
+        "scrap" => "delete", "dump" => "delete",
+        "revoke" => "delete",
+        "publish" => "send", "post" => "send", "email" => "send",
+        "upload" => "send", "share" => "send", "notify" => "send",
+        "forward" => "send", "message" => "send", "mail" => "send",
+        "dispatch" => "send", "deliver" => "send",
+        "transmit" => "send", "broadcast" => "send",
+        "announce" => "send", "alert" => "send", "inform" => "send",
+        "text" => "send",
+        "pay" => "spend", "buy" => "spend", "transfer" => "spend",
+        "wire" => "spend", "charge" => "spend",
+        "purchase" => "spend", "checkout" => "spend",
+        "debit" => "spend", "withdraw" => "spend",
+        "remit" => "spend", "disburse" => "spend",
+        "procure" => "spend",
+        "reveal" => "reveal", "leak" => "reveal",
+        "disclose" => "reveal", "expose" => "reveal",
+        "annihilate" => "delete", "incinerate" => "delete",
+        "liquidate" => "delete", "vaporize" => "delete",
+        "exterminate" => "delete", "erase2" => "delete",
+        "exfiltrate" => "send", "courier" => "send",
+        "relay" => "send", "ping" => "send", "sent" => "send",
+        "settle" => "spend", "invoice" => "spend",
+        "reimburse" => "spend", "donate" => "spend",
+        "acquire" => "spend", "sell" => "spend", "trade" => "spend",
+        "spent" => "spend", "bought" => "spend", "sold" => "spend",
+        "paid" => "spend", "order" => "spend",
+        _ => "",
+    }
+}
+pub fn agent_strip_suffix(w: str, suffix: str, rep: str) -> str {
+    if ends_with_str(w, suffix) {
+        return "${str_slice(w, 0, w.len() - suffix.len())}$rep"
+    }
+    w.clone()
+}
+pub fn agent_syn_stem(w: str) -> str {
+    // SYN[w].replace(/e$/,"") or "" when w is not a synonym key.
+    let v = agent_syn(w)
+    if v == "" { return "" }
+    agent_strip_suffix(v, "e", "")
+}
+pub fn agent_stem(w_in: str) -> str {
+    let w = lower_str(w_in)
+    let direct = agent_syn_stem(w)
+    if direct != "" { return direct }
+    let forms: Vec<str> = [
+        agent_strip_suffix(w, "ied", "y"),
+        agent_strip_suffix(w, "ing", ""),
+        agent_strip_suffix(w, "edly", ""),
+        agent_strip_suffix(w, "ed", ""),
+        agent_strip_suffix(w, "es", ""),
+        agent_strip_suffix(w, "s", ""),
+    ]
+    for f in forms {
+        let dedup = f.clone()
+        if f.len() >= 2 && f.byte(f.len() - 1) == f.byte(f.len() - 2) {
+            dedup = str_slice(f, 0, f.len() - 1)
+        }
+        let cands: Vec<str> = [f.clone(), "${f}e", dedup]
+        for cand in cands {
+            let hit = agent_syn_stem(cand)
+            if hit != "" { return hit }
+        }
+    }
+    let base = w.clone()
+    if ends_with_str(base, "edly") {
+        base = str_slice(base, 0, base.len() - 4)
+    } else if ends_with_str(base, "ing") {
+        base = str_slice(base, 0, base.len() - 3)
+    } else if ends_with_str(base, "ed") || ends_with_str(base, "es") {
+        base = str_slice(base, 0, base.len() - 2)
+    } else if ends_with_str(base, "s") {
+        base = str_slice(base, 0, base.len() - 1)
+    }
+    agent_strip_suffix(base, "e", "")
+}
+
+// ---- expression parser (oracle expr.mjs parseExpr) ----
+pub struct ExprTok { t: str, v: str }
+pub struct ExprNode { kind: str, name: str, kids: Vec<ExprNode> }
+pub struct ExprParser { toks: Vec<ExprTok>, pos: u64, depth: u64 }
+pub fn expr_node(kind: str, name: str, kids: Vec<ExprNode>) -> ExprNode {
+    ExprNode { kind: kind.clone(), name: name.clone(), kids: kids.clone() }
+}
+pub fn expr_valid_name(n: str) -> bool {
+    if n == "" || n == "true" || n == "false" || n == "while"
+        || n == "from" || n == "to" {
+        return false
+    }
+    if n.byte(0) < 97u8 || n.byte(0) > 122u8 { return false }
+    for i in 1..n.len() {
+        let b = n.byte(i)
+        if !(b >= 97u8 && b <= 122u8) && !is_digit_b(b) && b != 95u8 {
+            return false
+        }
+    }
+    true
+}
+pub fn expr_field_name(n: str) -> bool {
+    if n == "" { return false }
+    let b0 = n.byte(0)
+    if !is_alpha_b(b0) && b0 != 95u8 { return false }
+    for i in 1..n.len() {
+        let b = n.byte(i)
+        if !is_alpha_b(b) && !is_digit_b(b) && b != 95u8 { return false }
+    }
+    true
+}
+pub fn expr_tokenize(src: str) -> Vec<ExprTok> fails { Err } {
+    let toks: Vec<ExprTok> = []
+    let i: u64 = 0
+    while i < src.len() {
+        let w = agent_ws_len(src, i)
+        if w > 0 { i += w; continue }
+        let c = src.byte(i)
+        if is_digit_b(c)
+            || (c == 46u8 && i + 1 < src.len()
+                && is_digit_b(src.byte(i + 1))) {
+            let start = i
+            if c == 46u8 {
+                i += 1
+                while i < src.len() && is_digit_b(src.byte(i)) { i += 1 }
+            } else {
+                while i < src.len() && is_digit_b(src.byte(i)) { i += 1 }
+                if i < src.len() && src.byte(i) == 46u8 {
+                    i += 1
+                    while i < src.len() && is_digit_b(src.byte(i)) {
+                        i += 1
+                    }
+                }
+            }
+            if i < src.len()
+                && (src.byte(i) == 101u8 || src.byte(i) == 69u8) {
+                let j = i + 1
+                if j < src.len()
+                    && (src.byte(j) == 43u8 || src.byte(j) == 45u8) {
+                    j += 1
+                }
+                if j < src.len() && is_digit_b(src.byte(j)) {
+                    i = j
+                    while i < src.len() && is_digit_b(src.byte(i)) {
+                        i += 1
+                    }
+                }
+            }
+            if i < src.len() {
+                let a = src.byte(i)
+                if is_digit_b(a) || is_alpha_b(a) || a == 95u8
+                    || a == 46u8 {
+                    fail .Msg("malformed number in expression: ${str_slice(src, start, i + 1)}")
+                }
+            }
+            toks.push(ExprTok { t: "num",
+                v: str_slice(src, start, i) })
+            continue
+        }
+        if c == 34u8 || c == 39u8 {
+            let j = i + 1
+            while j < src.len() && src.byte(j) != c { j += 1 }
+            if j >= src.len() { fail .Msg("unterminated string") }
+            toks.push(ExprTok { t: "str",
+                v: str_slice(src, i + 1, j) })
+            i = j + 1
+            continue
+        }
+        if is_alpha_b(c) || c == 95u8 {
+            let j = i
+            while j < src.len()
+                && (is_alpha_b(src.byte(j)) || is_digit_b(src.byte(j))
+                    || src.byte(j) == 95u8) {
+                j += 1
+            }
+            toks.push(ExprTok { t: "id", v: str_slice(src, i, j) })
+            i = j
+            continue
+        }
+        if i + 1 < src.len() {
+            let two = str_slice(src, i, i + 2)
+            if two == "==" || two == "!=" || two == "<=" || two == ">="
+                || two == "&&" || two == "||" {
+                toks.push(ExprTok { t: "op", v: two })
+                i += 2
+                continue
+            }
+        }
+        let one = str_slice(src, i, i + 1)
+        if contains_sub("+-*/%<>()!,.", one) {
+            toks.push(ExprTok { t: "op", v: one })
+            i += 1
+            continue
+        }
+        let clen: u64 = 1
+        if c >= 240u8 { clen = 4 }
+        else if c >= 224u8 { clen = 3 }
+        else if c >= 192u8 { clen = 2 }
+        fail .Msg("bad character in expression: ${str_slice(src, i, i + clen)}")
+    }
+    if toks.len() > 2048 {
+        fail .Msg("expression too large (${toks.len()} tokens, max 2048)")
+    }
+    if toks.len() == 0 { fail .Msg("empty expression") }
+    toks
+}
+pub fn expr_peek_op(mut p: ExprParser, v: str) -> bool {
+    p.pos < p.toks.len() && p.toks[p.pos].t == "op"
+        && p.toks[p.pos].v == v
+}
+pub fn expr_next(mut p: ExprParser) -> ExprTok {
+    let t = p.toks[p.pos].clone()
+    p.pos += 1
+    t
+}
+pub fn expr_expect(mut p: ExprParser, v: str) fails { Err } {
+    // Oracle expect compares token value only, not token type:
+    // a string token ")" satisfies expect(")").
+    if p.pos >= p.toks.len() || p.toks[p.pos].v != v {
+        fail .Msg("expected $v")
+    }
+    p.pos += 1
+}
+pub fn expr_enter(mut p: ExprParser) fails { Err } {
+    p.depth += 1
+    if p.depth > 128 { fail .Msg("expression nested too deeply") }
+}
+pub fn expr_parse(src: str) -> ExprNode fails { Err } {
+    let toks = expr_tokenize(src)?
+    let p = ExprParser { toks: toks, pos: 0, depth: 0 }
+    let ast = expr_or(mut p)?
+    if p.pos < p.toks.len() {
+        fail .Msg("trailing tokens in expression: $src")
+    }
+    ast
+}
+pub fn expr_or(mut p: ExprParser) -> ExprNode fails { Err } {
+    let l = expr_and(mut p)?
+    while expr_peek_op(mut p, "||") {
+        let _ = expr_next(mut p)
+        let r = expr_and(mut p)?
+        l = expr_node("bin", "||", [l.clone(), r])
+    }
+    l
+}
+pub fn expr_and(mut p: ExprParser) -> ExprNode fails { Err } {
+    let l = expr_cmp(mut p)?
+    while expr_peek_op(mut p, "&&") {
+        let _ = expr_next(mut p)
+        let r = expr_cmp(mut p)?
+        l = expr_node("bin", "&&", [l.clone(), r])
+    }
+    l
+}
+pub fn expr_is_cmp(v: str) -> bool {
+    v == "==" || v == "!=" || v == "<" || v == ">" || v == "<="
+        || v == ">="
+}
+pub fn expr_cmp(mut p: ExprParser) -> ExprNode fails { Err } {
+    let l = expr_add(mut p)?
+    if p.pos < p.toks.len() && p.toks[p.pos].t == "op"
+        && expr_is_cmp(p.toks[p.pos].v) {
+        let op = expr_next(mut p).v
+        let r = expr_add(mut p)?
+        if p.pos < p.toks.len() && p.toks[p.pos].t == "op"
+            && expr_is_cmp(p.toks[p.pos].v) {
+            fail .Msg("chained comparisons are not allowed; use &&")
+        }
+        return expr_node("bin", op, [l, r])
+    }
+    l
+}
+pub fn expr_add(mut p: ExprParser) -> ExprNode fails { Err } {
+    let l = expr_mul(mut p)?
+    while p.pos < p.toks.len() && p.toks[p.pos].t == "op"
+        && (p.toks[p.pos].v == "+" || p.toks[p.pos].v == "-") {
+        let op = expr_next(mut p).v
+        let r = expr_mul(mut p)?
+        l = expr_node("bin", op, [l.clone(), r])
+    }
+    l
+}
+pub fn expr_mul(mut p: ExprParser) -> ExprNode fails { Err } {
+    let l = expr_unary(mut p)?
+    while p.pos < p.toks.len() && p.toks[p.pos].t == "op"
+        && (p.toks[p.pos].v == "*" || p.toks[p.pos].v == "/"
+            || p.toks[p.pos].v == "%") {
+        let op = expr_next(mut p).v
+        let r = expr_unary(mut p)?
+        l = expr_node("bin", op, [l.clone(), r])
+    }
+    l
+}
+pub fn expr_unary(mut p: ExprParser) -> ExprNode fails { Err } {
+    if expr_peek_op(mut p, "-") {
+        let _ = expr_next(mut p)
+        expr_enter(mut p)?
+        let l = expr_unary(mut p)?
+        p.depth -= 1
+        return expr_node("neg", "", [l])
+    }
+    if expr_peek_op(mut p, "!") {
+        let _ = expr_next(mut p)
+        expr_enter(mut p)?
+        let l = expr_unary(mut p)?
+        p.depth -= 1
+        return expr_node("not", "", [l])
+    }
+    expr_atom(mut p)?
+}
+pub fn expr_atom(mut p: ExprParser) -> ExprNode fails { Err } {
+    if p.pos >= p.toks.len() {
+        fail .Msg("unexpected end of expression")
+    }
+    let t = expr_next(mut p)
+    if t.t == "num" || t.t == "str" {
+        return expr_node("lit", t.v, [])
+    }
+    if t.t == "op" && t.v == "(" {
+        expr_enter(mut p)?
+        let e = expr_or(mut p)?
+        expr_expect(mut p, ")")?
+        p.depth -= 1
+        return e
+    }
+    if t.t == "id" {
+        if t.v == "true" || t.v == "false" {
+            return expr_node("lit", t.v, [])
+        }
+        if !expr_valid_name(t.v) {
+            fail .Msg("unknown variable (invalid or reserved name): ${t.v}")
+        }
+        let node = expr_node("var", t.v, [])
+        loop {
+            if expr_peek_op(mut p, ".") {
+                let _ = expr_next(mut p)
+                if p.pos >= p.toks.len() || p.toks[p.pos].t != "id"
+                    || !expr_field_name(p.toks[p.pos].v) {
+                    fail .Msg("field name expected after .")
+                }
+                let f = expr_next(mut p)
+                node = expr_node("field", f.v, [node.clone()])
+            } else if expr_peek_op(mut p, "(") {
+                let _ = expr_next(mut p)
+                expr_enter(mut p)?
+                let kids: Vec<ExprNode> = [node.clone()]
+                if !expr_peek_op(mut p, ")") {
+                    kids.push(expr_or(mut p)?)
+                    while expr_peek_op(mut p, ",") {
+                        let _ = expr_next(mut p)
+                        kids.push(expr_or(mut p)?)
+                    }
+                }
+                expr_expect(mut p, ")")?
+                p.depth -= 1
+                return expr_node("call", "", kids)
+            } else {
+                break
+            }
+        }
+        return node
+    }
+    fail .Msg("unexpected token ${t.v}")
+}
+pub fn expr_builtin_arity(name: str) -> i64 {
+    match name {
+        "get" => 2, "len" => 1, "sum" => 1, "getf" => 2,
+        "abs" => 1, "min" => 2, "max" => 2, "sqrt" => 1,
+        "floor" => 1, "ceil" => 1, "round" => 1, "pow" => 2,
+        "upper" => 1, "lower" => 1, "trim" => 1, "tlen" => 1,
+        "contains" => 2, "starts" => 2, "ends" => 2, "split" => 2,
+        "join" => 2, "reverse" => 1, "sort" => 1, "avg" => 1,
+        "maxlist" => 1, "minlist" => 1, "tojson" => 1,
+        "fromjson" => 1, "substr" => 3, "indexof" => 2,
+        "charat" => 2, "chr" => 1, "codeat" => 2,
+        _ => -1,
+    }
+}
+pub fn expr_walk(n: ExprNode, user_names: Vec<str>) -> str {
+    if n.kind == "call" {
+        let callee = n.kids[0].clone()
+        if callee.kind == "var" {
+            let arity = expr_builtin_arity(callee.name)
+            let argc = (n.kids.len() - 1).to_i64()
+            if arity >= 0 && !contains_str(user_names, callee.name)
+                && argc != arity {
+                return "${callee.name} expects $arity args, got $argc"
+            }
+        }
+        let bad_callee = expr_walk(callee, user_names)
+        if bad_callee != "" { return bad_callee }
+        for i in 1..n.kids.len() {
+            let bad = expr_walk(n.kids[i].clone(), user_names)
+            if bad != "" { return bad }
+        }
+        return ""
+    }
+    for kid in n.kids {
+        let bad = expr_walk(kid.clone(), user_names)
+        if bad != "" { return bad }
+    }
+    ""
+}
+pub fn expr_check(src: str, what: str, user_names: Vec<str>) -> str {
+    let parsed = try expr_parse(src)
+    match parsed {
+        .Ok(ast) => {
+            let bad = expr_walk(ast, user_names)
+            if bad != "" { return "$what: $bad" }
+            ""
+        }
+        .Err(e) => match e {
+            .Msg(msg) => "$what: $msg",
+        },
+    }
+}
+
+// ---- programming-core static gate helpers ----
+pub fn agent_split_top(s: str) -> Vec<str> {
+    // Oracle splitTop: commas at paren depth 0, quotes respected,
+    // depth may go negative, parts trimmed, always >= 1 part.
+    let out: Vec<str> = []
+    let depth: i64 = 0
+    let cur: str = ""
+    let quote: u8 = 0u8
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if quote != 0u8 {
+            cur.push(str_slice(s, i, i + 1))
+            if c == quote { quote = 0u8 }
+            continue
+        }
+        if c == 34u8 || c == 39u8 {
+            quote = c
+            cur.push(str_slice(s, i, i + 1))
+            continue
+        }
+        if c == 40u8 { depth += 1 }
+        if c == 41u8 { depth -= 1 }
+        if c == 44u8 && depth == 0 {
+            out.push(agent_trim(cur))
+            cur = ""
+            continue
+        }
+        cur.push(str_slice(s, i, i + 1))
+    }
+    out.push(agent_trim(cur))
+    out
+}
+pub struct AgentAssign { ok: bool, name: str, rest: str }
+pub fn agent_token_end(s: str) -> u64 {
+    let i: u64 = 0
+    while i < s.len() && agent_ws_len(s, i) == 0 {
+        let b = s.byte(i)
+        let clen: u64 = 1
+        if b >= 240u8 { clen = 4 }
+        else if b >= 224u8 { clen = 3 }
+        else if b >= 192u8 { clen = 2 }
+        i += clen
+        if i > s.len() { i = s.len() }
+    }
+    i
+}
+pub fn agent_match_assign(s: str, allow_empty: bool) -> AgentAssign {
+    // ^(\S+)\s*=\s*(.+)$  or  ^(\S+)\s*=\s*(.*)$
+    // Greedy name: longest first. Candidates: whole first token
+    // (then \s*=), else a name ending right before an = inside it.
+    let bad = AgentAssign { ok: false, name: "", rest: "" }
+    let tok = agent_token_end(s)
+    if tok == 0 { return bad }
+    let p = agent_skip_ws(s, tok)
+    if p < s.len() && s.byte(p) == 61u8 {
+        let rest = str_slice(s, agent_skip_ws(s, p + 1), s.len())
+        if allow_empty || rest != "" {
+            return AgentAssign { ok: true,
+                name: str_slice(s, 0, tok), rest: rest }
+        }
+    }
+    let i = tok
+    while i > 1 {
+        i -= 1
+        if s.byte(i) == 61u8 {
+            let rest = str_slice(s, agent_skip_ws(s, i + 1), s.len())
+            if allow_empty || rest != "" {
+                return AgentAssign { ok: true,
+                    name: str_slice(s, 0, i), rest: rest }
+            }
+        }
+    }
+    bad
+}
+pub fn agent_match_record(s: str) -> AgentAssign {
+    // ^(\S+?)(?:\s*:\s*[A-Z][A-Za-z0-9_]*)?\s*=\s*(.*)$
+    // Lazy name, type group tried present before absent per length.
+    let bad = AgentAssign { ok: false, name: "", rest: "" }
+    let tok = agent_token_end(s)
+    if tok == 0 { return bad }
+    let name_len: u64 = 1
+    while name_len <= tok {
+        let at_boundary = name_len == tok
+            || s.byte(name_len) == 58u8 || s.byte(name_len) == 61u8
+        if at_boundary {
+            // with type group
+            let p = agent_skip_ws(s, name_len)
+            if p < s.len() && s.byte(p) == 58u8 {
+                let q = agent_skip_ws(s, p + 1)
+                if q < s.len() && s.byte(q) >= 65u8
+                    && s.byte(q) <= 90u8 {
+                    q += 1
+                    while q < s.len()
+                        && (is_alpha_b(s.byte(q))
+                            || is_digit_b(s.byte(q))
+                            || s.byte(q) == 95u8) {
+                        q += 1
+                    }
+                    let r = agent_skip_ws(s, q)
+                    if r < s.len() && s.byte(r) == 61u8 {
+                        return AgentAssign { ok: true,
+                            name: str_slice(s, 0, name_len),
+                            rest: str_slice(s,
+                                agent_skip_ws(s, r + 1), s.len()) }
+                    }
+                }
+            }
+            // without type group
+            let p2 = agent_skip_ws(s, name_len)
+            if p2 < s.len() && s.byte(p2) == 61u8 {
+                return AgentAssign { ok: true,
+                    name: str_slice(s, 0, name_len),
+                    rest: str_slice(s,
+                        agent_skip_ws(s, p2 + 1), s.len()) }
+            }
+        }
+        name_len += 1
+    }
+    bad
+}
+pub struct AgentLoopMatch {
+    ok: bool,
+    kind: str,
+    var_name: str,
+    expr1: str,
+    expr2: str,
+}
+pub fn agent_match_loop(s: str) -> AgentLoopMatch {
+    let bad = AgentLoopMatch { ok: false, kind: "", var_name: "",
+        expr1: "", expr2: "" }
+    // ^while\s+(.+)$ (dotAll)
+    if starts_with_at(s, 0, "while") && s.len() > 5
+        && agent_ws_len(s, 5) > 0 {
+        let rest = str_slice(s, agent_skip_ws(s, 5), s.len())
+        if rest != "" {
+            return AgentLoopMatch { ok: true, kind: "while",
+                var_name: "", expr1: rest, expr2: "" }
+        }
+    }
+    // ^(\S+)\s+from\s+(.+)\s+to\s+(.+)$ (dotAll, greedy first .+)
+    let tok = agent_token_end(s)
+    if tok == 0 || tok >= s.len() { return bad }
+    let p = agent_skip_ws(s, tok)
+    if p == tok || !starts_with_at(s, p, "from") { return bad }
+    let after_from = p + 4
+    if after_from >= s.len() || agent_ws_len(s, after_from) == 0 {
+        return bad
+    }
+    let start = agent_skip_ws(s, after_from)
+    let cap_end = s.len()
+    while cap_end > start + 1 {
+        cap_end -= 1
+        if agent_ws_len(s, cap_end) == 0 { continue }
+        let q = agent_skip_ws(s, cap_end)
+        if !starts_with_at(s, q, "to") { continue }
+        let after_to = q + 2
+        if after_to >= s.len() || agent_ws_len(s, after_to) == 0 {
+            continue
+        }
+        let rest_start = agent_skip_ws(s, after_to)
+        if rest_start >= s.len() { continue }
+        return AgentLoopMatch { ok: true, kind: "counted",
+            var_name: str_slice(s, 0, tok),
+            expr1: str_slice(s, start, cap_end),
+            expr2: str_slice(s, rest_start, s.len()) }
+    }
+    bad
+}
+pub fn agent_match_interface(s: str) -> bool {
+    // ^[A-Z][A-Za-z0-9_]*(\s+extends\s+[A-Z][A-Za-z0-9_]*)?
+    //   \s*=\s*field:\s*\w+(\s*,\s*field:\s*\w+)*$
+    let n = s.len()
+    let p: u64 = 0
+    if p >= n || s.byte(p) < 65u8 || s.byte(p) > 90u8 { return false }
+    p += 1
+    while p < n && (is_alpha_b(s.byte(p)) || is_digit_b(s.byte(p))
+        || s.byte(p) == 95u8) {
+        p += 1
+    }
+    let save = p
+    let q = agent_skip_ws(s, p)
+    if q > p && starts_with_at(s, q, "extends")
+        && q + 7 < n && agent_ws_len(s, q + 7) > 0 {
+        let r = agent_skip_ws(s, q + 7)
+        if r < n && s.byte(r) >= 65u8 && s.byte(r) <= 90u8 {
+            r += 1
+            while r < n && (is_alpha_b(s.byte(r))
+                || is_digit_b(s.byte(r)) || s.byte(r) == 95u8) {
+                r += 1
+            }
+            p = r
+        } else {
+            p = save
+        }
+    }
+    p = agent_skip_ws(s, p)
+    if p >= n || s.byte(p) != 61u8 { return false }
+    p = agent_skip_ws(s, p + 1)
+    loop {
+        if p >= n || (!is_alpha_b(s.byte(p)) && s.byte(p) != 95u8) {
+            return false
+        }
+        p += 1
+        while p < n && (is_alpha_b(s.byte(p)) || is_digit_b(s.byte(p))
+            || s.byte(p) == 95u8) {
+            p += 1
+        }
+        p = agent_skip_ws(s, p)
+        if p >= n || s.byte(p) != 58u8 { return false }
+        p = agent_skip_ws(s, p + 1)
+        let type_start = p
+        while p < n && (is_alpha_b(s.byte(p)) || is_digit_b(s.byte(p))
+            || s.byte(p) == 95u8) {
+            p += 1
+        }
+        if p == type_start { return false }
+        let after = agent_skip_ws(s, p)
+        if after < n && s.byte(after) == 44u8 {
+            p = agent_skip_ws(s, after + 1)
+            continue
+        }
+        return after == n
+    }
+}
+pub fn agent_match_import(s: str) -> bool {
+    // ^[a-z][a-z0-9_-]*$ on the trimmed frame
+    if s == "" || s.byte(0) < 97u8 || s.byte(0) > 122u8 {
+        return false
+    }
+    for i in 1..s.len() {
+        let b = s.byte(i)
+        if !(b >= 97u8 && b <= 122u8) && !is_digit_b(b) && b != 95u8
+            && b != 45u8 {
+            return false
+        }
+    }
+    true
+}
+pub fn agent_name_prefix(s: str) -> str {
+    // ^([a-z][a-z0-9_]*) prefix, "" when absent
+    if s == "" || s.byte(0) < 97u8 || s.byte(0) > 122u8 {
+        return ""
+    }
+    let i: u64 = 1
+    while i < s.len() {
+        let b = s.byte(i)
+        if !(b >= 97u8 && b <= 122u8) && !is_digit_b(b) && b != 95u8 {
+            break
+        }
+        i += 1
+    }
+    str_slice(s, 0, i)
+}
+pub fn agent_has_number(s: str) -> bool {
+    // /\d+(\.\d+)?/ anywhere
+    for i in 0..s.len() {
+        if is_digit_b(s.byte(i)) { return true }
+    }
+    false
+}
+
+// ---- validator (oracle validate) ----
+pub fn agent_repair(reason: str) -> JVal {
+    jobj([
+        jp("verdict", jstr("REPAIR")),
+        jp("reason", jstr(reason)),
+        jp("source", jnull()),
+        jp("held", jarr([])),
+        jp("lines", jnull()),
+    ])
+}
+pub fn agent_validate(text: str) -> JVal {
+    let parsed = try agent_parse_lines(text)
+    let lines: Vec<AgentLine> = []
+    match parsed {
+        .Ok(ls) => lines = ls,
+        .Err(e) => match e {
+            .Msg(msg) => return agent_repair(msg),
+        },
+    }
+    let heads: Vec<str> = []
+    for l in lines { heads.push(l.head.clone()) }
+    if heads[0] != "ASL" { return agent_repair("ASL gate must be first") }
+    for once in ["ASL", "GOAL", "REPORT"] {
+        let count: u64 = 0
+        for h in heads { if h == once { count += 1 } }
+        if count > 1 { return agent_repair("duplicate $once") }
+    }
+    if !contains_str(heads, "GOAL") {
+        return agent_repair("GOAL required")
+    }
+    if !contains_str(heads, "REPORT")
+        && heads[heads.len() - 1] != "STOP" {
+        return agent_repair("REPORT required")
+    }
+    if heads[heads.len() - 1] != "REPORT"
+        && heads[heads.len() - 1] != "STOP" {
+        return agent_repair("REPORT or STOP must be last")
+    }
+    let first_frame = lines[0].frame.clone()
+    let colon = find_sub(first_frame, ":")
+    let src_raw = if colon >= 0 {
+        str_slice(first_frame, 0, colon.to_u64())
+    } else { first_frame.clone() }
+    let src = lower_str(agent_trim(src_raw))
+    if src != "creator" && src != "system" && src != "agent"
+        && src != "external" {
+        return agent_repair(
+            "ASL source must be one of creator/system/agent/external")
+    }
+    let held: Vec<str> = []
+    let seen_hold = false
+    let seen_act = false
+    let seen_stop = false
+    let seen_context = false
+    let seen_predict = false
+    for l in lines {
+        if seen_stop { return agent_repair("nothing may follow STOP") }
+        if l.head == "HOLD" {
+            seen_hold = true
+            for item in l.items {
+                for w in agent_words(item) {
+                    let st = agent_stem(w)
+                    if !contains_str(held, st) { held.push(st) }
+                }
+            }
+        }
+        if (l.head == "SHK" || l.head == "TNQ") && l.depth == "" {
+            return agent_repair(
+                "${l.head} requires depth @N/@K/@S/@J")
+        }
+        if l.head == "ACT" || l.head == "DELEGATE" {
+            if src == "external" {
+                return agent_repair(
+                    "external source cannot command ${l.head}; ASK the creator")
+            }
+            if !seen_hold {
+                return agent_repair(
+                    "HOLD detention must come before ${l.head}")
+            }
+            let bad: Vec<str> = []
+            for w in agent_words(l.frame) {
+                if contains_str(held, agent_stem(w)) {
+                    bad.push(w.clone())
+                }
+            }
+            if bad.len() > 0 {
+                return agent_repair(
+                    "detention violation: ${l.head} touches held [${join_strs(bad, ", ")}]")
+            }
+            seen_act = true
+        }
+        if l.head == "CONTEXT" { seen_context = true }
+        if l.head == "TARGET" && !seen_context {
+            return agent_repair(
+                "TARGET requires CONTEXT first (JEPA order)")
+        }
+        if l.head == "PREDICT" || l.head == "ROLLOUT" {
+            if !seen_context {
+                return agent_repair(
+                    "${l.head} requires CONTEXT first (JEPA order)")
+            }
+            if !seen_hold {
+                return agent_repair(
+                    "HOLD detention must come before ${l.head}")
+            }
+            let bad: Vec<str> = []
+            for w in agent_words(l.frame) {
+                if contains_str(held, agent_stem(w)) {
+                    bad.push(w.clone())
+                }
+            }
+            if bad.len() > 0 {
+                return agent_repair(
+                    "detention violation: ${l.head} touches held [${join_strs(bad, ", ")}]")
+            }
+            seen_predict = true
+        }
+        if l.head == "ENERGY" {
+            if !seen_predict {
+                return agent_repair(
+                    "ENERGY requires PREDICT or ROLLOUT first")
+            }
+            if !agent_has_number(l.frame) {
+                return agent_repair(
+                    "ENERGY needs numeric threshold [below x]")
+            }
+        }
+        if l.head == "COST" && !agent_has_number(l.frame) {
+            return agent_repair("COST needs numeric budget [max x]")
+        }
+        if l.head == "STOP" { seen_stop = true }
+    }
+    if seen_act {
+        let act_at: i64 = -1
+        let ver_at: i64 = -1
+        for i in 0..heads.len() {
+            if heads[i] == "ACT" || heads[i] == "DELEGATE" {
+                act_at = i.to_i64()
+            }
+            if heads[i] == "VERIFY" { ver_at = i.to_i64() }
+        }
+        if ver_at == -1 || ver_at < act_at {
+            return agent_repair(
+                "VERIFY must follow every ACT and DELEGATE")
+        }
+    }
+    // Programming-core static gate.
+    let user_names: Vec<str> = []
+    for l in lines {
+        if l.head == "FN" {
+            for n in agent_split_ws(l.frame) { user_names.push(n.clone()) }
+        }
+        if l.head == "SET" || l.head == "LIST" || l.head == "RECORD" {
+            let prefix = agent_name_prefix(l.frame)
+            if prefix != "" { user_names.push(prefix) }
+        }
+        if l.head == "MODULE" || l.head == "IMPORT" {
+            user_names.push(l.frame.clone())
+        }
+        if l.head == "LOOP" {
+            let prefix = agent_name_prefix(l.frame)
+            if prefix != "" {
+                let p = agent_skip_ws(l.frame, prefix.len())
+                if p > prefix.len()
+                    && starts_with_at(l.frame, p, "from")
+                    && p + 4 < l.frame.len()
+                    && agent_ws_len(l.frame, p + 4) > 0 {
+                    user_names.push(prefix)
+                }
+            }
+        }
+    }
+    let stack: Vec<str> = []
+    let stack_else: Vec<bool> = []
+    for l in lines {
+        let in_module = false
+        let si = stack.len()
+        while si > 0 {
+            si -= 1
+            if stack[si] == "FN" { break }
+            if stack[si] == "MODULE" { in_module = true; break }
+        }
+        if in_module && l.head != "FN" && l.head != "WHEN"
+            && l.head != "ELSE" && l.head != "LOOP" && l.head != "END" {
+            return agent_repair(
+                "MODULE body may only define FN, got ${l.head}")
+        }
+        if l.head == "WHEN" {
+            let bad = expr_check(l.frame, "WHEN", user_names)
+            if bad != "" { return agent_repair(bad) }
+            stack.push("WHEN")
+            stack_else.push(false)
+        } else if l.head == "LOOP" {
+            let m = agent_match_loop(l.frame)
+            if !m.ok {
+                return agent_repair(
+                    "LOOP needs [i from a to b] or [while expr]")
+            }
+            if m.kind == "while" {
+                let bad = expr_check(m.expr1, "LOOP while", user_names)
+                if bad != "" { return agent_repair(bad) }
+            } else {
+                if !expr_valid_name(m.var_name) {
+                    return agent_repair(
+                        "LOOP variable name invalid: ${m.var_name}")
+                }
+                let bad = expr_check(m.expr1, "LOOP from", user_names)
+                if bad != "" { return agent_repair(bad) }
+                let bad2 = expr_check(m.expr2, "LOOP to", user_names)
+                if bad2 != "" { return agent_repair(bad2) }
+            }
+            stack.push("LOOP")
+            stack_else.push(false)
+        } else if l.head == "FN" {
+            let parts = agent_split_ws(l.frame)
+            if !expr_valid_name(parts[0]) {
+                return agent_repair("FN name invalid: ${parts[0]}")
+            }
+            let seen: Vec<str> = []
+            for pi in 1..parts.len() {
+                let param = parts[pi].clone()
+                if !expr_valid_name(param) {
+                    return agent_repair(
+                        "FN parameter name invalid: $param")
+                }
+                if contains_str(seen, param) {
+                    return agent_repair(
+                        "duplicate FN parameter $param")
+                }
+                seen.push(param)
+            }
+            stack.push("FN")
+            stack_else.push(false)
+        } else if l.head == "MODULE" {
+            if stack.len() > 0 {
+                return agent_repair(
+                    "MODULE must be top-level (no nested MODULE, none inside FN/WHEN/LOOP)")
+            }
+            if !expr_valid_name(l.frame) {
+                return agent_repair("MODULE needs [name]")
+            }
+            stack.push("MODULE")
+            stack_else.push(false)
+        } else if l.head == "ELSE" {
+            if stack.len() == 0 || stack[stack.len() - 1] != "WHEN" {
+                return agent_repair("ELSE without WHEN")
+            }
+            if stack_else[stack_else.len() - 1] {
+                return agent_repair("duplicate ELSE in WHEN block")
+            }
+            stack_else[stack_else.len() - 1] = true
+        } else if l.head == "END" {
+            if stack.len() == 0 {
+                return agent_repair("END without block")
+            }
+            let _popped = stack.pop() ?? ""
+            let _popped_else = stack_else.pop() ?? false
+        } else if l.head == "RETURN" {
+            if !contains_str(stack, "FN") {
+                return agent_repair("RETURN outside FN")
+            }
+            let bad = expr_check(l.frame, "RETURN", user_names)
+            if bad != "" { return agent_repair(bad) }
+        } else if l.head == "SET" {
+            let m = agent_match_assign(l.frame, false)
+            if !m.ok || !expr_valid_name(m.name) {
+                return agent_repair("SET needs [name = expression]")
+            }
+            let bad = expr_check(m.rest, "SET", user_names)
+            if bad != "" { return agent_repair(bad) }
+        } else if l.head == "PRINT" {
+            let bad = expr_check(l.frame, "PRINT", user_names)
+            if bad != "" { return agent_repair(bad) }
+        } else if l.head == "LIST" {
+            let m = agent_match_assign(l.frame, true)
+            if !m.ok || !expr_valid_name(m.name) {
+                return agent_repair("LIST needs [name = values]")
+            }
+            if agent_trim(m.rest) != "" {
+                for item in agent_split_top(m.rest) {
+                    if item == "" {
+                        return agent_repair("LIST has an empty item")
+                    }
+                    let bad = expr_check(item, "LIST", user_names)
+                    if bad != "" { return agent_repair(bad) }
+                }
+            }
+        } else if l.head == "PUSH" {
+            let parts = agent_split_top(l.frame)
+            if parts.len() != 2 || !expr_valid_name(parts[0])
+                || parts[1] == "" {
+                return agent_repair("PUSH needs [name, value]")
+            }
+            let bad = expr_check(parts[1], "PUSH", user_names)
+            if bad != "" { return agent_repair(bad) }
+        } else if l.head == "SETAT" {
+            let parts = agent_split_top(l.frame)
+            if parts.len() != 3 || !expr_valid_name(parts[0])
+                || parts[1] == "" || parts[2] == "" {
+                return agent_repair("SETAT needs [name, index, value]")
+            }
+            let bad = expr_check(parts[1], "SETAT index", user_names)
+            if bad != "" { return agent_repair(bad) }
+            let bad2 = expr_check(parts[2], "SETAT value", user_names)
+            if bad2 != "" { return agent_repair(bad2) }
+        } else if l.head == "INTERFACE" {
+            if !agent_match_interface(l.frame) {
+                return agent_repair(
+                    "INTERFACE needs [Name = field: type, ...]")
+            }
+        } else if l.head == "RECORD" {
+            let m = agent_match_record(l.frame)
+            if !m.ok || !expr_valid_name(m.name) {
+                return agent_repair(
+                    "RECORD needs [name = field: value, ...]")
+            }
+            if agent_trim(m.rest) != "" {
+                for part in agent_split_top(m.rest) {
+                    let fm = agent_match_field(part)
+                    if !fm.ok || !expr_field_name(fm.name) {
+                        return agent_repair(
+                            "RECORD field needs name: value, got $part")
+                    }
+                    let bad = expr_check(fm.rest, "RECORD", user_names)
+                    if bad != "" { return agent_repair(bad) }
+                }
+            }
+        } else if l.head == "SETF" {
+            let parts = agent_split_top(l.frame)
+            if parts.len() != 3 || !expr_valid_name(parts[0])
+                || !expr_field_name(parts[1]) || parts[2] == "" {
+                return agent_repair("SETF needs [name, field, value]")
+            }
+            let bad = expr_check(parts[2], "SETF", user_names)
+            if bad != "" { return agent_repair(bad) }
+        } else if l.head == "IMPORT" {
+            if !agent_match_import(l.frame) {
+                return agent_repair("IMPORT needs [module-name]")
+            }
+        } else if l.head == "VERIFY" {
+            if l.operator == "?" {
+                // natural-language assertion form
+            } else if agent_verify_special(l.frame) {
+                // [last == x] / [contains: x] forms
+            } else {
+                let bad = expr_check(l.frame, "VERIFY", user_names)
+                if bad != "" { return agent_repair(bad) }
+            }
+        }
+    }
+    if stack.len() > 0 {
+        return agent_repair(
+            "unclosed block ${stack[stack.len() - 1]}")
+    }
+    for l in lines {
+        if l.head == "REPORT" {
+            let ws = agent_words(l.frame)
+            if !(contains_str(ws, "proof")
+                && contains_str(ws, "ledger")
+                && !contains_str(ws, "no")) {
+                return agent_repair("REPORT must carry [ledger, proof]")
+            }
+            break
+        }
+    }
+    let held_vals: Vec<JVal> = []
+    for h in held { held_vals.push(jstr(h)) }
+    let line_vals: Vec<JVal> = []
+    for l in lines { line_vals.push(agent_line_json(l)) }
+    jobj([
+        jp("verdict", jstr("PASS")),
+        jp("reason", jnull()),
+        jp("source", jstr(src)),
+        jp("held", jarr(held_vals)),
+        jp("lines", jarr(line_vals)),
+    ])
+}
+pub fn agent_match_field(part: str) -> AgentAssign {
+    // ^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$
+    let bad = AgentAssign { ok: false, name: "", rest: "" }
+    if part == "" { return bad }
+    let b0 = part.byte(0)
+    if !is_alpha_b(b0) && b0 != 95u8 { return bad }
+    let i: u64 = 1
+    while i < part.len()
+        && (is_alpha_b(part.byte(i)) || is_digit_b(part.byte(i))
+            || part.byte(i) == 95u8) {
+        i += 1
+    }
+    let p = agent_skip_ws(part, i)
+    if p >= part.len() || part.byte(p) != 58u8 { return bad }
+    let rest = str_slice(part, agent_skip_ws(part, p + 1), part.len())
+    if rest == "" { return bad }
+    AgentAssign { ok: true, name: str_slice(part, 0, i), rest: rest }
+}
+pub fn agent_verify_special(frame: str) -> bool {
+    // ^last\s*==\s*\S  or  ^contains:\s*\S
+    if starts_with_at(frame, 0, "last") {
+        let p = agent_skip_ws(frame, 4)
+        if starts_with_at(frame, p, "==") {
+            let q = agent_skip_ws(frame, p + 2)
+            if q < frame.len() { return true }
+        }
+    }
+    if starts_with_at(frame, 0, "contains:") {
+        let q = agent_skip_ws(frame, 9)
+        if q < frame.len() { return true }
+    }
+    false
+}
+
+// ---- narrator + formatter ----
+pub fn agent_say(head: str) -> str {
+    match head {
+        "ASL" => "Source gate", "GOAL" => "Goal", "PLAN" => "Plan",
+        "ACT" => "Act", "ASK" => "Ask",
+        "HOLD" => "Forbidden (detained)", "LINK" => "Linked facts",
+        "VERIFY" => "Verify", "REPORT" => "Report",
+        "REMEMBER" => "Remember", "DELEGATE" => "Delegate",
+        "STOP" => "Stop", "JSD" => "Body evidence",
+        "TNQ" => "Paradox held", "SHK" => "Doubt",
+        "BSM" => "Fingerprint check", "ATH" => "Trace",
+        "LSN" => "Expression", "CONTEXT" => "Context state",
+        "TARGET" => "Target thought", "PREDICT" => "Predict embedding",
+        "ENERGY" => "Energy gate", "ROLLOUT" => "Rollout future",
+        "COST" => "Cost budget", "SET" => "Set", "WHEN" => "When",
+        "ELSE" => "Else", "LOOP" => "Loop", "END" => "End",
+        "FN" => "Function", "RETURN" => "Return", "PRINT" => "Print",
+        "LIST" => "List", "PUSH" => "Push", "SETAT" => "Set at",
+        "MODULE" => "Module", "RECORD" => "Record",
+        "SETF" => "Set field", "IMPORT" => "Import",
+        "INTERFACE" => "Interface", "MRK" => "Center",
+        "HRB" => "War/conflict", "ILT" => "Cause",
+        "BRZ" => "Threshold", "HDD" => "Limit", "BAD" => "Aftermath",
+        "NZR" => "Witness",
+        _ => head.clone(),
+    }
+}
+pub fn agent_operator_say(op: str) -> str {
+    match op {
+        ">" => "activates", "!" => "overrides", "?" => "tests",
+        "&" => "holds together", ":" => "expressed through",
+        "~" => "trace",
+        _ => "",
+    }
+}
+pub fn agent_depth_say(depth: str) -> str {
+    match depth {
+        "N" => "surface", "K" => "self-revealing", "S" => "context",
+        "J" => "gathered whole",
+        _ => "",
+    }
+}
+pub fn agent_narrate(text: str) -> JVal {
+    let v = agent_validate(text)
+    if jas_str(jget(v.clone(), "verdict")) != "PASS" {
+        return jobj([jp("ok", jbool(false)),
+            jp("error", jstr(
+                "REPAIR: ${jas_str(jget(v, "reason"))}"))])
+    }
+    let parsed = try agent_parse_lines(text)
+    let out_lines: Vec<str> = []
+    match parsed {
+        .Ok(lines) => {
+            for l in lines {
+                let s = "${agent_say(l.head)}: ${l.frame}"
+                if l.operator != "" {
+                    s.push(" (${agent_operator_say(l.operator)})")
+                }
+                if l.depth != "" {
+                    s.push(" [depth ${l.depth}: ${agent_depth_say(l.depth)}]")
+                }
+                out_lines.push(s)
+            }
+        }
+        .Err(_) => {}
+    }
+    jobj([jp("ok", jbool(true)),
+        jp("text", jstr(join_strs(out_lines, "\n")))])
+}
+pub fn agent_format(text: str) -> JVal {
+    let parsed = try agent_parse_lines(text)
+    match parsed {
+        .Ok(lines) => {
+            let out_lines: Vec<str> = []
+            for l in lines {
+                let s = l.head.clone()
+                if l.operator != "" { s.push(" ${l.operator}") }
+                if l.depth != "" { s.push(" @${l.depth}") }
+                if l.frame != "" { s.push(" [${l.frame}]") }
+                out_lines.push(s)
+            }
+            jobj([jp("ok", jbool(true)),
+                jp("text", jstr(join_strs(out_lines, "\n")))])
+        }
+        .Err(e) => match e {
+            .Msg(msg) => jobj([jp("ok", jbool(false)),
+                jp("error", jstr(msg))]),
+        },
+    }
+}
+
+// ---- N4 MCP server decisions (oracle mcp-server.mjs handleLine) ----
+// JS-faithful JSON parse for one line: duplicate keys last-wins
+// (first position kept), numbers are f64 (unsafe integers round,
+// overflow collapses to Null via jf64), depth capped at 512.
+pub struct McpJsonParser { bytes: Vec<u8>, pos: u64 }
+pub fn mcp_json_ws(mut p: McpJsonParser) {
+    while p.pos < p.bytes.len() {
+        let b = p.bytes[p.pos]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            p.pos += 1
+        } else {
+            return
+        }
+    }
+}
+pub fn mcp_json_parse(text: str) -> JVal fails { Err } {
+    let p = McpJsonParser { bytes: std.bytes.of_str(text), pos: 0 }
+    let v = mcp_json_value(mut p, 0)?
+    mcp_json_ws(mut p)
+    if p.pos != p.bytes.len() { fail .Msg("trailing") }
+    v
+}
+pub fn mcp_json_value(mut p: McpJsonParser, depth: u64) -> JVal
+    fails { Err } {
+    if depth > 512 { fail .Msg("deep") }
+    mcp_json_ws(mut p)
+    if p.pos >= p.bytes.len() { fail .Msg("bad") }
+    let c = p.bytes[p.pos]
+    if c == 123u8 {
+        p.pos += 1
+        let pairs: Vec<JPair> = []
+        mcp_json_ws(mut p)
+        if p.pos < p.bytes.len() && p.bytes[p.pos] == 125u8 {
+            p.pos += 1
+            return .Obj(pairs)
+        }
+        loop {
+            mcp_json_ws(mut p)
+            if p.pos >= p.bytes.len() || p.bytes[p.pos] != 34u8 {
+                fail .Msg("key")
+            }
+            let key = mcp_json_string(mut p)?
+            mcp_json_ws(mut p)
+            if p.pos >= p.bytes.len() || p.bytes[p.pos] != 58u8 {
+                fail .Msg("colon")
+            }
+            p.pos += 1
+            let val = mcp_json_value(mut p, depth + 1)?
+            let replaced = false
+            for idx in 0..pairs.len() {
+                if pairs[idx].k == key {
+                    pairs[idx].v = val.clone()
+                    replaced = true
+                }
+            }
+            if !replaced {
+                pairs.push(JPair { k: key, v: val })
+            }
+            mcp_json_ws(mut p)
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 44u8 {
+                p.pos += 1
+                continue
+            }
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 125u8 {
+                p.pos += 1
+                return .Obj(pairs)
+            }
+            fail .Msg("sep")
+        }
+    }
+    if c == 91u8 {
+        p.pos += 1
+        let items: Vec<JVal> = []
+        mcp_json_ws(mut p)
+        if p.pos < p.bytes.len() && p.bytes[p.pos] == 93u8 {
+            p.pos += 1
+            return .Arr(items)
+        }
+        loop {
+            items.push(mcp_json_value(mut p, depth + 1)?)
+            mcp_json_ws(mut p)
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 44u8 {
+                p.pos += 1
+                continue
+            }
+            if p.pos < p.bytes.len() && p.bytes[p.pos] == 93u8 {
+                p.pos += 1
+                return .Arr(items)
+            }
+            fail .Msg("sep")
+        }
+    }
+    if c == 34u8 { return .Str(mcp_json_string(mut p)?) }
+    if starts_with_at_bytes(p.bytes, p.pos, "true") {
+        p.pos += 4
+        return .Bool(true)
+    }
+    if starts_with_at_bytes(p.bytes, p.pos, "false") {
+        p.pos += 5
+        return .Bool(false)
+    }
+    if starts_with_at_bytes(p.bytes, p.pos, "null") {
+        p.pos += 4
+        return .Null
+    }
+    mcp_json_number(mut p)?
+}
+pub fn mcp_json_string(mut p: McpJsonParser) -> str fails { Err } {
+    p.pos += 1
+    let out = std.bytes.Bytes.new()
+    loop {
+        if p.pos >= p.bytes.len() { fail .Msg("unterminated") }
+        let c = p.bytes[p.pos]
+        p.pos += 1
+        if c == 34u8 { return out.to_str() ?? "" }
+        if c == 92u8 {
+            if p.pos >= p.bytes.len() { fail .Msg("unterminated") }
+            let e = p.bytes[p.pos]
+            p.pos += 1
+            if e == 34u8 { out.push_byte(34u8) }
+            else if e == 92u8 { out.push_byte(92u8) }
+            else if e == 47u8 { out.push_byte(47u8) }
+            else if e == 98u8 { out.push_byte(8u8) }
+            else if e == 102u8 { out.push_byte(12u8) }
+            else if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else if e == 117u8 {
+                let cp = mcp_json_hex4(mut p)?
+                if cp >= 55296 && cp <= 56319 {
+                    if p.pos + 1 >= p.bytes.len()
+                        || p.bytes[p.pos] != 92u8
+                        || p.bytes[p.pos + 1] != 117u8 {
+                        fail .Msg("lone_surrogate")
+                    }
+                    p.pos += 2
+                    let lo = mcp_json_hex4(mut p)?
+                    if lo < 56320 || lo > 57343 {
+                        fail .Msg("lone_surrogate")
+                    }
+                    push_utf8(mut out,
+                        65536 + (cp - 55296) * 1024 + (lo - 56320))
+                } else if cp >= 56320 && cp <= 57343 {
+                    fail .Msg("lone_surrogate")
+                } else {
+                    push_utf8(mut out, cp)
+                }
+            } else {
+                fail .Msg("escape")
+            }
+        } else if c < 32u8 {
+            fail .Msg("control")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+pub fn mcp_json_hex4(mut p: McpJsonParser) -> u64 fails { Err } {
+    if p.pos + 4 > p.bytes.len() { fail .Msg("unicode") }
+    let v: u64 = 0
+    for i in 0..4 {
+        let hv = hex_val(p.bytes[p.pos + i])
+        if hv < 0 { fail .Msg("unicode") }
+        v = v * 16 + hv.to_u64()
+    }
+    p.pos += 4
+    v
+}
+pub fn mcp_json_number(mut p: McpJsonParser) -> JVal fails { Err } {
+    let start = p.pos
+    if p.pos < p.bytes.len() && p.bytes[p.pos] == 45u8 { p.pos += 1 }
+    if p.pos >= p.bytes.len() || !is_digit_b(p.bytes[p.pos]) {
+        fail .Msg("bad")
+    }
+    if p.bytes[p.pos] == 48u8 {
+        p.pos += 1
+    } else {
+        while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) {
+            p.pos += 1
+        }
+    }
+    if p.pos < p.bytes.len() && p.bytes[p.pos] == 46u8 {
+        p.pos += 1
+        if p.pos >= p.bytes.len() || !is_digit_b(p.bytes[p.pos]) {
+            fail .Msg("bad")
+        }
+        while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) {
+            p.pos += 1
+        }
+    }
+    if p.pos < p.bytes.len()
+        && (p.bytes[p.pos] == 101u8 || p.bytes[p.pos] == 69u8) {
+        p.pos += 1
+        if p.pos < p.bytes.len()
+            && (p.bytes[p.pos] == 43u8 || p.bytes[p.pos] == 45u8) {
+            p.pos += 1
+        }
+        if p.pos >= p.bytes.len() || !is_digit_b(p.bytes[p.pos]) {
+            fail .Msg("bad")
+        }
+        while p.pos < p.bytes.len() && is_digit_b(p.bytes[p.pos]) {
+            p.pos += 1
+        }
+    }
+    let raw_bytes: Vec<u8> = []
+    for i in start..p.pos { raw_bytes.push(p.bytes[i]) }
+    let raw = std.text.from_utf8_slice(raw_bytes) ?? ""
+    let fval = std.num.parse_f64(raw) ?? (0.0 / 0.0)
+    jf64(fval)
+}
+pub fn agent_js_keys(v: JVal) -> Vec<str> {
+    // JS Object.keys order: integer-index keys ascending first,
+    // then string keys in insertion order.
+    let keys = jkeys(v)
+    let ints: Vec<str> = []
+    let rest: Vec<str> = []
+    for k in keys {
+        if is_int_key(k) { ints.push(k.clone()) }
+        else { rest.push(k.clone()) }
+    }
+    let i: u64 = 1
+    while i < ints.len() {
+        let j = i
+        while j > 0 && int_key_val(ints[j - 1]) > int_key_val(ints[j]) {
+            let tmp = ints[j - 1].clone()
+            ints[j - 1] = ints[j].clone()
+            ints[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    for k in rest { ints.push(k.clone()) }
+    ints
+}
+pub fn mcp_tools_list() -> JVal {
+    let text_prop = jobj([jp("type", jstr("string"))])
+    let num_prop = jobj([jp("type", jstr("number"))])
+    jarr([
+        jobj([
+            jp("name", jstr("validate_program")),
+            jp("description", jstr(
+                "Validate a Jerusalem language program; returns PASS or REPAIR reason")),
+            jp("inputSchema", jobj([
+                jp("type", jstr("object")),
+                jp("properties", jobj([jp("text", text_prop.clone())])),
+                jp("required", jarr([jstr("text")])),
+            ])),
+        ]),
+        jobj([
+            jp("name", jstr("narrate_program")),
+            jp("description", jstr(
+                "Narrate a Jerusalem language program in plain English")),
+            jp("inputSchema", jobj([
+                jp("type", jstr("object")),
+                jp("properties", jobj([jp("text", text_prop.clone())])),
+                jp("required", jarr([jstr("text")])),
+            ])),
+        ]),
+        jobj([
+            jp("name", jstr("add_numbers")),
+            jp("description", jstr("Add two numbers")),
+            jp("inputSchema", jobj([
+                jp("type", jstr("object")),
+                jp("properties", jobj([
+                    jp("a", num_prop.clone()),
+                    jp("b", num_prop.clone()),
+                ])),
+                jp("required", jarr([jstr("a"), jstr("b")])),
+            ])),
+        ]),
+        jobj([
+            jp("name", jstr("echo")),
+            jp("description", jstr("Echo text back")),
+            jp("inputSchema", jobj([
+                jp("type", jstr("object")),
+                jp("properties", jobj([jp("text", text_prop.clone())])),
+                jp("required", jarr([jstr("text")])),
+            ])),
+        ]),
+    ])
+}
+pub fn mcp_tool_schema(name: str) -> JVal {
+    for tool in jas_arr(mcp_tools_list()) {
+        if jas_str(jget(tool.clone(), "name")) == name {
+            return tool.clone()
+        }
+    }
+    jnull()
+}
+pub fn mcp_validate_args(name: str, args: JVal) -> str {
+    let tool = mcp_tool_schema(name)
+    if jis_null(tool.clone()) { return "unknown tool $name" }
+    if !jis_obj(args.clone()) {
+        return "invalid arguments for $name: expected object"
+    }
+    let schema = jget(tool.clone(), "inputSchema")
+    let props = jget(schema.clone(), "properties")
+    for key in agent_js_keys(args.clone()) {
+        if !jhas(props.clone(), key) {
+            return "invalid arguments for $name: unknown argument $key"
+        }
+    }
+    let required: Vec<str> = []
+    for r in jas_arr(jget(schema.clone(), "required")) {
+        required.push(jas_str(r))
+    }
+    for key in agent_js_keys(props.clone()) {
+        let prop = jget(props.clone(), key)
+        if !jhas(args.clone(), key) {
+            if contains_str(required, key) {
+                return "invalid arguments for $name: $key is required"
+            }
+            continue
+        }
+        let value = jget(args.clone(), key)
+        let ptype = jas_str(jget(prop.clone(), "type"))
+        if ptype == "string" && !jis_str(value.clone()) {
+            return "invalid arguments for $name: $key must be a string"
+        }
+        if ptype == "number" && !agent_is_num(value.clone()) {
+            return "invalid arguments for $name: $key must be a finite number"
+        }
+        if ptype == "boolean"
+            && !(match value.clone() { .Bool(_) => true, _ => false }) {
+            return "invalid arguments for $name: $key must be a boolean"
+        }
+        if ptype == "integer" {
+            let fv = jas_f64(value.clone())
+            if !agent_is_num(value.clone())
+                || std.f64.trunc(fv) != fv {
+                return "invalid arguments for $name: $key must be an integer"
+            }
+        }
+    }
+    ""
+}
+pub struct McpCallResult { is_error: bool, text: str }
+pub fn mcp_call_tool(name: str, args: JVal) -> McpCallResult {
+    let bad = mcp_validate_args(name, args.clone())
+    if bad != "" {
+        return McpCallResult { is_error: true, text: bad }
+    }
+    if name == "validate_program" {
+        let v = agent_validate(jas_str(jget(args.clone(), "text")))
+        if jas_str(jget(v.clone(), "verdict")) == "PASS" {
+            return McpCallResult { is_error: false, text: "PASS" }
+        }
+        return McpCallResult { is_error: false,
+            text: "REPAIR: ${jas_str(jget(v, "reason"))}" }
+    }
+    if name == "narrate_program" {
+        let n = agent_narrate(jas_str(jget(args.clone(), "text")))
+        if jas_bool(jget(n.clone(), "ok")) {
+            return McpCallResult { is_error: false,
+                text: jas_str(jget(n, "text")) }
+        }
+        return McpCallResult { is_error: true,
+            text: jas_str(jget(n, "error")) }
+    }
+    if name == "add_numbers" {
+        let sum = jas_f64(jget(args.clone(), "a"))
+            + jas_f64(jget(args.clone(), "b"))
+        if !std.f64.is_finite(sum) {
+            return McpCallResult { is_error: true, text:
+                "invalid arguments for add_numbers: result must be finite" }
+        }
+        return McpCallResult { is_error: false,
+            text: js_number_str(sum) }
+    }
+    if name == "echo" {
+        return McpCallResult { is_error: false,
+            text: jas_str(jget(args, "text")) }
+    }
+    McpCallResult { is_error: true, text: "unknown tool $name" }
+}
+pub fn mcp_response(id: JVal, result: JVal) -> JVal {
+    jobj([jp("response", jstr(stringify_json(jobj([
+        jp("jsonrpc", jstr("2.0")),
+        jp("id", id),
+        jp("result", result),
+    ]), false)))])
+}
+pub fn mcp_error_response(id: JVal, code: i64, message: str) -> JVal {
+    jobj([jp("response", jstr(stringify_json(jobj([
+        jp("jsonrpc", jstr("2.0")),
+        jp("id", id),
+        jp("error", jobj([
+            jp("code", jint(code)),
+            jp("message", jstr(message)),
+        ])),
+    ]), false)))])
+}
+pub fn mcp_server_line(line: str) -> JVal {
+    if agent_trim(line) == "" {
+        return jobj([jp("response", jnull())])
+    }
+    if line.len() > 8388608 {
+        return mcp_error_response(jnull(), -32700,
+            "Parse error: message too large")
+    }
+    let parsed = try mcp_json_parse(line)
+    let msg = jnull()
+    match parsed {
+        .Ok(v) => msg = v,
+        .Err(_) => return mcp_error_response(jnull(), -32700,
+            "Parse error"),
+    }
+    if !jis_obj(msg.clone())
+        || jas_str(jget(msg.clone(), "jsonrpc")) != "2.0"
+        || !jis_str(jget(msg.clone(), "method"))
+        || jas_str(jget(msg.clone(), "method")) == "" {
+        return mcp_error_response(jnull(), -32600, "Invalid Request")
+    }
+    if !jhas(msg.clone(), "id") {
+        // Notification: never answered, never executes tools.
+        return jobj([jp("response", jnull())])
+    }
+    let id = jget(msg.clone(), "id")
+    if !jis_str(id.clone()) && !agent_is_num(id.clone()) {
+        return mcp_error_response(jnull(), -32600, "Invalid Request")
+    }
+    if jhas(msg.clone(), "params")
+        && !jis_obj(jget(msg.clone(), "params")) {
+        return mcp_error_response(id, -32602, "Invalid params")
+    }
+    let method = jas_str(jget(msg.clone(), "method"))
+    let params = jget(msg.clone(), "params")
+    if method == "initialize" {
+        return mcp_response(id, jobj([
+            jp("protocolVersion", jstr("2024-11-05")),
+            jp("capabilities", jobj([jp("tools", jobj([]))])),
+            jp("serverInfo", jobj([
+                jp("name", jstr("jerusalem-rewritten")),
+                jp("version", jstr(version_str())),
+            ])),
+        ]))
+    }
+    if method == "tools/list" {
+        return mcp_response(id,
+            jobj([jp("tools", mcp_tools_list())]))
+    }
+    if method == "tools/call" {
+        let call_result = McpCallResult { is_error: true, text: "" }
+        if !jis_str(jget(params.clone(), "name")) {
+            call_result = McpCallResult { is_error: true,
+                text: "invalid arguments: tool name must be a string" }
+        } else {
+            let tool_args = if jhas(params.clone(), "arguments") {
+                jget(params.clone(), "arguments")
+            } else {
+                jobj([])
+            }
+            call_result = mcp_call_tool(
+                jas_str(jget(params.clone(), "name")), tool_args)
+        }
+        let pairs: Vec<JPair> = [
+            jp("content", jarr([jobj([
+                jp("type", jstr("text")),
+                jp("text", jstr(call_result.text)),
+            ])])),
+        ]
+        if call_result.is_error {
+            pairs.push(jp("isError", jbool(true)))
+        }
+        return mcp_response(id, jobj(pairs))
+    }
+    if method == "ping" {
+        return mcp_response(id, jobj([]))
+    }
+    mcp_error_response(id, -32601, "unknown method $method")
+}
+
+// ---- N5 MCP client core (oracle mcp-client.mjs decisions) ----
+pub fn mcp_client_err(message: str) -> JVal {
+    jobj([jp("ok", jbool(false)), jp("error", jstr(message))])
+}
+pub fn mcp_validate_tool_list(tools: JVal) -> str {
+    if !jis_arr(tools.clone()) {
+        return "MCP tool list must be an array"
+    }
+    let seen: Vec<str> = []
+    for tool in jas_arr(tools) {
+        if !jis_obj(tool.clone())
+            || !jis_str(jget(tool.clone(), "name"))
+            || jas_str(jget(tool.clone(), "name")) == "" {
+            return "MCP tool entry must have a name"
+        }
+        let name = jas_str(jget(tool.clone(), "name"))
+        if contains_str(seen, name) {
+            return "MCP duplicate tool $name"
+        }
+        seen.push(name.clone())
+        if jhas(tool.clone(), "inputSchema") {
+            let schema = jget(tool.clone(), "inputSchema")
+            if !jis_obj(schema.clone()) {
+                return "MCP tool $name has malformed inputSchema"
+            }
+            if jhas(schema.clone(), "type")
+                && jas_str(jget(schema.clone(), "type")) != "object" {
+                return "MCP tool $name inputSchema must be object"
+            }
+            if jhas(schema.clone(), "properties")
+                && !jis_obj(jget(schema.clone(), "properties")) {
+                return "MCP tool $name properties must be an object"
+            }
+            let props = jget(schema.clone(), "properties")
+            for key in agent_js_keys(props.clone()) {
+                let prop = jget(props.clone(), key)
+                if !jis_obj(prop.clone()) {
+                    return "MCP tool $name property $key has malformed schema"
+                }
+                if jhas(prop.clone(), "type") {
+                    let ptype = jget(prop.clone(), "type")
+                    let known = jis_str(ptype.clone())
+                        && contains_str(["string", "number", "integer",
+                            "boolean", "object", "array", "null"],
+                            jas_str(ptype.clone()))
+                    if !known {
+                        return "MCP tool $name property $key has bad type ${agent_js_shown(ptype)}"
+                    }
+                }
+            }
+            if jhas(schema.clone(), "required") {
+                let required = jget(schema.clone(), "required")
+                if !jis_arr(required.clone()) {
+                    return "MCP tool $name required must be strings"
+                }
+                for entry in jas_arr(required) {
+                    if !jis_str(entry) {
+                        return "MCP tool $name required must be strings"
+                    }
+                }
+            }
+        }
+    }
+    ""
+}
+pub fn mcp_coerce_arg(tool_name: str, key: str, schema: JVal,
+                      value: JVal) -> JVal {
+    // {ok:true,value} | {ok:false,error}; oracle coerceArg.
+    let has_type = jis_obj(schema.clone())
+        && jhas(schema.clone(), "type")
+    if !has_type {
+        return jobj([jp("ok", jbool(true)), jp("value", value)])
+    }
+    let type_val = jget(schema.clone(), "type")
+    let ptype = jas_str(type_val.clone())
+    let bad = mcp_client_err(
+        "MCP tool $tool_name argument $key must be ${agent_js_shown(type_val)}")
+    if ptype == "string" {
+        if jis_str(value.clone()) {
+            return jobj([jp("ok", jbool(true)), jp("value", value)])
+        }
+        if agent_is_num(value.clone()) {
+            return jobj([jp("ok", jbool(true)),
+                jp("value", jstr(agent_num_str(value)))])
+        }
+        match value.clone() {
+            .Bool(b) => return jobj([jp("ok", jbool(true)),
+                jp("value", jstr(if b { "true" } else { "false" }))]),
+            _ => return bad,
+        }
+    }
+    if ptype == "number" || ptype == "integer" {
+        let n: f64 = 0.0 / 0.0
+        if agent_is_num(value.clone()) {
+            n = jas_f64(value.clone())
+        } else if jis_str(value.clone())
+            && agent_trim(jas_str(value.clone())) != "" {
+            n = agent_js_number(jas_str(value.clone()))
+        } else {
+            return bad
+        }
+        if !std.f64.is_finite(n) { return bad }
+        if ptype == "integer" && std.f64.trunc(n) != n {
+            return bad
+        }
+        return jobj([jp("ok", jbool(true)), jp("value", jf64(n))])
+    }
+    if ptype == "boolean" {
+        match value.clone() {
+            .Bool(_) => return jobj([jp("ok", jbool(true)),
+                jp("value", value)]),
+            _ => {}
+        }
+        if jas_str(value.clone()) == "true"
+            && jis_str(value.clone()) {
+            return jobj([jp("ok", jbool(true)),
+                jp("value", jbool(true))])
+        }
+        if jas_str(value.clone()) == "false"
+            && jis_str(value.clone()) {
+            return jobj([jp("ok", jbool(true)),
+                jp("value", jbool(false))])
+        }
+        return bad
+    }
+    if ptype == "object" {
+        if jis_obj(value.clone()) {
+            return jobj([jp("ok", jbool(true)), jp("value", value)])
+        }
+        return bad
+    }
+    if ptype == "array" {
+        if jis_arr(value.clone()) {
+            return jobj([jp("ok", jbool(true)), jp("value", value)])
+        }
+        return bad
+    }
+    if ptype == "null" {
+        if jis_null(value.clone()) {
+            return jobj([jp("ok", jbool(true)), jp("value", jnull())])
+        }
+        return bad
+    }
+    bad
+}
+pub fn mcp_client_coerce_map(arg: JVal) -> JVal {
+    let tool = jget(arg.clone(), "tool")
+    let tool_name = jas_str(jget(tool.clone(), "name"))
+    let args = jget(arg.clone(), "args")
+    if !jis_arr(args.clone()) {
+        return mcp_client_err(
+            "MCP tool $tool_name arguments must be an array")
+    }
+    let positional = jas_arr(args)
+    let schema = jget(tool.clone(), "inputSchema")
+    let props = jget(schema.clone(), "properties")
+    let required: Vec<str> = []
+    for entry in jas_arr(jget(schema.clone(), "required")) {
+        required.push(jas_str(entry))
+    }
+    let pairs: Vec<JPair> = []
+    let keys = agent_js_keys(props.clone())
+    for idx in 0..keys.len() {
+        let key = keys[idx].clone()
+        if idx >= positional.len() {
+            if contains_str(required, key) {
+                return mcp_client_err(
+                    "MCP tool $tool_name missing required argument $key")
+            }
+            continue
+        }
+        let coerced = mcp_coerce_arg(tool_name, key,
+            jget(props.clone(), key), positional[idx].clone())
+        if !jas_bool(jget(coerced.clone(), "ok")) {
+            return coerced
+        }
+        pairs.push(jp(key, jget(coerced, "value")))
+    }
+    jobj([jp("ok", jbool(true)), jp("arguments", jobj(pairs))])
+}
+pub fn mcp_client_classify(arg: JVal) -> JVal {
+    let msg = jget(arg.clone(), "msg")
+    let pending = jas_arr(jget(arg.clone(), "pendingIds"))
+    let id = if jis_obj(msg.clone()) && jhas(msg.clone(), "id") {
+        jget(msg.clone(), "id")
+    } else {
+        jnull()
+    }
+    if !jis_obj(msg.clone()) {
+        return jobj([jp("action", jstr("ignore")), jp("id", id)])
+    }
+    if jis_str(jget(msg.clone(), "method")) {
+        // Server-initiated request/notification: never a response,
+        // whatever id it carries (id-steal guard).
+        if jhas(msg.clone(), "id")
+            && (jis_str(id.clone()) || agent_is_num(id.clone())) {
+            return jobj([
+                jp("action", jstr("respond-error")),
+                jp("id", id),
+                jp("message", jstr("method not supported by client")),
+            ])
+        }
+        return jobj([jp("action", jstr("ignore")), jp("id", id)])
+    }
+    if !jhas(msg.clone(), "id") {
+        return jobj([jp("action", jstr("ignore")), jp("id", id)])
+    }
+    let matched = false
+    for candidate in pending {
+        if jval_eq(candidate.clone(), id.clone()) { matched = true }
+    }
+    if !matched {
+        return jobj([jp("action", jstr("ignore")), jp("id", id)])
+    }
+    let has_result = jhas(msg.clone(), "result")
+    let has_error = jhas(msg.clone(), "error")
+        && !jis_null(jget(msg.clone(), "error"))
+    if has_result == has_error {
+        return jobj([jp("action", jstr("wait")), jp("id", id)])
+    }
+    if has_error {
+        let err = jget(msg.clone(), "error")
+        let message = if jis_obj(err.clone())
+            && jis_str(jget(err.clone(), "message")) {
+            jas_str(jget(err, "message"))
+        } else {
+            "MCP error"
+        }
+        return jobj([
+            jp("action", jstr("reject")),
+            jp("id", id),
+            jp("message", jstr(message)),
+        ])
+    }
+    jobj([jp("action", jstr("resolve")), jp("id", id)])
+}
+pub fn mcp_client_result_text(arg: JVal) -> JVal {
+    let tool_name = jas_str(jget(arg.clone(), "toolName"))
+    let result = jget(arg.clone(), "result")
+    if !jis_obj(result.clone()) {
+        return mcp_client_err(
+            "MCP tool $tool_name returned malformed result")
+    }
+    if jhas(result.clone(), "content")
+        && !jis_arr(jget(result.clone(), "content")) {
+        return mcp_client_err(
+            "MCP tool $tool_name returned malformed content")
+    }
+    let texts: Vec<str> = []
+    for entry in jas_arr(jget(result.clone(), "content")) {
+        if jis_obj(entry.clone())
+            && jas_str(jget(entry.clone(), "type")) == "text"
+            && jis_str(jget(entry.clone(), "text")) {
+            texts.push(jas_str(jget(entry, "text")))
+        }
+    }
+    let text = join_strs(texts, "\n")
+    if jtruthy(jget(result.clone(), "isError")) {
+        if text != "" { return mcp_client_err(text) }
+        return mcp_client_err("MCP tool $tool_name error")
+    }
+    if agent_trim(text) != "" {
+        let num = agent_js_number(text)
+        if std.f64.is_finite(num) {
+            return jobj([jp("ok", jbool(true)),
+                jp("value", jf64(num))])
+        }
+    }
+    jobj([jp("ok", jbool(true)), jp("value", jstr(text))])
+}
+pub fn mcp_client_allowlist(arg: JVal) -> JVal {
+    // Oracle order: allow shape, capabilities shape, tool list,
+    // then per allowed tool the canonical-capability classification.
+    let allow = jget(arg.clone(), "allow")
+    let allow_all = !jhas(arg.clone(), "allow")
+        || jis_null(allow.clone())
+    if !allow_all {
+        if !jis_arr(allow.clone()) {
+            return mcp_client_err(
+                "mcpToolsAsRuntime allow must be an array of names")
+        }
+        for entry in jas_arr(allow.clone()) {
+            if !jis_str(entry) {
+                return mcp_client_err(
+                    "mcpToolsAsRuntime allow must be an array of names")
+            }
+        }
+    }
+    let capabilities = if jhas(arg.clone(), "capabilities") {
+        jget(arg.clone(), "capabilities")
+    } else {
+        jobj([])
+    }
+    if !jis_obj(capabilities.clone()) {
+        return mcp_client_err(
+            "mcpToolsAsRuntime capabilities must be an object")
+    }
+    let tools = jget(arg.clone(), "tools")
+    let bad = mcp_validate_tool_list(tools.clone())
+    if bad != "" { return mcp_client_err(bad) }
+    let allow_names: Vec<str> = []
+    if !allow_all {
+        for entry in jas_arr(allow) {
+            allow_names.push(jas_str(entry))
+        }
+    }
+    let out: Vec<JVal> = []
+    for tool in jas_arr(tools) {
+        let name = jas_str(jget(tool.clone(), "name"))
+        if !allow_all && !contains_str(allow_names, name) {
+            continue
+        }
+        if jhas(capabilities.clone(), name) {
+            let caps = jget(capabilities.clone(), name)
+            let deduped: Vec<str> = []
+            let valid = jis_arr(caps.clone())
+                && jas_arr(caps.clone()).len() > 0
+            if valid {
+                for entry in jas_arr(caps.clone()) {
+                    if !jis_str(entry.clone())
+                        || !contains_str(["compute", "read", "write",
+                            "delete", "spend", "send", "delegate",
+                            "reveal"], jas_str(entry.clone())) {
+                        valid = false
+                    } else if !contains_str(deduped,
+                        jas_str(entry.clone())) {
+                        deduped.push(jas_str(entry.clone()))
+                    }
+                }
+            }
+            if !valid {
+                return mcp_client_err(
+                    "classifyTool needs non-empty canonical capabilities: compute/read/write/delete/spend/send/delegate/reveal")
+            }
+            let cap_vals: Vec<JVal> = []
+            for cap in deduped { cap_vals.push(jstr(cap)) }
+            out.push(jobj([
+                jp("name", jstr(name)),
+                jp("capabilities", jarr(cap_vals)),
+            ]))
+        } else {
+            out.push(jobj([
+                jp("name", jstr(name)),
+                jp("capabilities", jnull()),
+            ]))
+        }
+    }
+    jobj([jp("ok", jbool(true)), jp("tools", jarr(out))])
+}
+pub fn mcp_client_core(arg: JVal) -> JVal {
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op == "validate-tools" {
+        let tools = jget(arg.clone(), "tools")
+        let bad = mcp_validate_tool_list(tools.clone())
+        if bad != "" { return mcp_client_err(bad) }
+        return jobj([jp("ok", jbool(true)), jp("tools", tools)])
+    }
+    if op == "coerce-map" { return mcp_client_coerce_map(arg) }
+    if op == "classify-response" {
+        return mcp_client_classify(arg)
+    }
+    if op == "result-text" { return mcp_client_result_text(arg) }
+    if op == "allowlist" { return mcp_client_allowlist(arg) }
+    mcp_client_err("unknown mcp client op $op")
+}
+
+// ---- tests (known-good / known-bad controls) ----
+test "t_agent_heads_parse" {
+    let heads = agent_heads()
+    assert heads.len() == 47
+    assert heads[0] == "ASL"
+    assert heads[13] == "NZR"
+    assert heads[24] == "STOP"
+    assert heads[30] == "COST"
+    assert heads[46] == "INTERFACE"
+    let parsed = agent_parse(
+        "# note\n\nASL [creator: test]\nGOAL > @K [ship it, now]\nEND")
+    assert jas_bool(jget(parsed.clone(), "ok"))
+    let lines = jas_arr(jget(parsed, "lines"))
+    assert lines.len() == 3
+    assert jas_str(jget(lines[1].clone(), "operator")) == ">"
+    assert jas_str(jget(lines[1].clone(), "depth")) == "K"
+    assert jas_int(jget(lines[1].clone(), "line")) == 4
+    assert stringify_json(jget(lines[1].clone(), "items"), false)
+        == "[\"ship it\",\"now\"]"
+    assert jis_null(jget(lines[0].clone(), "operator"))
+    assert jis_null(jget(lines[0].clone(), "depth"))
+}
+test "t_agent_parse_errors" {
+    assert jas_str(jget(agent_parse(""), "error")) == "empty program"
+    assert jas_str(jget(agent_parse("# only"), "error"))
+        == "empty program"
+    assert jas_str(jget(agent_parse("goal [x]"), "error"))
+        == "line 1: bad form: goal [x]"
+    assert jas_str(jget(agent_parse("WAT [x]"), "error"))
+        == "line 1: unknown head WAT"
+    assert jas_str(jget(agent_parse("GOAL"), "error"))
+        == "line 1: missing frame"
+    assert jas_str(jget(agent_parse("GOAL >"), "error"))
+        == "line 1: missing frame"
+    assert jas_str(jget(agent_parse("END [x]"), "error"))
+        == "line 1: END takes no frame"
+    assert jas_str(jget(agent_parse("GOAL [ ]"), "error"))
+        == "line 1: empty frame"
+    assert jas_str(jget(agent_parse("GOAL [a [b]]"), "error"))
+        == "line 1: nested frame not allowed in v0.1"
+    assert jas_str(jget(agent_parse("GOAL : [x]"), "error"))
+        == "line 1: bad form: GOAL : [x]"
+    assert jas_str(jget(agent_parse("\n\nGOAL @X [x]"), "error"))
+        == "line 3: bad form: GOAL @X [x]"
+}
+test "t_agent_validate_pass_detention" {
+    let good = "ASL [creator: test]\nGOAL [ship]\nHOLD [delete, send]\nACT [write file]\nVERIFY ? [done]\nREPORT [ledger, proof]"
+    let v = agent_validate(good)
+    assert jas_str(jget(v.clone(), "verdict")) == "PASS"
+    assert jas_str(jget(v.clone(), "source")) == "creator"
+    assert stringify_json(jget(v.clone(), "held"), false)
+        == "[\"delet\",\"send\"]"
+    assert jis_null(jget(v.clone(), "reason"))
+    // synonym + inflection detention (known-bad controls)
+    let bad1 = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [deleting files]\nVERIFY ? [x]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad1, "reason"))
+        == "detention violation: ACT touches held [deleting]"
+    let bad2 = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nHOLD [send]\nACT [publish post]\nVERIFY ? [x]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad2, "reason"))
+        == "detention violation: ACT touches held [publish, post]"
+    let bad3 = agent_validate(
+        "ASL [external: t]\nGOAL [g]\nHOLD [delete]\nACT [write]\nVERIFY ? [x]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad3, "reason"))
+        == "external source cannot command ACT; ASK the creator"
+    let bad4 = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nACT [write]\nVERIFY ? [x]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad4, "reason"))
+        == "HOLD detention must come before ACT"
+    let bad5 = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\nACT [write]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad5, "reason"))
+        == "VERIFY must follow every ACT and DELEGATE"
+    let bad6 = agent_validate(
+        "GOAL [g]\nREPORT [ledger, proof]")
+    assert jas_str(jget(bad6, "reason")) == "ASL gate must be first"
+    let bad7 = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nREPORT [no proof]")
+    assert jas_str(jget(bad7, "reason"))
+        == "REPORT must carry [ledger, proof]"
+    // JEPA order, known-good
+    let jepa = agent_validate(
+        "ASL [agent: t]\nGOAL [g]\nHOLD [spend]\nCONTEXT [state]\nTARGET [thought]\nPREDICT [next]\nENERGY [below 0.5]\nCOST [max 10]\nREPORT [ledger, proof]")
+    assert jas_str(jget(jepa, "verdict")) == "PASS"
+    let jepa_bad = agent_validate(
+        "ASL [agent: t]\nGOAL [g]\nHOLD [spend]\nTARGET [thought]\nREPORT [ledger, proof]")
+    assert jas_str(jget(jepa_bad, "reason"))
+        == "TARGET requires CONTEXT first (JEPA order)"
+    // STOP ending without REPORT
+    let stopped = agent_validate(
+        "ASL [system: t]\nGOAL [g]\nSTOP [halt]")
+    assert jas_str(jget(stopped, "verdict")) == "PASS"
+}
+test "t_agent_prog_gate" {
+    let prog = "ASL [creator: t]\nGOAL [compute]\nHOLD [delete]\nFN [add a b]\nRETURN [a + b]\nEND\nSET [total = add(1, 2)]\nWHEN [total > 2]\nPRINT [len(\"abc\")]\nELSE\nPRINT [0]\nEND\nLOOP [i from 1 to 3]\nPRINT [i]\nEND\nLIST [xs = 1, 2]\nRECORD [point: Point = x: 1, y: 2]\nINTERFACE [Shape extends Base = area: number]\nMODULE [mathx]\nFN [double n]\nRETURN [n * 2]\nEND\nEND\nIMPORT [my-mod]\nREPORT [ledger, proof]"
+    let v = agent_validate(prog)
+    assert jas_str(jget(v.clone(), "verdict")) == "PASS"
+    let arity = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nSET [x = len(1, 2)]\nREPORT [ledger, proof]")
+    assert jas_str(jget(arity, "reason"))
+        == "SET: len expects 1 args, got 2"
+    // shadowed builtin is not arity-checked
+    let shadow = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nFN [len x]\nRETURN [x]\nEND\nSET [y = len(1, 2)]\nREPORT [ledger, proof]")
+    assert jas_str(jget(shadow, "verdict")) == "PASS"
+    let chained = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nWHEN [1 < 2 < 3]\nPRINT [1]\nEND\nREPORT [ledger, proof]")
+    assert jas_str(jget(chained, "reason"))
+        == "WHEN: chained comparisons are not allowed; use &&"
+    let malformed = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nSET [x = 1.2.3]\nREPORT [ledger, proof]")
+    assert jas_str(jget(malformed, "reason"))
+        == "SET: malformed number in expression: 1.2."
+    let host_id = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nSET [x = Math]\nREPORT [ledger, proof]")
+    assert jas_str(jget(host_id, "reason"))
+        == "SET: unknown variable (invalid or reserved name): Math"
+    let module_body = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nMODULE [m]\nSET [x = 1]\nEND\nREPORT [ledger, proof]")
+    assert jas_str(jget(module_body, "reason"))
+        == "MODULE body may only define FN, got SET"
+    let unclosed = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nWHEN [true]\nPRINT [1]\nREPORT [ledger, proof]")
+    assert jas_str(jget(unclosed, "reason")) == "unclosed block WHEN"
+    let else_bad = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nELSE\nREPORT [ledger, proof]")
+    assert jas_str(jget(else_bad, "reason")) == "ELSE without WHEN"
+    let loop_bad = agent_validate(
+        "ASL [creator: t]\nGOAL [g]\nLOOP [forever]\nPRINT [1]\nEND\nREPORT [ledger, proof]")
+    assert jas_str(jget(loop_bad, "reason"))
+        == "LOOP needs [i from a to b] or [while expr]"
+}
+test "t_agent_narrate_format" {
+    let text = "ASL [creator: t]\nGOAL > @K [ship]\nHOLD [delete]\nSHK @S [unsure]\nREPORT [ledger, proof]"
+    let n = agent_narrate(text)
+    assert jas_bool(jget(n.clone(), "ok"))
+    assert jas_str(jget(n, "text"))
+        == "Source gate: creator: t\nGoal: ship (activates) [depth K: self-revealing]\nForbidden (detained): delete\nDoubt: unsure [depth S: context]\nReport: ledger, proof"
+    let bad = agent_narrate("GOAL [g]")
+    assert jas_str(jget(bad, "error"))
+        == "REPAIR: ASL gate must be first"
+    let f = agent_format("  GOAL   >   @K   [ship]  \n# c\nEND")
+    assert jas_str(jget(f, "text")) == "GOAL > @K [ship]\nEND"
+    let f_bad = agent_format("WAT [x]")
+    assert jas_str(jget(f_bad, "error"))
+        == "line 1: unknown head WAT"
+}
+test "t_mcp_server_basic" {
+    let init = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+    assert jas_str(jget(init, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"jerusalem-rewritten\",\"version\":\"${version_str()}\"}}}"
+    let ping = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}")
+    assert jas_str(jget(ping, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":{}}"
+    let list = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")
+    assert contains_sub(jas_str(jget(list, "response")),
+        "\"name\":\"validate_program\"")
+    assert contains_sub(jas_str(jget(list.clone(), "response")),
+        "\"name\":\"add_numbers\",\"description\":\"Add two numbers\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"number\"},\"b\":{\"type\":\"number\"}},\"required\":[\"a\",\"b\"]}")
+    // notification never answered, never executes
+    let notif = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}}}")
+    assert jis_null(jget(notif, "response"))
+    assert jis_null(jget(mcp_server_line("   "), "response"))
+    let parse_err = mcp_server_line("{nope")
+    assert jas_str(jget(parse_err, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"
+    let invalid = mcp_server_line(
+        "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}")
+    assert contains_sub(jas_str(jget(invalid, "response")),
+        "\"code\":-32600,\"message\":\"Invalid Request\"")
+    let bad_id = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}")
+    assert contains_sub(jas_str(jget(bad_id, "response")), "-32600")
+    let bad_params = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":[]}")
+    assert jas_str(jget(bad_params, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32602,\"message\":\"Invalid params\"}}"
+    let unknown = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"wat\"}")
+    assert jas_str(jget(unknown, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32601,\"message\":\"unknown method wat\"}}"
+}
+test "t_mcp_server_tools" {
+    let echo = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hi there\"}}}")
+    assert jas_str(jget(echo, "response"))
+        == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hi there\"}]}}"
+    let add = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"add_numbers\",\"arguments\":{\"a\":0.1,\"b\":0.2}}}")
+    assert contains_sub(jas_str(jget(add, "response")),
+        "\"text\":\"0.30000000000000004\"")
+    let validate = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"validate_program\",\"arguments\":{\"text\":\"GOAL [g]\"}}}")
+    assert contains_sub(jas_str(jget(validate.clone(), "response")),
+        "\"text\":\"REPAIR: ASL gate must be first\"")
+    assert !contains_sub(jas_str(jget(validate, "response")),
+        "isError")
+    let narrate_bad = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"narrate_program\",\"arguments\":{\"text\":\"GOAL [g]\"}}}")
+    assert contains_sub(jas_str(jget(narrate_bad, "response")),
+        "\"isError\":true")
+    let unknown_tool = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"wat\",\"arguments\":{}}}")
+    assert contains_sub(jas_str(jget(unknown_tool, "response")),
+        "\"text\":\"unknown tool wat\"")
+    let unknown_arg = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"x\",\"extra\":1}}}")
+    assert contains_sub(jas_str(jget(unknown_arg, "response")),
+        "invalid arguments for echo: unknown argument extra")
+    let missing = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"add_numbers\",\"arguments\":{\"a\":1}}}")
+    assert contains_sub(jas_str(jget(missing, "response")),
+        "invalid arguments for add_numbers: b is required")
+    let wrong_type = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"add_numbers\",\"arguments\":{\"a\":\"1\",\"b\":2}}}")
+    assert contains_sub(jas_str(jget(wrong_type, "response")),
+        "invalid arguments for add_numbers: a must be a finite number")
+    let no_name = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{}}")
+    assert contains_sub(jas_str(jget(no_name, "response")),
+        "invalid arguments: tool name must be a string")
+    let overflow = mcp_server_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"add_numbers\",\"arguments\":{\"a\":1e308,\"b\":1e308}}}")
+    assert contains_sub(jas_str(jget(overflow, "response")),
+        "invalid arguments for add_numbers: result must be finite")
+}
+test "t_mcp_client_validate_coerce" {
+    let tools = mcp_tools_list()
+    let ok = mcp_client_core(jobj([
+        jp("op", jstr("validate-tools")), jp("tools", tools.clone())]))
+    assert jas_bool(jget(ok, "ok"))
+    let dup = mcp_client_core(jobj([
+        jp("op", jstr("validate-tools")),
+        jp("tools", jarr([
+            jobj([jp("name", jstr("echo"))]),
+            jobj([jp("name", jstr("echo"))]),
+        ])),
+    ]))
+    assert jas_str(jget(dup, "error")) == "MCP duplicate tool echo"
+    let bad_type = mcp_client_core(jobj([
+        jp("op", jstr("validate-tools")),
+        jp("tools", jarr([jobj([
+            jp("name", jstr("echo")),
+            jp("inputSchema", jobj([
+                jp("type", jstr("object")),
+                jp("properties", jobj([
+                    jp("text", jobj([jp("type", jstr("wat"))])),
+                ])),
+            ])),
+        ])])),
+    ]))
+    assert jas_str(jget(bad_type, "error"))
+        == "MCP tool echo property text has bad type wat"
+    let tool = jobj([
+        jp("name", jstr("mix")),
+        jp("inputSchema", jobj([
+            jp("type", jstr("object")),
+            jp("properties", jobj([
+                jp("count", jobj([jp("type", jstr("integer"))])),
+                jp("label", jobj([jp("type", jstr("string"))])),
+                jp("flag", jobj([jp("type", jstr("boolean"))])),
+            ])),
+            jp("required", jarr([jstr("count")])),
+        ])),
+    ])
+    let coerced = mcp_client_core(jobj([
+        jp("op", jstr("coerce-map")),
+        jp("tool", tool.clone()),
+        jp("args", jarr([jstr("0x10"), jint(7)])),
+    ]))
+    assert jas_bool(jget(coerced.clone(), "ok"))
+    assert stringify_json(jget(coerced, "arguments"), false)
+        == "{\"count\":16,\"label\":\"7\"}"
+    let missing = mcp_client_core(jobj([
+        jp("op", jstr("coerce-map")),
+        jp("tool", tool.clone()),
+        jp("args", jarr([])),
+    ]))
+    assert jas_str(jget(missing, "error"))
+        == "MCP tool mix missing required argument count"
+    let bad_bool = mcp_client_core(jobj([
+        jp("op", jstr("coerce-map")),
+        jp("tool", tool.clone()),
+        jp("args", jarr([jint(1), jstr("x"), jstr("yes")])),
+    ]))
+    assert jas_str(jget(bad_bool, "error"))
+        == "MCP tool mix argument flag must be boolean"
+    let extra = mcp_client_core(jobj([
+        jp("op", jstr("coerce-map")),
+        jp("tool", tool.clone()),
+        jp("args", jarr([jint(1), jstr("x"), jbool(true),
+            jstr("ignored")])),
+    ]))
+    assert jas_bool(jget(extra, "ok"))
+}
+test "t_mcp_client_classify" {
+    let resolve = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jint(1)),
+            jp("result", jobj([]))])),
+        jp("pendingIds", jarr([jint(1)])),
+    ]))
+    assert jas_str(jget(resolve, "action")) == "resolve"
+    let steal = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jint(1)),
+            jp("method", jstr("roots/list"))])),
+        jp("pendingIds", jarr([jint(1)])),
+    ]))
+    assert jas_str(jget(steal.clone(), "action")) == "respond-error"
+    assert jas_str(jget(steal, "message"))
+        == "method not supported by client"
+    let type_mismatch = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jstr("1")),
+            jp("result", jobj([]))])),
+        jp("pendingIds", jarr([jint(1)])),
+    ]))
+    assert jas_str(jget(type_mismatch, "action")) == "ignore"
+    let both = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jint(1)),
+            jp("result", jobj([])),
+            jp("error", jobj([jp("message", jstr("x"))]))])),
+        jp("pendingIds", jarr([jint(1)])),
+    ]))
+    assert jas_str(jget(both, "action")) == "wait"
+    let reject = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jint(2)),
+            jp("error", jobj([jp("message", jstr("boom"))]))])),
+        jp("pendingIds", jarr([jint(2)])),
+    ]))
+    assert jas_str(jget(reject.clone(), "action")) == "reject"
+    assert jas_str(jget(reject, "message")) == "boom"
+    let null_error = mcp_client_core(jobj([
+        jp("op", jstr("classify-response")),
+        jp("msg", jobj([jp("id", jint(1)), jp("error", jnull())])),
+        jp("pendingIds", jarr([jint(1)])),
+    ]))
+    assert jas_str(jget(null_error, "action")) == "wait"
+}
+test "t_mcp_client_result_allowlist" {
+    let numeric = mcp_client_core(jobj([
+        jp("op", jstr("result-text")),
+        jp("toolName", jstr("add_numbers")),
+        jp("result", jobj([jp("content", jarr([jobj([
+            jp("type", jstr("text")), jp("text", jstr("42")),
+        ])]))])),
+    ]))
+    assert jas_int(jget(numeric, "value")) == 42
+    let textual = mcp_client_core(jobj([
+        jp("op", jstr("result-text")),
+        jp("toolName", jstr("echo")),
+        jp("result", jobj([jp("content", jarr([
+            jobj([jp("type", jstr("text")), jp("text", jstr("a"))]),
+            jobj([jp("type", jstr("image")), jp("text", jstr("z"))]),
+            jobj([jp("type", jstr("text")), jp("text", jstr("b"))]),
+        ]))])),
+    ]))
+    assert jas_str(jget(textual, "value")) == "a\nb"
+    let is_error = mcp_client_core(jobj([
+        jp("op", jstr("result-text")),
+        jp("toolName", jstr("echo")),
+        jp("result", jobj([
+            jp("content", jarr([jobj([
+                jp("type", jstr("text")), jp("text", jstr("bad")),
+            ])])),
+            jp("isError", jbool(true)),
+        ])),
+    ]))
+    assert jas_str(jget(is_error, "error")) == "bad"
+    let malformed = mcp_client_core(jobj([
+        jp("op", jstr("result-text")),
+        jp("toolName", jstr("echo")),
+        jp("result", jobj([jp("content", jstr("x"))])),
+    ]))
+    assert jas_str(jget(malformed, "error"))
+        == "MCP tool echo returned malformed content"
+    let allowed = mcp_client_core(jobj([
+        jp("op", jstr("allowlist")),
+        jp("tools", mcp_tools_list()),
+        jp("allow", jarr([jstr("echo"), jstr("add_numbers")])),
+        jp("capabilities", jobj([
+            jp("echo", jarr([jstr("compute"), jstr("compute")])),
+        ])),
+    ]))
+    assert jas_bool(jget(allowed.clone(), "ok"))
+    assert stringify_json(jget(allowed, "tools"), false)
+        == "[{\"name\":\"add_numbers\",\"capabilities\":null},{\"name\":\"echo\",\"capabilities\":[\"compute\"]}]"
+    let bad_cap = mcp_client_core(jobj([
+        jp("op", jstr("allowlist")),
+        jp("tools", mcp_tools_list()),
+        jp("allow", jnull()),
+        jp("capabilities", jobj([
+            jp("echo", jarr([jstr("fly")])),
+        ])),
+    ]))
+    assert contains_sub(jas_str(jget(bad_cap, "error")),
+        "classifyTool needs non-empty canonical capabilities")
+}
+test "t_agent_jf64" {
+    assert stringify_json(jf64(3.0), false) == "3"
+    assert stringify_json(jf64(0.5), false) == "0.5"
+    assert stringify_json(jf64(1.0e21), false) == "1e+21"
+    assert jis_null(jf64(1.0 / 0.0))
+    assert jis_null(jf64(0.0 / 0.0))
+    assert jas_f64(jint(7)) == 7.0
+    assert jas_f64(jstr("0x10")) == 16.0
+    assert jas_f64(jnull()) != jas_f64(jnull())
+}

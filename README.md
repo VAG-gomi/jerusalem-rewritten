@@ -1,3 +1,41 @@
+# Jerusalem Rewritten — pure Blood/Wasm v1.1.0
+
+Owner explicit yes (2026-12-31, execution-risk explained): JEPA, MCP,
+packages and ecosystem — the named absent bound of v1.0.0 — built
+organ-by-organ in pure Blood/Wasm (CARD-NEXT.md), differential vs
+Jerusalem 0.52.0 oracle, blind refuter, push + CI + Latest release.
+**Outside user / production / world language: UNKNOWN, not claimed.**
+No npm publish (`private: true` kept). Apache-2.0.
+
+New organs (Blood decisions; JS host only IO primitives — stdio
+framing, spawn, HTTP, filesystem syscalls, Ed25519 sign/verify
+primitive Blood 0.0.28 std does not carry; every policy verdict is
+Blood): agent core (grammar/parser/validator detention/narrator),
+JEPA (features/encode/energy/rank/train, weights as data) + ML
+(tree/forest/MLP/metrics/split/crossval), MCP server (JSON-RPC stdio,
+8MiB line law) + client core (allowlist/coercion/id law), signed
+packages (cannot-act detention, manifest/hash/trusted-key/continuity
+policy, install plan) + registry routing/fetch policy, ecosystem
+map + init scaffold plan. CLI adds agent-validate/parse/narrate/
+format, jepa, ml, pkg, registry, ecosystem, mcp-server.
+
+Evidence: Blood tests 62/62; node suite 181/181 incl. differential
+vs 0.52.0 recorded oracle vectors (agent/JEPA/ML/MCP/packages/
+ecosystem) and live host publish/install/registry/MCP-client tests;
+blind refuter round 1 FAIL kept (446 attempts, 6 REAL / 2 roots:
+payload cap + CLI flush), round 2 FAIL kept (1 REAL: >2^53 numbers
+refused/masked), both ledger-fixed with regressions, fresh blind
+round 3 PASS BOUNDED (93 attacks = 80 HELD + 13 EDGE + 0 REAL,
+controls 6/6; see STATUS.md). Wasm 1449310 bytes,
+SHA-256 `61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf` (CI rebuilds from Blood source).
+
+Bounds named: Ed25519 primitive + IO in host (818 host lines,
+decisions in Blood); JEPA/ML synthetic/small-data bounds as oracle,
+protocol caps fail-closed; native C-file build not carried;
+first real host / outside user remains next gate.
+
+---
+
 # Jerusalem Rewritten — pure Blood/Wasm v1.0.0
 
 Owner order 2026-12-31: complete version, pure Blood/Wasm, organ-by-organ

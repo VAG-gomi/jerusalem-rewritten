@@ -1,0 +1,2894 @@
+// N2 JEPA + N3 ML organs (CARD-NEXT), pure Blood.
+// Parity target: Jerusalem 0.52.0 oracle src/jepa.mjs + src/ml.mjs
+// (grammar.mjs heads, parser.mjs line form). Same RNG algorithms
+// (mulberry32 for JEPA, LCG for ML), same operation order; floats
+// are f64 throughout. JEPA train shuffle replicates V8 TimSort
+// with the oracle's random comparator exactly (validated against
+// Node 24 for n up to 5000: same permutation, same comparator
+// call count; gallopLeft compares element-vs-key in V8, hence the
+// negated comparator sign there).
+// State crosses as plain JSON data (weights object), per card.
+// jas_f64/jf64 come from agent.blood (concurrent organ).
+//
+// Named bounds / caps (oracle has none; these fail closed):
+//   JEPA dim 1..128, VOCAB fixed 512, lines per context/candidates
+//   <= 10000, generate n <= 100000, pairs <= 100000,
+//   epochs 1..10000, batchSize 1..100000, line <= 100000 chars,
+//   programs total lines <= 1000000. Train ema is not carried in
+//   the weights object (oracle closure state); train accepts an
+//   optional ema field (default 0.99) and weights.ema if present.
+//   ML n <= 100000 rows, d <= 10000 features, predictRows
+//   <= 100000; oracle caps kept (trees 1..1000, hidden 1..4 layers
+//   of 1..256, MLP epochs 1..100000, maxDepth 0..64). Forest trees
+//   are omitted from the protocol reply (named bound); tree reply
+//   carries the full tree. ASCII whitespace/lowercase in the JEPA
+//   line parser (JS \s/trim/toLowerCase are Unicode; frame words
+//   are [a-z-] after lowering, so only exotic folds differ).
+//   Non-finite results (overflow from huge finite inputs) fail
+//   closed instead of emitting Infinity/NaN the protocol cannot
+//   carry.
+namespace jerusalem
+
+pub fn jepa_err(msg: str) -> JVal {
+    jobj([jp("ok", jbool(false)), jp("error", jstr(msg))])
+}
+pub fn jepa_is_num(v: JVal) -> bool {
+    match v { .Int(_) => true, .Float(_) => true, _ => false }
+}
+pub fn jepa_is_int_num(v: JVal) -> bool {
+    if !jepa_is_num(v.clone()) { return false }
+    let x = jas_f64(v)
+    std.f64.is_finite(x) && std.f64.trunc(x) == x
+        && x <= 9007199254740991.0 && x >= -9007199254740991.0
+}
+pub fn jepa_int_val(v: JVal) -> i64 {
+    match v {
+        .Int(n) => n,
+        _ => std.f64.to_i64(jas_f64(v)),
+    }
+}
+// JS seed >>> 0 (ToUint32) for a finite numeric seed.
+pub fn jepa_seed_u32(v: JVal) -> u64 {
+    let t = std.f64.trunc(jas_f64(v))
+    let m = t - std.f64.floor(t / 4294967296.0) * 4294967296.0
+    std.f64.to_u64(m)
+}
+pub struct JepaOptF { ok: bool, val: f64, err: str }
+pub struct JepaOptI { ok: bool, val: i64, err: str }
+pub fn jepa_opt_f64(arg: JVal, key: str, def: f64, err: str) -> JepaOptF {
+    if !jhas(arg.clone(), key) {
+        return JepaOptF { ok: true, val: def, err: "" }
+    }
+    let v = jget(arg, key)
+    if !jepa_is_num(v.clone()) || !std.f64.is_finite(jas_f64(v.clone())) {
+        return JepaOptF { ok: false, val: def, err: err.clone() }
+    }
+    JepaOptF { ok: true, val: jas_f64(v), err: "" }
+}
+pub fn jepa_opt_int(arg: JVal, key: str, def: i64, err: str) -> JepaOptI {
+    if !jhas(arg.clone(), key) {
+        return JepaOptI { ok: true, val: def, err: "" }
+    }
+    let v = jget(arg, key)
+    if !jepa_is_int_num(v.clone()) {
+        return JepaOptI { ok: false, val: def, err: err.clone() }
+    }
+    JepaOptI { ok: true, val: jepa_int_val(v), err: "" }
+}
+pub fn jepa_zeros(n: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..n { out.push(0.0) }
+    out
+}
+pub fn jepa_vec_json(xs: Vec<f64>) -> JVal {
+    let out: Vec<JVal> = []
+    for x in xs { out.push(jf64(x)) }
+    jarr(out)
+}
+pub fn jepa_mat_json(m: Vec<Vec<f64>>) -> JVal {
+    let out: Vec<JVal> = []
+    for row in m { out.push(jepa_vec_json(row)) }
+    jarr(out)
+}
+pub fn jepa_finite_vec(xs: Vec<f64>) -> bool {
+    for x in xs { if !std.f64.is_finite(x) { return false } }
+    true
+}
+
+// ---- JEPA line parser (parser.mjs parse(), first line) ----
+pub fn jepa_heads() -> Vec<str> {
+    ["ASL", "JSD", "LSN", "ATH", "BSM", "MRK", "TNQ", "SHK", "HRB",
+     "ILT", "BRZ", "HDD", "BAD", "NZR", "GOAL", "PLAN", "ACT", "ASK",
+     "HOLD", "LINK", "VERIFY", "REPORT", "REMEMBER", "DELEGATE",
+     "STOP", "CONTEXT", "TARGET", "PREDICT", "ENERGY", "ROLLOUT",
+     "COST", "SET", "WHEN", "ELSE", "LOOP", "END", "FN", "RETURN",
+     "PRINT", "LIST", "PUSH", "SETAT", "MODULE", "RECORD", "SETF",
+     "IMPORT", "INTERFACE"]
+}
+pub struct JepaLine {
+    ok: bool, err: str, head_idx: i64, op: str, depth: str, frame: str,
+}
+pub fn jepa_line_fail(msg: str) -> JepaLine {
+    JepaLine { ok: false, err: msg.clone(), head_idx: -1, op: "", depth: "",
+        frame: "" }
+}
+pub fn jepa_is_ws_b(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 11u8
+        || b == 12u8
+}
+// Match ^([A-Z]+)(?:\s+([!?>~&]))?(?:\s+@([NKSJ]))?(?:\s*\[(.*)\])?$
+// on one trimmed line, with regex backtracking order (operator
+// group greedy first, then depth group).
+pub fn jepa_parse_one(s: str, lineno: u64) -> JepaLine {
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let pos: u64 = 0
+    while pos < n && bytes[pos] >= 65u8 && bytes[pos] <= 90u8 {
+        pos += 1
+    }
+    if pos == 0 {
+        return jepa_line_fail("line $lineno: bad form: $s")
+    }
+    let head = str_slice(s, 0, pos)
+    // try operator/depth presence in greedy order
+    for try_op in 0..2 {
+        for try_depth in 0..2 {
+            let p = pos
+            let op = ""
+            let depth = ""
+            let matched = true
+            if try_op == 0 {
+                // \s+([!?>~&])
+                let q = p
+                while q < n && jepa_is_ws_b(bytes[q]) { q += 1 }
+                if q > p && q < n
+                    && (bytes[q] == 33u8 || bytes[q] == 63u8
+                        || bytes[q] == 62u8 || bytes[q] == 126u8
+                        || bytes[q] == 38u8) {
+                    op = str_slice(s, q, q + 1)
+                    p = q + 1
+                } else { matched = false }
+            }
+            if matched && try_depth == 0 {
+                // \s+@([NKSJ])
+                let q = p
+                while q < n && jepa_is_ws_b(bytes[q]) { q += 1 }
+                if q > p && q + 1 < n && bytes[q] == 64u8
+                    && (bytes[q + 1] == 78u8 || bytes[q + 1] == 75u8
+                        || bytes[q + 1] == 83u8 || bytes[q + 1] == 74u8) {
+                    depth = str_slice(s, q + 1, q + 2)
+                    p = q + 2
+                } else { matched = false }
+            }
+            if !matched { continue }
+            // (?:\s*\[(.*)\])?$  or end
+            let q = p
+            while q < n && jepa_is_ws_b(bytes[q]) { q += 1 }
+            let has_frame = false
+            let frame_raw = ""
+            if q == n {
+                has_frame = false
+            } else if bytes[q] == 91u8 && n > q + 1
+                && bytes[n - 1] == 93u8 {
+                has_frame = true
+                frame_raw = str_slice(s, q + 1, n - 1)
+            } else {
+                continue
+            }
+            // matched the regex; oracle semantic checks in order
+            let head_idx = index_of_str(jepa_heads(), head.clone())
+            if head_idx < 0 {
+                return jepa_line_fail(
+                    "line $lineno: unknown head $head")
+            }
+            if !has_frame && head != "END" && head != "ELSE" {
+                return jepa_line_fail("line $lineno: missing frame")
+            }
+            if has_frame && (head == "END" || head == "ELSE") {
+                return jepa_line_fail(
+                    "line $lineno: $head takes no frame")
+            }
+            if has_frame && trim_str(frame_raw.clone()) == "" {
+                return jepa_line_fail("line $lineno: empty frame")
+            }
+            if contains_sub(frame_raw.clone(), "[")
+                || contains_sub(frame_raw.clone(), "]") {
+                return jepa_line_fail(
+                    "line $lineno: nested frame not allowed in v0.1")
+            }
+            return JepaLine { ok: true, err: "", head_idx: head_idx,
+                op: op, depth: depth, frame: trim_str(frame_raw) }
+        }
+    }
+    jepa_line_fail("line $lineno: bad form: $s")
+}
+// parse(text).lines[0]: split lines, skip blank/#, first real line
+// decides; later lines are still parsed by the oracle, so a bad
+// later line also fails (checked here, result discarded).
+pub fn jepa_parse_line(text: str) -> JepaLine {
+    if text.len() > 100000 {
+        return jepa_line_fail("jepa: line exceeds 100000 chars (cap)")
+    }
+    let raw_lines = split_lines_keep(text)
+    let first = jepa_line_fail("empty program")
+    let found = false
+    for i in 0..raw_lines.len() {
+        let s = trim_str(raw_lines[i].clone())
+        if s == "" || starts_with_at(s.clone(), 0, "#") { continue }
+        let parsed = jepa_parse_one(s, i + 1)
+        if !parsed.ok { return parsed }
+        if !found { first = parsed; found = true }
+    }
+    if !found { return jepa_line_fail("empty program") }
+    first
+}
+pub fn split_lines_keep(text: str) -> Vec<str> {
+    // split on \n, stripping a trailing \r per line (split(/\r?\n/))
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == 10u8 {
+            let end = i
+            if end > start && text.byte(end - 1) == 13u8 { end -= 1 }
+            out.push(str_slice(text, start, end))
+            start = i + 1
+        }
+    }
+    let end = text.len()
+    if end > start && text.byte(end - 1) == 13u8 {
+        // final \r is not stripped by split(/\r?\n/) unless before \n;
+        // keep it (trim removes it later)
+    }
+    out.push(str_slice(text, start, end))
+    out
+}
+
+// ---- features (lineFeatures) ----
+pub fn jepa_hash(s: str) -> u64 {
+    // FNV-1a 32-bit over codepoints; inputs here are ASCII
+    let h: u64 = 2166136261
+    let bytes = std.bytes.of_str(s)
+    for b in bytes {
+        h = h ^ b.to_u64()
+        h = (h * 16777619) & 4294967295
+    }
+    h
+}
+pub struct JepaFeat { ok: bool, err: str, feats: Vec<u64> }
+pub fn jepa_line_features(line: str) -> JepaFeat {
+    let parsed = jepa_parse_line(line)
+    if !parsed.ok {
+        return JepaFeat { ok: false, err: parsed.err, feats: [] }
+    }
+    let h = parsed.head_idx.to_u64()
+    let feats: Vec<u64> = [h, h, h]
+    if parsed.op != "" {
+        feats.push(32 + jepa_hash("op${parsed.op}") % 16)
+    }
+    if parsed.depth != "" {
+        feats.push(48 + jepa_hash("depth${parsed.depth}") % 8)
+    }
+    // frame.toLowerCase().match(/[a-z][a-z-]*/g)
+    let low = lower_str(parsed.frame)
+    let bytes = std.bytes.of_str(low)
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b >= 97u8 && b <= 122u8 {
+            let start = i
+            i += 1
+            while i < bytes.len()
+                && ((bytes[i] >= 97u8 && bytes[i] <= 122u8)
+                    || bytes[i] == 45u8) {
+                i += 1
+            }
+            let w = str_slice(low, start, i)
+            feats.push(64 + jepa_hash(w) % 448)
+        } else {
+            i += 1
+        }
+    }
+    JepaFeat { ok: true, err: "", feats: feats }
+}
+pub struct JepaLines { ok: bool, err: str, lines: Vec<str> }
+pub fn jepa_str_lines(v: JVal, what: str, cap: u64) -> JepaLines {
+    if !jis_arr(v.clone()) {
+        return JepaLines { ok: false,
+            err: "jepa: $what must be an array of lines", lines: [] }
+    }
+    let items = jas_arr(v)
+    if items.len() > cap {
+        return JepaLines { ok: false,
+            err: "jepa: $what exceeds $cap lines (cap)", lines: [] }
+    }
+    let out: Vec<str> = []
+    for it in items {
+        if !jis_str(it.clone()) {
+            return JepaLines { ok: false,
+                err: "jepa: $what must be an array of lines",
+                lines: [] }
+        }
+        out.push(jas_str(it))
+    }
+    JepaLines { ok: true, err: "", lines: out }
+}
+pub struct JepaFeatList { ok: bool, err: str, feats: Vec<Vec<u64>> }
+pub fn jepa_feats_of(lines: Vec<str>) -> JepaFeatList {
+    let out: Vec<Vec<u64>> = []
+    for line in lines {
+        let f = jepa_line_features(line)
+        if !f.ok {
+            return JepaFeatList { ok: false, err: f.err, feats: [] }
+        }
+        out.push(f.feats)
+    }
+    JepaFeatList { ok: true, err: "", feats: out }
+}
+
+// ---- mulberry32 RNG (jepa.mjs rng) ----
+pub struct JepaRng { a: u64 }
+pub fn jepa_rng_next(mut r: JepaRng) -> f64 {
+    r.a = (r.a + 0x6D2B79F5) & 4294967295
+    let a = r.a
+    let t = ((a ^ (a >> 15)) * (1 | a)) & 4294967295
+    let t2 = ((t + (((t ^ (t >> 7)) * (61 | t)) & 4294967295))
+        & 4294967295) ^ t
+    ((t2 ^ (t2 >> 14)).to_f64()) / 4294967296.0
+}
+
+// ---- weights ----
+pub struct JepaW {
+    ok: bool, err: str, dim: u64,
+    e: Vec<Vec<f64>>, eema: Vec<Vec<f64>>, p: Vec<Vec<f64>>,
+    b: Vec<f64>,
+}
+pub fn jepa_w_fail(msg: str) -> JepaW {
+    JepaW { ok: false, err: msg.clone(), dim: 0, e: [], eema: [], p: [],
+        b: [] }
+}
+pub struct JepaMat { ok: bool, err: str, m: Vec<Vec<f64>> }
+pub fn jepa_parse_mat(v: JVal, rows: u64, cols: u64,
+                      what: str) -> JepaMat {
+    if !jis_arr(v.clone()) || jas_arr(v.clone()).len() != rows {
+        return JepaMat { ok: false,
+            err: "jepa: weights.$what must be $rows rows", m: [] }
+    }
+    let out: Vec<Vec<f64>> = []
+    for row_v in jas_arr(v) {
+        if !jis_arr(row_v.clone())
+            || jas_arr(row_v.clone()).len() != cols {
+            return JepaMat { ok: false,
+                err: "jepa: weights.$what rows must have $cols numbers",
+                m: [] }
+        }
+        let row: Vec<f64> = []
+        for cell in jas_arr(row_v) {
+            if !jepa_is_num(cell.clone())
+                || !std.f64.is_finite(jas_f64(cell.clone())) {
+                return JepaMat { ok: false,
+                    err: "jepa: weights.$what must be finite numbers",
+                    m: [] }
+            }
+            row.push(jas_f64(cell))
+        }
+        out.push(row)
+    }
+    JepaMat { ok: true, err: "", m: out }
+}
+pub fn jepa_parse_weights(v: JVal) -> JepaW {
+    if !jis_obj(v.clone()) {
+        return jepa_w_fail("jepa: weights must be an object")
+    }
+    let dim_v = jget(v.clone(), "dim")
+    if !jepa_is_int_num(dim_v.clone()) {
+        return jepa_w_fail("jepa: weights.dim must be an integer 1..128")
+    }
+    let dim_i = jepa_int_val(dim_v)
+    if dim_i < 1 || dim_i > 128 {
+        return jepa_w_fail("jepa: weights.dim must be an integer 1..128")
+    }
+    let dim = dim_i.to_u64()
+    let e = jepa_parse_mat(jget(v.clone(), "E"), 512, dim, "E")
+    if !e.ok { return jepa_w_fail(e.err) }
+    let eema = jepa_parse_mat(jget(v.clone(), "Eema"), 512, dim, "Eema")
+    if !eema.ok { return jepa_w_fail(eema.err) }
+    let p = jepa_parse_mat(jget(v.clone(), "P"), dim, dim, "P")
+    if !p.ok { return jepa_w_fail(p.err) }
+    let b_v = jget(v, "b")
+    if !jis_arr(b_v.clone()) || jas_arr(b_v.clone()).len() != dim {
+        return jepa_w_fail("jepa: weights.b must have $dim numbers")
+    }
+    let b: Vec<f64> = []
+    for cell in jas_arr(b_v) {
+        if !jepa_is_num(cell.clone())
+            || !std.f64.is_finite(jas_f64(cell.clone())) {
+            return jepa_w_fail("jepa: weights.b must be finite numbers")
+        }
+        b.push(jas_f64(cell))
+    }
+    JepaW { ok: true, err: "", dim: dim, e: e.m, eema: eema.m,
+        p: p.m, b: b }
+}
+pub fn jepa_weights_json(w: JepaW) -> JVal {
+    jobj([
+        jp("dim", jint(w.dim.to_i64())),
+        jp("E", jepa_mat_json(w.e)),
+        jp("Eema", jepa_mat_json(w.eema)),
+        jp("P", jepa_mat_json(w.p)),
+        jp("b", jepa_vec_json(w.b)),
+    ])
+}
+pub fn jepa_create_weights(dim: u64, seed: u64) -> JepaW {
+    let rng = JepaRng { a: seed }
+    let e: Vec<Vec<f64>> = []
+    for f in 0..512 {
+        let row: Vec<f64> = []
+        for d in 0..dim {
+            row.push((jepa_rng_next(mut rng) - 0.5) * 1.0)
+        }
+        e.push(row)
+    }
+    let eema: Vec<Vec<f64>> = []
+    for row in e { eema.push(row.clone()) }
+    let p: Vec<Vec<f64>> = []
+    for i in 0..dim {
+        let row: Vec<f64> = []
+        for j in 0..dim {
+            let base = if i == j { 0.9 } else { 0.0 }
+            row.push(base + (jepa_rng_next(mut rng) - 0.5) * 0.05)
+        }
+        p.push(row)
+    }
+    JepaW { ok: true, err: "", dim: dim, e: e, eema: eema, p: p,
+        b: jepa_zeros(dim) }
+}
+
+// ---- encode / predict / energy ----
+pub fn jepa_encode_feats(feats_list: Vec<Vec<u64>>,
+                         table: Vec<Vec<f64>>, dim: u64) -> Vec<f64> {
+    let out = jepa_zeros(dim)
+    let n = feats_list.len()
+    for i in 0..n {
+        // lineWeights: (1/len + (last ? 1 : 0)) / 2
+        let last = if i == n - 1 { 1.0 } else { 0.0 }
+        let w = (1.0 / n.to_f64() + last) / 2.0
+        let feats = feats_list[i].clone()
+        let emb = jepa_zeros(dim)
+        for f in feats {
+            for d in 0..dim {
+                emb[d] = emb[d] + table[f][d] / feats.len().to_f64()
+            }
+        }
+        for d in 0..dim { out[d] = out[d] + w * emb[d] }
+    }
+    out
+}
+pub fn jepa_predict(w: JepaW, s: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..w.dim {
+        let acc: f64 = 0.0
+        for j in 0..w.dim { acc = acc + w.p[i][j] * s[j] }
+        out.push(w.b[i] + acc)
+    }
+    out
+}
+pub fn jepa_energy_feats(w: JepaW, context: Vec<Vec<u64>>,
+                         target: Vec<u64>) -> f64 {
+    let pred = jepa_predict(w.clone(),
+        jepa_encode_feats(context, w.e.clone(), w.dim))
+    let tgt = jepa_encode_feats([target.clone()], w.eema.clone(), w.dim)
+    let acc: f64 = 0.0
+    for d in 0..w.dim {
+        let diff = pred[d] - tgt[d]
+        acc = acc + diff * diff
+    }
+    acc / w.dim.to_f64()
+}
+
+// ---- V8 TimSort with random comparator (train shuffle) ----
+// Port of the algorithm Node/V8 Array.prototype.sort runs, as
+// validated against the oracle runtime: Java-style TimSort, but
+// gallopLeft's comparator sign is negated (V8 calls
+// compare(element, key) there). The comparator ignores its
+// arguments (returns rng()-0.5), so only the sign sequence and
+// the positions matter here.
+pub struct JepaSort {
+    a: Vec<u64>, tmp: Vec<u64>,
+    run_base: Vec<i64>, run_len: Vec<i64>,
+    min_gallop: i64, rng: JepaRng,
+}
+pub fn jepa_sort_cmp(mut s: JepaSort) -> i64 {
+    let r = jepa_rng_next(mut s.rng)
+    if r < 0.5 { return -1 }
+    if r > 0.5 { return 1 }
+    0
+}
+pub fn jepa_sort_reverse(mut s: JepaSort, lo_in: i64, hi_in: i64) {
+    let lo = lo_in
+    let hi = hi_in - 1
+    while lo < hi {
+        let t = s.a[lo.to_u64()]
+        s.a[lo.to_u64()] = s.a[hi.to_u64()]
+        s.a[hi.to_u64()] = t
+        lo += 1
+        hi -= 1
+    }
+}
+pub fn jepa_sort_count_run(mut s: JepaSort, lo: i64, hi: i64) -> i64 {
+    let run_hi = lo + 1
+    if run_hi == hi { return 1 }
+    if jepa_sort_cmp(mut s) < 0 {
+        run_hi += 1
+        while run_hi < hi && jepa_sort_cmp(mut s) < 0 { run_hi += 1 }
+        jepa_sort_reverse(mut s, lo, run_hi)
+    } else {
+        run_hi += 1
+        while run_hi < hi && jepa_sort_cmp(mut s) >= 0 { run_hi += 1 }
+    }
+    run_hi - lo
+}
+pub fn jepa_sort_binary_insertion(mut s: JepaSort, lo: i64, hi: i64,
+                                  start_in: i64) {
+    let start = start_in
+    if start == lo { start += 1 }
+    while start < hi {
+        let pivot = s.a[start.to_u64()]
+        let left = lo
+        let right = start
+        while left < right {
+            let mid = (left + right) / 2
+            if jepa_sort_cmp(mut s) < 0 { right = mid }
+            else { left = mid + 1 }
+        }
+        let i = start
+        while i > left {
+            s.a[i.to_u64()] = s.a[(i - 1).to_u64()]
+            i -= 1
+        }
+        s.a[left.to_u64()] = pivot
+        start += 1
+    }
+}
+// gallopLeft: comparator sign negated vs Java (V8 argument order)
+pub fn jepa_sort_gallop_left(mut s: JepaSort, len: i64,
+                             hint: i64) -> i64 {
+    let last_ofs: i64 = 0
+    let ofs: i64 = 1
+    if -jepa_sort_cmp(mut s) > 0 {
+        let max_ofs = len - hint
+        while ofs < max_ofs && -jepa_sort_cmp(mut s) > 0 {
+            last_ofs = ofs
+            ofs = (ofs << 1) + 1
+            if ofs <= 0 { ofs = max_ofs }
+        }
+        if ofs > max_ofs { ofs = max_ofs }
+        last_ofs += hint
+        ofs += hint
+    } else {
+        let max_ofs = hint + 1
+        while ofs < max_ofs && -jepa_sort_cmp(mut s) <= 0 {
+            last_ofs = ofs
+            ofs = (ofs << 1) + 1
+            if ofs <= 0 { ofs = max_ofs }
+        }
+        if ofs > max_ofs { ofs = max_ofs }
+        let t = last_ofs
+        last_ofs = hint - ofs
+        ofs = hint - t
+    }
+    last_ofs += 1
+    while last_ofs < ofs {
+        let m = last_ofs + (ofs - last_ofs) / 2
+        if -jepa_sort_cmp(mut s) > 0 { last_ofs = m + 1 }
+        else { ofs = m }
+    }
+    ofs
+}
+pub fn jepa_sort_gallop_right(mut s: JepaSort, len: i64,
+                              hint: i64) -> i64 {
+    let last_ofs: i64 = 0
+    let ofs: i64 = 1
+    if jepa_sort_cmp(mut s) < 0 {
+        let max_ofs = hint + 1
+        while ofs < max_ofs && jepa_sort_cmp(mut s) < 0 {
+            last_ofs = ofs
+            ofs = (ofs << 1) + 1
+            if ofs <= 0 { ofs = max_ofs }
+        }
+        if ofs > max_ofs { ofs = max_ofs }
+        let t = last_ofs
+        last_ofs = hint - ofs
+        ofs = hint - t
+    } else {
+        let max_ofs = len - hint
+        while ofs < max_ofs && jepa_sort_cmp(mut s) >= 0 {
+            last_ofs = ofs
+            ofs = (ofs << 1) + 1
+            if ofs <= 0 { ofs = max_ofs }
+        }
+        if ofs > max_ofs { ofs = max_ofs }
+        last_ofs += hint
+        ofs += hint
+    }
+    last_ofs += 1
+    while last_ofs < ofs {
+        let m = last_ofs + (ofs - last_ofs) / 2
+        if jepa_sort_cmp(mut s) < 0 { ofs = m }
+        else { last_ofs = m + 1 }
+    }
+    ofs
+}
+pub fn jepa_sort_merge_lo(mut s: JepaSort, base1: i64, len1_in: i64,
+                          base2: i64, len2_in: i64) {
+    let len1 = len1_in
+    let len2 = len2_in
+    for i in 0..len1.to_u64() {
+        s.tmp[i] = s.a[(base1 + i.to_i64()).to_u64()]
+    }
+    let cursor1: i64 = 0
+    let cursor2 = base2
+    let dest = base1
+    s.a[dest.to_u64()] = s.a[cursor2.to_u64()]
+    dest += 1
+    cursor2 += 1
+    len2 -= 1
+    if len2 == 0 {
+        for i in 0..len1.to_u64() {
+            s.a[(dest + i.to_i64()).to_u64()] =
+                s.tmp[(cursor1 + i.to_i64()).to_u64()]
+        }
+        return
+    }
+    if len1 == 1 {
+        for i in 0..len2.to_u64() {
+            s.a[(dest + i.to_i64()).to_u64()] =
+                s.a[(cursor2 + i.to_i64()).to_u64()]
+        }
+        s.a[(dest + len2).to_u64()] = s.tmp[cursor1.to_u64()]
+        return
+    }
+    let done = false
+    while !done {
+        let count1: i64 = 0
+        let count2: i64 = 0
+        let inner_done = false
+        while !inner_done {
+            if jepa_sort_cmp(mut s) < 0 {
+                s.a[dest.to_u64()] = s.a[cursor2.to_u64()]
+                dest += 1
+                cursor2 += 1
+                count2 += 1
+                count1 = 0
+                len2 -= 1
+                if len2 == 0 { inner_done = true; done = true }
+            } else {
+                s.a[dest.to_u64()] = s.tmp[cursor1.to_u64()]
+                dest += 1
+                cursor1 += 1
+                count1 += 1
+                count2 = 0
+                len1 -= 1
+                if len1 == 1 { inner_done = true; done = true }
+            }
+            if !inner_done && (count1 | count2) >= s.min_gallop {
+                inner_done = true
+            }
+        }
+        if done { break }
+        let gallop_done = false
+        while !gallop_done {
+            count1 = jepa_sort_gallop_right(mut s, len1, 0)
+            if count1 != 0 {
+                for i in 0..count1.to_u64() {
+                    s.a[(dest + i.to_i64()).to_u64()] =
+                        s.tmp[(cursor1 + i.to_i64()).to_u64()]
+                }
+                dest += count1
+                cursor1 += count1
+                len1 -= count1
+                if len1 <= 1 { gallop_done = true; done = true }
+            }
+            if !done {
+                s.a[dest.to_u64()] = s.a[cursor2.to_u64()]
+                dest += 1
+                cursor2 += 1
+                len2 -= 1
+                if len2 == 0 { gallop_done = true; done = true }
+            }
+            if !done {
+                count2 = jepa_sort_gallop_left(mut s, len2, 0)
+                if count2 != 0 {
+                    for i in 0..count2.to_u64() {
+                        s.a[(dest + i.to_i64()).to_u64()] =
+                            s.a[(cursor2 + i.to_i64()).to_u64()]
+                    }
+                    dest += count2
+                    cursor2 += count2
+                    len2 -= count2
+                    if len2 == 0 { gallop_done = true; done = true }
+                }
+            }
+            if !done {
+                s.a[dest.to_u64()] = s.tmp[cursor1.to_u64()]
+                dest += 1
+                cursor1 += 1
+                len1 -= 1
+                if len1 == 1 { gallop_done = true; done = true }
+            }
+            if !done {
+                s.min_gallop -= 1
+                if count1 < 7 && count2 < 7 { gallop_done = true }
+            }
+        }
+        if done { break }
+        if s.min_gallop < 0 { s.min_gallop = 0 }
+        s.min_gallop += 2
+    }
+    if len1 == 1 {
+        for i in 0..len2.to_u64() {
+            s.a[(dest + i.to_i64()).to_u64()] =
+                s.a[(cursor2 + i.to_i64()).to_u64()]
+        }
+        s.a[(dest + len2).to_u64()] = s.tmp[cursor1.to_u64()]
+    } else if len1 > 1 {
+        for i in 0..len1.to_u64() {
+            s.a[(dest + i.to_i64()).to_u64()] =
+                s.tmp[(cursor1 + i.to_i64()).to_u64()]
+        }
+    }
+    // len1 == 0: inconsistent comparator consumed the run; V8
+    // finishes without copying (validated vs Node).
+}
+pub fn jepa_sort_merge_hi(mut s: JepaSort, base1: i64, len1_in: i64,
+                          base2: i64, len2_in: i64) {
+    let len1 = len1_in
+    let len2 = len2_in
+    for i in 0..len2.to_u64() {
+        s.tmp[i] = s.a[(base2 + i.to_i64()).to_u64()]
+    }
+    let cursor1 = base1 + len1 - 1
+    let cursor2 = len2 - 1
+    let dest = base2 + len2 - 1
+    s.a[dest.to_u64()] = s.a[cursor1.to_u64()]
+    dest -= 1
+    cursor1 -= 1
+    len1 -= 1
+    if len1 == 0 {
+        for i in 0..len2.to_u64() {
+            s.a[(dest - len2 + 1 + i.to_i64()).to_u64()] = s.tmp[i]
+        }
+        return
+    }
+    if len2 == 1 {
+        dest -= len1
+        cursor1 -= len1
+        let i = len1 - 1
+        while i >= 0 {
+            s.a[(dest + 1 + i).to_u64()] =
+                s.a[(cursor1 + 1 + i).to_u64()]
+            i -= 1
+        }
+        s.a[dest.to_u64()] = s.tmp[cursor2.to_u64()]
+        return
+    }
+    let done = false
+    while !done {
+        let count1: i64 = 0
+        let count2: i64 = 0
+        let inner_done = false
+        while !inner_done {
+            if jepa_sort_cmp(mut s) < 0 {
+                s.a[dest.to_u64()] = s.a[cursor1.to_u64()]
+                dest -= 1
+                cursor1 -= 1
+                count1 += 1
+                count2 = 0
+                len1 -= 1
+                if len1 == 0 { inner_done = true; done = true }
+            } else {
+                s.a[dest.to_u64()] = s.tmp[cursor2.to_u64()]
+                dest -= 1
+                cursor2 -= 1
+                count2 += 1
+                count1 = 0
+                len2 -= 1
+                if len2 == 1 { inner_done = true; done = true }
+            }
+            if !inner_done && (count1 | count2) >= s.min_gallop {
+                inner_done = true
+            }
+        }
+        if done { break }
+        let gallop_done = false
+        while !gallop_done {
+            count1 = len1
+                - jepa_sort_gallop_right(mut s, len1, len1 - 1)
+            if count1 != 0 {
+                dest -= count1
+                cursor1 -= count1
+                len1 -= count1
+                let i = count1 - 1
+                while i >= 0 {
+                    s.a[(dest + 1 + i).to_u64()] =
+                        s.a[(cursor1 + 1 + i).to_u64()]
+                    i -= 1
+                }
+                if len1 == 0 { gallop_done = true; done = true }
+            }
+            if !done {
+                s.a[dest.to_u64()] = s.tmp[cursor2.to_u64()]
+                dest -= 1
+                cursor2 -= 1
+                len2 -= 1
+                if len2 == 1 { gallop_done = true; done = true }
+            }
+            if !done {
+                count2 = len2
+                    - jepa_sort_gallop_left(mut s, len2, len2 - 1)
+                if count2 != 0 {
+                    dest -= count2
+                    cursor2 -= count2
+                    len2 -= count2
+                    let i = count2 - 1
+                    while i >= 0 {
+                        s.a[(dest + 1 + i).to_u64()] =
+                            s.tmp[(cursor2 + 1 + i).to_u64()]
+                        i -= 1
+                    }
+                    if len2 <= 1 { gallop_done = true; done = true }
+                }
+            }
+            if !done {
+                s.a[dest.to_u64()] = s.a[cursor1.to_u64()]
+                dest -= 1
+                cursor1 -= 1
+                len1 -= 1
+                if len1 == 0 { gallop_done = true; done = true }
+            }
+            if !done {
+                s.min_gallop -= 1
+                if count1 < 7 && count2 < 7 { gallop_done = true }
+            }
+        }
+        if done { break }
+        if s.min_gallop < 0 { s.min_gallop = 0 }
+        s.min_gallop += 2
+    }
+    if len2 == 1 {
+        dest -= len1
+        cursor1 -= len1
+        let i = len1 - 1
+        while i >= 0 {
+            s.a[(dest + 1 + i).to_u64()] =
+                s.a[(cursor1 + 1 + i).to_u64()]
+            i -= 1
+        }
+        s.a[dest.to_u64()] = s.tmp[cursor2.to_u64()]
+    } else if len2 > 1 {
+        for i in 0..len2.to_u64() {
+            s.a[(dest - len2 + 1 + i.to_i64()).to_u64()] = s.tmp[i]
+        }
+    }
+    // len2 == 0: see merge_lo note.
+}
+pub fn jepa_sort_merge_at(mut s: JepaSort, i: i64) {
+    let base1 = s.run_base[i.to_u64()]
+    let len1 = s.run_len[i.to_u64()]
+    let base2 = s.run_base[(i + 1).to_u64()]
+    let len2 = s.run_len[(i + 1).to_u64()]
+    s.run_len[i.to_u64()] = len1 + len2
+    if i == s.run_base.len().to_i64() - 3 {
+        s.run_base[(i + 1).to_u64()] = s.run_base[(i + 2).to_u64()]
+        s.run_len[(i + 1).to_u64()] = s.run_len[(i + 2).to_u64()]
+    }
+    s.run_base.pop() ?? 0
+    s.run_len.pop() ?? 0
+    let k = jepa_sort_gallop_right(mut s, len1, 0)
+    base1 += k
+    len1 -= k
+    if len1 == 0 { return }
+    len2 = jepa_sort_gallop_left(mut s, len2, len2 - 1)
+    if len2 == 0 { return }
+    if len1 <= len2 {
+        jepa_sort_merge_lo(mut s, base1, len1, base2, len2)
+    } else {
+        jepa_sort_merge_hi(mut s, base1, len1, base2, len2)
+    }
+}
+pub fn jepa_sort_merge_collapse(mut s: JepaSort) {
+    while s.run_base.len() > 1 {
+        let n = s.run_base.len().to_i64() - 2
+        if n > 0 && s.run_len[(n - 1).to_u64()]
+            <= s.run_len[n.to_u64()] + s.run_len[(n + 1).to_u64()] {
+            if s.run_len[(n - 1).to_u64()]
+                < s.run_len[(n + 1).to_u64()] {
+                n -= 1
+            }
+            jepa_sort_merge_at(mut s, n)
+        } else if s.run_len[n.to_u64()]
+            <= s.run_len[(n + 1).to_u64()] {
+            jepa_sort_merge_at(mut s, n)
+        } else {
+            break
+        }
+    }
+}
+pub fn jepa_sort_merge_force(mut s: JepaSort) {
+    while s.run_base.len() > 1 {
+        let n = s.run_base.len().to_i64() - 2
+        if n > 0 && s.run_len[(n - 1).to_u64()]
+            < s.run_len[(n + 1).to_u64()] {
+            n -= 1
+        }
+        jepa_sort_merge_at(mut s, n)
+    }
+}
+// idx.sort(() => rng() - 0.5) exactly as V8 runs it.
+pub fn jepa_shuffle_idx(n: u64, mut rng: JepaRng) -> Vec<u64> {
+    let a: Vec<u64> = []
+    for i in 0..n { a.push(i) }
+    if n < 2 { return a }
+    let min_run = n.to_i64()
+    let r: i64 = 0
+    while min_run >= 64 {
+        r = r | (min_run & 1)
+        min_run = min_run >> 1
+    }
+    min_run += r
+    let tmp: Vec<u64> = []
+    for i in 0..(n / 2 + 1) { tmp.push(0) }
+    let s = JepaSort { a: a, tmp: tmp, run_base: [], run_len: [],
+        min_gallop: 7, rng: JepaRng { a: rng.a } }
+    let lo: i64 = 0
+    let remaining = n.to_i64()
+    let first = true
+    while first || remaining != 0 {
+        first = false
+        let run_length = jepa_sort_count_run(mut s, lo, n.to_i64())
+        if run_length < min_run {
+            let force = if remaining <= min_run {
+                remaining
+            } else { min_run }
+            jepa_sort_binary_insertion(mut s, lo, lo + force,
+                lo + run_length)
+            run_length = force
+        }
+        s.run_base.push(lo)
+        s.run_len.push(run_length)
+        jepa_sort_merge_collapse(mut s)
+        lo += run_length
+        remaining -= run_length
+    }
+    jepa_sort_merge_force(mut s)
+    rng.a = s.rng.a
+    s.a
+}
+
+// ---- train (trainStep/train, EMA target, variance hinge) ----
+pub struct JepaPairF {
+    context: Vec<Vec<u64>>, target: Vec<u64>,
+}
+pub struct JepaTrainOut {
+    ok: bool, err: str, first_loss: f64, final_loss: f64,
+    mean_std: f64, w: JepaW,
+}
+pub fn jepa_train(mut w: JepaW, pairs: Vec<JepaPairF>, epochs: u64,
+                  lr: f64, batch_size: u64, seed: u64,
+                  ema: f64) -> JepaTrainOut {
+    let dim = w.dim
+    let rng = JepaRng { a: seed }
+    let first_loss: f64 = 0.0
+    let have_first = false
+    let final_loss: f64 = 0.0
+    let mean_std: f64 = 0.0
+    for ep in 0..epochs {
+        let idx = jepa_shuffle_idx(pairs.len(), mut rng)
+        let sum: f64 = 0.0
+        let nb: u64 = 0
+        let start: u64 = 0
+        while start < idx.len() {
+            let end = start + batch_size
+            if end > idx.len() { end = idx.len() }
+            // one trainStep over batch idx[start..end]
+            let batch: Vec<JepaPairF> = []
+            for k in start..end { batch.push(pairs[idx[k]].clone()) }
+            let bsz = batch.len()
+            let s_list: Vec<Vec<f64>> = []
+            let preds: Vec<Vec<f64>> = []
+            let targets: Vec<Vec<f64>> = []
+            for pair in batch {
+                let s = jepa_encode_feats(pair.context.clone(),
+                    w.e.clone(), dim)
+                s_list.push(s.clone())
+                preds.push(jepa_predict(w.clone(), s))
+                targets.push(jepa_encode_feats([pair.target.clone()],
+                    w.eema.clone(), dim))
+            }
+            let loss: f64 = 0.0
+            let d_pred: Vec<Vec<f64>> = []
+            let bdim = bsz.to_f64() * dim.to_f64()
+            for i in 0..bsz {
+                let row: Vec<f64> = []
+                for d in 0..dim {
+                    let diff = preds[i][d] - targets[i][d]
+                    loss = loss + diff * diff / bdim
+                    row.push(2.0 * diff / bdim)
+                }
+                d_pred.push(row)
+            }
+            // anti-collapse variance hinge (lambda 0.2, gamma 0.3)
+            let mean = jepa_zeros(dim)
+            for s in s_list {
+                for d in 0..dim {
+                    mean[d] = mean[d] + s[d] / bsz.to_f64()
+                }
+            }
+            let stdv = jepa_zeros(dim)
+            for s in s_list {
+                for d in 0..dim {
+                    let diff = s[d] - mean[d]
+                    stdv[d] = stdv[d] + diff * diff / bsz.to_f64()
+                }
+            }
+            for d in 0..dim {
+                stdv[d] = std.f64.sqrt(stdv[d] + 1e-8)
+                if stdv[d] < 0.3 {
+                    loss = loss + 0.2 * (0.3 - stdv[d]) / dim.to_f64()
+                }
+            }
+            let d_s: Vec<Vec<f64>> = []
+            for i in 0..bsz {
+                let row: Vec<f64> = []
+                for d in 0..dim {
+                    let g: f64 = 0.0
+                    for r in 0..dim {
+                        g = g + w.p[r][d] * d_pred[i][r]
+                    }
+                    if stdv[d] < 0.3 {
+                        g = g - 0.2 * (s_list[i][d] - mean[d])
+                            / (bsz.to_f64() * stdv[d] * dim.to_f64())
+                    }
+                    row.push(g)
+                }
+                d_s.push(row)
+            }
+            for r in 0..dim {
+                let gb: f64 = 0.0
+                for i in 0..bsz {
+                    gb = gb + d_pred[i][r]
+                    for d in 0..dim {
+                        w.p[r][d] = w.p[r][d]
+                            - lr * d_pred[i][r] * s_list[i][d]
+                    }
+                }
+                w.b[r] = w.b[r] - lr * gb
+            }
+            for i in 0..bsz {
+                let context = batch[i].context.clone()
+                let n = context.len()
+                for li in 0..n {
+                    let last = if li == n - 1 { 1.0 } else { 0.0 }
+                    let lw = (1.0 / n.to_f64() + last) / 2.0
+                    let feats = context[li].clone()
+                    for f in feats {
+                        for d in 0..dim {
+                            w.e[f][d] = w.e[f][d]
+                                - lr * d_s[i][d] * lw
+                                    / feats.len().to_f64()
+                        }
+                    }
+                }
+            }
+            for f in 0..512 {
+                for d in 0..dim {
+                    w.eema[f][d] = ema * w.eema[f][d]
+                        + (1.0 - ema) * w.e[f][d]
+                }
+            }
+            let std_sum: f64 = 0.0
+            for d in 0..dim { std_sum = std_sum + stdv[d] }
+            mean_std = std_sum / dim.to_f64()
+            sum = sum + loss
+            nb += 1
+            start = end
+        }
+        if !have_first {
+            first_loss = sum / nb.to_f64()
+            have_first = true
+        }
+        final_loss = sum / nb.to_f64()
+    }
+    JepaTrainOut { ok: true, err: "", first_loss: first_loss,
+        final_loss: final_loss, mean_std: mean_std, w: w.clone() }
+}
+
+// ---- generate / pairs ----
+pub fn jepa_generate(n: u64, seed: u64) -> Vec<Vec<str>> {
+    let rng = JepaRng { a: seed }
+    let domains = ["code", "math", "os", "memory", "research",
+        "data", "security", "planning"]
+    let tools = ["compile", "calculate", "inspect", "recall",
+        "search", "count", "audit", "schedule"]
+    let out: Vec<Vec<str>> = []
+    for i in 0..n {
+        let pick = std.f64.to_u64(
+            std.f64.floor(jepa_rng_next(mut rng) * 8.0))
+        let d = domains[pick].clone()
+        let t = tools[pick].clone()
+        out.push([
+            "ASL [creator: $d task]",
+            "GOAL [finish $d work]",
+            "JSD ! [evidence over surface]",
+            "HOLD [delete, spend, send]",
+            "ACT [$t: $d]",
+            "VERIFY ? [same answer]",
+            "REMEMBER [result: $d]",
+            "REPORT [ledger, proof]",
+        ])
+    }
+    out
+}
+
+// ---- rank (stable ascending by energy, JS sort tie order) ----
+pub struct JepaRank { candidate: str, index: u64, energy: f64 }
+pub fn jepa_rank_sort(items: Vec<JepaRank>) -> Vec<JepaRank> {
+    // stable merge sort
+    if items.len() < 2 { return items.clone() }
+    let mid = items.len() / 2
+    let left_in: Vec<JepaRank> = []
+    let right_in: Vec<JepaRank> = []
+    for i in 0..mid { left_in.push(items[i].clone()) }
+    for i in mid..items.len() { right_in.push(items[i].clone()) }
+    let left = jepa_rank_sort(left_in)
+    let right = jepa_rank_sort(right_in)
+    let out: Vec<JepaRank> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < left.len() && j < right.len() {
+        if right[j].energy < left[i].energy {
+            out.push(right[j].clone())
+            j += 1
+        } else {
+            out.push(left[i].clone())
+            i += 1
+        }
+    }
+    while i < left.len() { out.push(left[i].clone()); i += 1 }
+    while j < right.len() { out.push(right[j].clone()); j += 1 }
+    out
+}
+
+// ---- jepa_cmd dispatch ----
+pub fn jepa_cmd(arg: JVal) -> JVal {
+    if !jis_obj(arg.clone()) {
+        return jepa_err("jepa: arg must be an object")
+    }
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op == "features" {
+        let line_v = jget(arg.clone(), "line")
+        if !jis_str(line_v.clone()) {
+            return jepa_err("jepa: line must be a string")
+        }
+        let f = jepa_line_features(jas_str(line_v))
+        if !f.ok { return jepa_err(f.err) }
+        let out: Vec<JVal> = []
+        for x in f.feats { out.push(jint(x.to_i64())) }
+        return jobj([jp("ok", jbool(true)), jp("features", jarr(out))])
+    }
+    if op == "generate" {
+        let n_opt = jepa_opt_int(arg.clone(), "n", 0,
+            "jepa: n must be an integer 0..100000")
+        if !jhas(arg.clone(), "n") || !n_opt.ok
+            || n_opt.val < 0 || n_opt.val > 100000 {
+            return jepa_err("jepa: n must be an integer 0..100000")
+        }
+        let seed_opt = jepa_opt_f64(arg.clone(), "seed", 1.0,
+            "jepa: seed must be a finite number")
+        if !seed_opt.ok { return jepa_err(seed_opt.err) }
+        let seed = if jhas(arg.clone(), "seed") {
+            jepa_seed_u32(jget(arg.clone(), "seed"))
+        } else { 1 }
+        let programs = jepa_generate(n_opt.val.to_u64(), seed)
+        let out: Vec<JVal> = []
+        for prog in programs {
+            let lines: Vec<JVal> = []
+            for line in prog { lines.push(jstr(line)) }
+            out.push(jarr(lines))
+        }
+        return jobj([jp("ok", jbool(true)),
+            jp("programs", jarr(out))])
+    }
+    if op == "pairs" {
+        let progs_v = jget(arg.clone(), "programs")
+        if !jis_arr(progs_v.clone()) {
+            return jepa_err("jepa: programs must be an array")
+        }
+        let total_lines: u64 = 0
+        let out: Vec<JVal> = []
+        for prog_v in jas_arr(progs_v) {
+            let lines = jepa_str_lines(prog_v, "programs[]", 10000)
+            if !lines.ok { return jepa_err(lines.err) }
+            total_lines += lines.lines.len()
+            if total_lines > 1000000 {
+                return jepa_err(
+                    "jepa: programs exceed 1000000 lines (cap)")
+            }
+            let i: u64 = 2
+            while i < lines.lines.len() {
+                let context: Vec<JVal> = []
+                for k in 0..i {
+                    context.push(jstr(lines.lines[k].clone()))
+                }
+                out.push(jobj([
+                    jp("context", jarr(context)),
+                    jp("target", jstr(lines.lines[i].clone())),
+                ]))
+                i += 1
+            }
+        }
+        return jobj([jp("ok", jbool(true)), jp("pairs", jarr(out))])
+    }
+    if op == "create" {
+        let dim_opt = jepa_opt_int(arg.clone(), "dim", 24,
+            "jepa: dim must be an integer 1..128")
+        if !dim_opt.ok || dim_opt.val < 1 || dim_opt.val > 128 {
+            return jepa_err("jepa: dim must be an integer 1..128")
+        }
+        let seed_opt = jepa_opt_f64(arg.clone(), "seed", 42.0,
+            "jepa: seed must be a finite number")
+        if !seed_opt.ok { return jepa_err(seed_opt.err) }
+        let ema_opt = jepa_opt_f64(arg.clone(), "ema", 0.99,
+            "jepa: ema must be a finite number")
+        if !ema_opt.ok { return jepa_err(ema_opt.err) }
+        let seed = if jhas(arg.clone(), "seed") {
+            jepa_seed_u32(jget(arg.clone(), "seed"))
+        } else { 42 }
+        let w = jepa_create_weights(dim_opt.val.to_u64(), seed)
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("dim", jint(dim_opt.val)),
+            jp("weights", jepa_weights_json(w)),
+        ])
+    }
+    if op == "encode" || op == "energy" || op == "rank"
+        || op == "train" {
+        let w = jepa_parse_weights(jget(arg.clone(), "weights"))
+        if !w.ok { return jepa_err(w.err) }
+        if op == "encode" {
+            let lines = jepa_str_lines(jget(arg.clone(), "lines"),
+                "lines", 10000)
+            if !lines.ok { return jepa_err(lines.err) }
+            let feats = jepa_feats_of(lines.lines)
+            if !feats.ok { return jepa_err(feats.err) }
+            let emb = jepa_encode_feats(feats.feats, w.e.clone(),
+                w.dim)
+            if !jepa_finite_vec(emb.clone()) {
+                return jepa_err("jepa: embedding not finite")
+            }
+            return jobj([jp("ok", jbool(true)),
+                jp("embedding", jepa_vec_json(emb))])
+        }
+        if op == "energy" || op == "rank" {
+            let context = jepa_str_lines(
+                jget(arg.clone(), "context"), "context", 10000)
+            if !context.ok { return jepa_err(context.err) }
+            let ctx_feats = jepa_feats_of(context.lines)
+            if !ctx_feats.ok { return jepa_err(ctx_feats.err) }
+            if op == "energy" {
+                let target_v = jget(arg.clone(), "target")
+                if !jis_str(target_v.clone()) {
+                    return jepa_err("jepa: target must be a string")
+                }
+                let tf = jepa_line_features(jas_str(target_v))
+                if !tf.ok { return jepa_err(tf.err) }
+                let energy = jepa_energy_feats(w, ctx_feats.feats,
+                    tf.feats)
+                if !std.f64.is_finite(energy) {
+                    return jepa_err("jepa: energy not finite")
+                }
+                return jobj([jp("ok", jbool(true)),
+                    jp("energy", jf64(energy))])
+            }
+            let cands = jepa_str_lines(
+                jget(arg.clone(), "candidates"), "candidates", 10000)
+            if !cands.ok { return jepa_err(cands.err) }
+            let items: Vec<JepaRank> = []
+            for i in 0..cands.lines.len() {
+                let tf = jepa_line_features(cands.lines[i].clone())
+                if !tf.ok { return jepa_err(tf.err) }
+                let energy = jepa_energy_feats(w.clone(),
+                    ctx_feats.feats.clone(), tf.feats)
+                if !std.f64.is_finite(energy) {
+                    return jepa_err("jepa: energy not finite")
+                }
+                items.push(JepaRank {
+                    candidate: cands.lines[i].clone(), index: i,
+                    energy: energy })
+            }
+            let ranked = jepa_rank_sort(items)
+            let out: Vec<JVal> = []
+            for item in ranked {
+                out.push(jobj([
+                    jp("candidate", jstr(item.candidate)),
+                    jp("index", jint(item.index.to_i64())),
+                    jp("energy", jf64(item.energy)),
+                ]))
+            }
+            return jobj([jp("ok", jbool(true)),
+                jp("ranked", jarr(out))])
+        }
+        // train
+        let epochs_opt = jepa_opt_int(arg.clone(), "epochs", 60,
+            "jepa: epochs must be an integer 1..10000")
+        if !epochs_opt.ok || epochs_opt.val < 1
+            || epochs_opt.val > 10000 {
+            return jepa_err("jepa: epochs must be an integer 1..10000")
+        }
+        let lr_opt = jepa_opt_f64(arg.clone(), "lr", 0.05,
+            "jepa: lr must be a finite number")
+        if !lr_opt.ok { return jepa_err(lr_opt.err) }
+        let batch_opt = jepa_opt_int(arg.clone(), "batchSize", 32,
+            "jepa: batchSize must be an integer 1..100000")
+        if !batch_opt.ok || batch_opt.val < 1
+            || batch_opt.val > 100000 {
+            return jepa_err(
+                "jepa: batchSize must be an integer 1..100000")
+        }
+        let seed_opt = jepa_opt_f64(arg.clone(), "seed", 7.0,
+            "jepa: seed must be a finite number")
+        if !seed_opt.ok { return jepa_err(seed_opt.err) }
+        let seed = if jhas(arg.clone(), "seed") {
+            jepa_seed_u32(jget(arg.clone(), "seed"))
+        } else { 7 }
+        // ema: arg.ema, else weights.ema, else 0.99 (named bound)
+        let ema: f64 = 0.99
+        let weights_v = jget(arg.clone(), "weights")
+        if jhas(arg.clone(), "ema") {
+            let e = jepa_opt_f64(arg.clone(), "ema", 0.99,
+                "jepa: ema must be a finite number")
+            if !e.ok { return jepa_err(e.err) }
+            ema = e.val
+        } else if jis_obj(weights_v.clone())
+            && jhas(weights_v.clone(), "ema") {
+            let e = jepa_opt_f64(weights_v, "ema", 0.99,
+                "jepa: ema must be a finite number")
+            if !e.ok { return jepa_err(e.err) }
+            ema = e.val
+        }
+        let pairs_v = jget(arg.clone(), "pairs")
+        if !jis_arr(pairs_v.clone())
+            || jas_arr(pairs_v.clone()).len() == 0
+            || jas_arr(pairs_v.clone()).len() > 100000 {
+            return jepa_err(
+                "jepa: pairs must be an array of 1..100000 pairs")
+        }
+        let pairs: Vec<JepaPairF> = []
+        for pair_v in jas_arr(pairs_v) {
+            if !jis_obj(pair_v.clone()) {
+                return jepa_err("jepa: each pair must be an object")
+            }
+            let context = jepa_str_lines(
+                jget(pair_v.clone(), "context"), "context", 10000)
+            if !context.ok { return jepa_err(context.err) }
+            let ctx_feats = jepa_feats_of(context.lines)
+            if !ctx_feats.ok { return jepa_err(ctx_feats.err) }
+            let target_v = jget(pair_v, "target")
+            if !jis_str(target_v.clone()) {
+                return jepa_err("jepa: target must be a string")
+            }
+            let tf = jepa_line_features(jas_str(target_v))
+            if !tf.ok { return jepa_err(tf.err) }
+            pairs.push(JepaPairF { context: ctx_feats.feats,
+                target: tf.feats })
+        }
+        let trained = jepa_train(mut w, pairs, epochs_opt.val.to_u64(),
+            lr_opt.val, batch_opt.val.to_u64(), seed, ema)
+        if !std.f64.is_finite(trained.first_loss)
+            || !std.f64.is_finite(trained.final_loss)
+            || !std.f64.is_finite(trained.mean_std) {
+            return jepa_err("jepa: training loss not finite")
+        }
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("firstLoss", jf64(trained.first_loss)),
+            jp("finalLoss", jf64(trained.final_loss)),
+            jp("meanStd", jf64(trained.mean_std)),
+            jp("weights", jepa_weights_json(trained.w)),
+        ])
+    }
+    jepa_err("jepa: unknown op $op")
+}
+
+// ---- N3 ML (ml.mjs parity) ----
+pub fn ml_err(msg: str) -> JVal { jepa_err(msg) }
+// LCG rng (ml.mjs rng): s = (seed>>>0)||1, then Numerical Recipes.
+pub struct MlRng { s: u64 }
+pub fn ml_rng_new(seed_u32: u64) -> MlRng {
+    MlRng { s: if seed_u32 == 0 { 1 } else { seed_u32 } }
+}
+pub fn ml_rng_next(mut r: MlRng) -> f64 {
+    r.s = (r.s * 1664525 + 1013904223) & 4294967295
+    r.s.to_f64() / 4294967296.0
+}
+pub fn ml_floor_idx(x: f64) -> u64 {
+    std.f64.to_u64(std.f64.floor(x))
+}
+// Labels: strings or numbers in training; evaluate also accepts
+// bool/null (oracle Map identity over JSON scalars).
+pub fn ml_label_eq(a: JVal, b: JVal) -> bool {
+    if jepa_is_num(a.clone()) && jepa_is_num(b.clone()) {
+        return jas_f64(a) == jas_f64(b)
+    }
+    match a {
+        .Str(s) => match b { .Str(t) => s == t, _ => false },
+        .Bool(x) => match b { .Bool(y) => x == y, _ => false },
+        .Null => jis_null(b),
+        _ => false,
+    }
+}
+pub fn ml_label_string(v: JVal) -> str {
+    match v {
+        .Str(s) => s.clone(),
+        .Int(n) => "$n",
+        .Float(s) => s.clone(),
+        .Bool(b) => if b { "true" } else { "false" },
+        .Null => "null",
+        _ => "",
+    }
+}
+pub fn ml_label_type(v: JVal) -> str {
+    match v {
+        .Str(_) => "string",
+        .Int(_) => "number",
+        .Float(_) => "number",
+        .Bool(_) => "boolean",
+        _ => "object",
+    }
+}
+pub fn ml_classes_of(y: Vec<JVal>) -> Vec<JVal> {
+    let out: Vec<JVal> = []
+    for label in y {
+        let seen = false
+        for c in out {
+            if ml_label_eq(c.clone(), label.clone()) { seen = true }
+        }
+        if !seen { out.push(label.clone()) }
+    }
+    out
+}
+pub fn ml_class_index(classes: Vec<JVal>, label: JVal) -> i64 {
+    for i in 0..classes.len() {
+        if ml_label_eq(classes[i].clone(), label.clone()) {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+// labelKeys: plain String(c), typed on collision, escalate with
+// type:JSON.stringify(key) while any duplicate remains.
+pub fn ml_label_keys(classes: Vec<JVal>) -> Vec<str> {
+    let keys: Vec<str> = []
+    for i in 0..classes.len() {
+        let collides = false
+        for j in 0..classes.len() {
+            if j != i && ml_label_string(classes[j].clone())
+                == ml_label_string(classes[i].clone()) {
+                collides = true
+            }
+        }
+        if collides {
+            keys.push("${ml_label_type(classes[i].clone())}:${ml_label_string(classes[i].clone())}")
+        } else {
+            keys.push(ml_label_string(classes[i].clone()))
+        }
+    }
+    let guard: u64 = 0
+    while guard < 10000 {
+        guard += 1
+        let dup: Vec<bool> = []
+        for i in 0..keys.len() { dup.push(false) }
+        let any_dup = false
+        for i in 0..keys.len() {
+            for j in 0..i {
+                if keys[j] == keys[i] {
+                    dup[j] = true
+                    dup[i] = true
+                    any_dup = true
+                }
+            }
+        }
+        if !any_dup { return keys }
+        for i in 0..keys.len() {
+            if dup[i] {
+                keys[i] = "${ml_label_type(classes[i].clone())}:${json_escape(keys[i].clone())}"
+            }
+        }
+    }
+    keys
+}
+pub fn ml_proba_obj(classes: Vec<JVal>, counts: Vec<f64>) -> JVal {
+    let total: f64 = 0.0
+    for c in counts { total = total + c }
+    if total == 0.0 { total = 1.0 }
+    let keys = ml_label_keys(classes.clone())
+    let pairs: Vec<JPair> = []
+    for i in 0..classes.len() {
+        pairs.push(jp(keys[i].clone(), jf64(counts[i] / total)))
+    }
+    jobj(pairs)
+}
+pub fn ml_classes_json(classes: Vec<JVal>) -> JVal {
+    let out: Vec<JVal> = []
+    for c in classes { out.push(c.clone()) }
+    jarr(out)
+}
+// checkOpts: exact oracle messages, JS own-key order.
+pub fn ml_check_opts(opts_present: bool, opts: JVal, name: str,
+                     allowed: Vec<str>) -> str {
+    if !opts_present { return "" }
+    if !jis_obj(opts.clone()) {
+        return "$name: options must be an object"
+    }
+    // JS Object.keys order: integer-index keys ascending first
+    let keys = jkeys(opts)
+    let ints: Vec<str> = []
+    let rest: Vec<str> = []
+    for k in keys {
+        if is_int_key(k.clone()) { ints.push(k.clone()) }
+        else { rest.push(k.clone()) }
+    }
+    let i: u64 = 1
+    while i < ints.len() {
+        let j = i
+        while j > 0
+            && int_key_val(ints[j - 1].clone())
+                > int_key_val(ints[j].clone()) {
+            let tmp = ints[j - 1].clone()
+            ints[j - 1] = ints[j].clone()
+            ints[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    for k in ints {
+        if !contains_str(allowed.clone(), k.clone()) {
+            return "$name: unknown option $k"
+        }
+    }
+    for k in rest {
+        if !contains_str(allowed.clone(), k.clone()) {
+            return "$name: unknown option $k"
+        }
+    }
+    ""
+}
+pub fn ml_opts_of(arg: JVal) -> JVal { jget(arg, "opts") }
+pub struct MlData {
+    ok: bool, err: str, d: u64,
+    x: Vec<Vec<f64>>, y: Vec<JVal>,
+    classes: Vec<JVal>, class_idx: Vec<u64>,
+}
+pub fn ml_data_fail(msg: str) -> MlData {
+    MlData { ok: false, err: msg.clone(), d: 0, x: [], y: [], classes: [],
+        class_idx: [] }
+}
+// validateData with exact oracle messages and check order.
+pub fn ml_validate_data(xv: JVal, yv: JVal, name: str) -> MlData {
+    if !jis_arr(xv.clone()) || jas_arr(xv.clone()).len() < 2
+        || !jis_arr(yv.clone())
+        || jas_arr(xv.clone()).len() != jas_arr(yv.clone()).len() {
+        return ml_data_fail("$name needs paired X/y, n>=2")
+    }
+    let x_rows = jas_arr(xv)
+    let y_items = jas_arr(yv)
+    let d: u64 = 0
+    if jis_arr(x_rows[0].clone()) {
+        d = jas_arr(x_rows[0].clone()).len()
+    }
+    let bad_rows = d == 0
+    let x: Vec<Vec<f64>> = []
+    if !bad_rows {
+        for row_v in x_rows {
+            if !jis_arr(row_v.clone())
+                || jas_arr(row_v.clone()).len() != d {
+                bad_rows = true
+                break
+            }
+            let row: Vec<f64> = []
+            for cell in jas_arr(row_v) {
+                if !jepa_is_num(cell.clone())
+                    || !std.f64.is_finite(jas_f64(cell.clone())) {
+                    bad_rows = true
+                    break
+                }
+                row.push(jas_f64(cell))
+            }
+            if bad_rows { break }
+            x.push(row)
+        }
+    }
+    if bad_rows {
+        return ml_data_fail(
+            "$name: finite numeric feature rows of equal length")
+    }
+    for label in y_items {
+        let ok_label = (jis_str(label.clone())
+                && jas_str(label.clone()) != "")
+            || (jepa_is_num(label.clone())
+                && std.f64.is_finite(jas_f64(label.clone())))
+        if !ok_label {
+            return ml_data_fail(
+                "$name: labels must be non-empty strings or finite numbers")
+        }
+    }
+    if x.len() > 100000 || d > 10000 {
+        return ml_data_fail(
+            "ml: data exceeds 100000 rows / 10000 features (cap)")
+    }
+    let classes = ml_classes_of(y_items.clone())
+    let class_idx: Vec<u64> = []
+    for label in y_items {
+        class_idx.push(
+            ml_class_index(classes.clone(), label).to_u64())
+    }
+    MlData { ok: true, err: "", d: d, x: x, y: y_items,
+        classes: classes, class_idx: class_idx }
+}
+pub struct MlRow { ok: bool, err: str, row: Vec<f64> }
+pub fn ml_validate_row(xv: JVal, d: u64, name: str) -> MlRow {
+    let items: Vec<JVal> = []
+    if jis_arr(xv.clone()) {
+        for it in jas_arr(xv) { items.push(it.clone()) }
+    } else {
+        items.push(xv.clone())
+    }
+    if items.len() != d {
+        return MlRow { ok: false,
+            err: "$name: predict needs $d finite numeric features",
+            row: [] }
+    }
+    let row: Vec<f64> = []
+    for cell in items {
+        if !jepa_is_num(cell.clone())
+            || !std.f64.is_finite(jas_f64(cell.clone())) {
+            return MlRow { ok: false,
+                err: "$name: predict needs $d finite numeric features",
+                row: [] }
+        }
+        row.push(jas_f64(cell))
+    }
+    MlRow { ok: true, err: "", row: row }
+}
+// Opt value readers: caller supplies exact error text.
+pub fn ml_opt_int(opts: JVal, key: str, def: i64) -> JepaOptI {
+    if !jis_obj(opts.clone()) || !jhas(opts.clone(), key) {
+        return JepaOptI { ok: true, val: def, err: "" }
+    }
+    let v = jget(opts, key)
+    if !jepa_is_int_num(v.clone()) {
+        return JepaOptI { ok: false, val: def, err: "" }
+    }
+    JepaOptI { ok: true, val: jepa_int_val(v), err: "" }
+}
+pub struct MlTreeOpts {
+    ok: bool, err: str, max_depth: i64, min_leaf: i64,
+    min_split: i64,
+}
+pub fn ml_tree_opts(opts: JVal, name: str) -> MlTreeOpts {
+    let max_depth = ml_opt_int(opts.clone(), "maxDepth", 8)
+    let min_leaf = ml_opt_int(opts.clone(), "minSamplesLeaf", 1)
+    let min_split = ml_opt_int(opts.clone(), "minSamplesSplit", 2)
+    if !max_depth.ok || max_depth.val < 0 || max_depth.val > 64 {
+        return MlTreeOpts { ok: false,
+            err: "$name: maxDepth must be an integer 0..64",
+            max_depth: 8, min_leaf: 1, min_split: 2 }
+    }
+    if !min_leaf.ok || min_leaf.val < 1 {
+        return MlTreeOpts { ok: false,
+            err: "$name: minSamplesLeaf must be a positive integer",
+            max_depth: 8, min_leaf: 1, min_split: 2 }
+    }
+    if !min_split.ok || min_split.val < 2 {
+        return MlTreeOpts { ok: false,
+            err: "$name: minSamplesSplit must be an integer >= 2",
+            max_depth: 8, min_leaf: 1, min_split: 2 }
+    }
+    MlTreeOpts { ok: true, err: "", max_depth: max_depth.val,
+        min_leaf: min_leaf.val, min_split: min_split.val }
+}
+pub fn ml_check_seed(opts: JVal, name: str, def: i64) -> JepaOptI {
+    let seed = ml_opt_int(opts, "seed", def)
+    if !seed.ok {
+        return JepaOptI { ok: false, val: def,
+            err: "$name: seed must be an integer" }
+    }
+    seed
+}
+pub fn ml_seed_u32(seed: i64) -> u64 {
+    let t = seed.to_f64()
+    let m = t - std.f64.floor(t / 4294967296.0) * 4294967296.0
+    std.f64.to_u64(m)
+}
+
+// ---- CART tree ----
+pub struct MlNode {
+    label_idx: u64, counts: Vec<u64>, n: u64, depth: u64,
+    has_feature: bool, feature: u64, threshold: f64, gain: f64,
+    left: Vec<MlNode>, right: Vec<MlNode>,
+}
+pub fn ml_empty_node() -> MlNode {
+    MlNode { label_idx: 0, counts: [], n: 0, depth: 0,
+        has_feature: false, feature: 0, threshold: 0.0, gain: 0.0,
+        left: [], right: [] }
+}
+pub struct MlBuild { rng: MlRng, importance: Vec<f64> }
+pub fn ml_gini_counts(counts: Vec<u64>, total: u64) -> f64 {
+    if total == 0 { return 0.0 }
+    let acc: f64 = 0.0
+    for c in counts {
+        let p = c.to_f64() / total.to_f64()
+        acc = acc + p * p
+    }
+    1.0 - acc
+}
+pub fn ml_sort_f64(xs: Vec<f64>) -> Vec<f64> {
+    // ascending numeric sort (stable merge; values may repeat)
+    if xs.len() < 2 { return xs.clone() }
+    let mid = xs.len() / 2
+    let left_in: Vec<f64> = []
+    let right_in: Vec<f64> = []
+    for i in 0..mid { left_in.push(xs[i]) }
+    for i in mid..xs.len() { right_in.push(xs[i]) }
+    let left = ml_sort_f64(left_in)
+    let right = ml_sort_f64(right_in)
+    let out: Vec<f64> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < left.len() && j < right.len() {
+        if right[j] < left[i] { out.push(right[j]); j += 1 }
+        else { out.push(left[i]); i += 1 }
+    }
+    while i < left.len() { out.push(left[i]); i += 1 }
+    while j < right.len() { out.push(right[j]); j += 1 }
+    out
+}
+pub fn ml_build_tree(x: Vec<Vec<f64>>, class_idx: Vec<u64>,
+                     idx: Vec<u64>, nclasses: u64,
+                     max_depth: u64, min_leaf: u64,
+                     min_split: u64, max_features: i64,
+                     depth: u64, mut build: MlBuild) -> MlNode {
+    let counts: Vec<u64> = []
+    for c in 0..nclasses { counts.push(0) }
+    for i in idx { counts[class_idx[i]] = counts[class_idx[i]] + 1 }
+    let best_label: u64 = 0
+    for c in 1..nclasses {
+        if counts[c] > counts[best_label] { best_label = c }
+    }
+    let node = MlNode { label_idx: best_label, counts: counts.clone(),
+        n: idx.len(), depth: depth, has_feature: false, feature: 0,
+        threshold: 0.0, gain: 0.0, left: [], right: [] }
+    let nonzero: u64 = 0
+    for c in counts { if c > 0 { nonzero += 1 } }
+    if depth >= max_depth || idx.len() < min_split || nonzero == 1 {
+        return node
+    }
+    let d = x[0].len()
+    let features: Vec<u64> = []
+    for j in 0..d { features.push(j) }
+    if max_features > 0 && max_features.to_u64() < d {
+        // Fisher-Yates with the shared forest rng, then sort slice
+        let i = features.len() - 1
+        while i > 0 {
+            let j = ml_floor_idx(
+                ml_rng_next(mut build.rng) * (i + 1).to_f64())
+            let tmp = features[i]
+            features[i] = features[j]
+            features[j] = tmp
+            i -= 1
+        }
+        let sliced: Vec<u64> = []
+        for k in 0..max_features.to_u64() {
+            sliced.push(features[k])
+        }
+        // ascending sort of feature ids (insertion, small)
+        let a: u64 = 1
+        while a < sliced.len() {
+            let b = a
+            while b > 0 && sliced[b - 1] > sliced[b] {
+                let tmp = sliced[b - 1]
+                sliced[b - 1] = sliced[b]
+                sliced[b] = tmp
+                b -= 1
+            }
+            a += 1
+        }
+        features = sliced
+    }
+    let base = ml_gini_counts(counts.clone(), idx.len())
+    let have_best = false
+    let best_gain: f64 = 0.0
+    let best_feature: u64 = 0
+    let best_threshold: f64 = 0.0
+    let best_left: Vec<u64> = []
+    let best_right: Vec<u64> = []
+    for j in features {
+        let vals_in: Vec<f64> = []
+        for i in idx { vals_in.push(x[i][j]) }
+        let sorted = ml_sort_f64(vals_in)
+        let values: Vec<f64> = []
+        for v in sorted {
+            if values.len() == 0 || values[values.len() - 1] != v {
+                values.push(v)
+            }
+        }
+        for k in 0..values.len() {
+            if k + 1 >= values.len() { break }
+            let threshold = (values[k] + values[k + 1]) / 2.0
+            let left_idx: Vec<u64> = []
+            let right_idx: Vec<u64> = []
+            for i in idx {
+                if x[i][j] <= threshold { left_idx.push(i) }
+                else { right_idx.push(i) }
+            }
+            if left_idx.len() < min_leaf
+                || right_idx.len() < min_leaf {
+                continue
+            }
+            let counts_l: Vec<u64> = []
+            let counts_r: Vec<u64> = []
+            for c in 0..nclasses {
+                counts_l.push(0)
+                counts_r.push(0)
+            }
+            for i in left_idx {
+                counts_l[class_idx[i]] = counts_l[class_idx[i]] + 1
+            }
+            for i in right_idx {
+                counts_r[class_idx[i]] = counts_r[class_idx[i]] + 1
+            }
+            let gain = base
+                - (left_idx.len().to_f64() / idx.len().to_f64())
+                    * ml_gini_counts(counts_l, left_idx.len())
+                - (right_idx.len().to_f64() / idx.len().to_f64())
+                    * ml_gini_counts(counts_r, right_idx.len())
+            if !have_best || gain > best_gain + 1e-12 {
+                have_best = true
+                best_gain = gain
+                best_feature = j
+                best_threshold = threshold
+                best_left = left_idx
+                best_right = right_idx
+            }
+        }
+    }
+    if !have_best || best_gain <= 1e-12 { return node }
+    build.importance[best_feature] = build.importance[best_feature]
+        + best_gain * idx.len().to_f64()
+    let left = ml_build_tree(x.clone(), class_idx.clone(), best_left,
+        nclasses, max_depth, min_leaf, min_split, max_features,
+        depth + 1, mut build)
+    let right = ml_build_tree(x, class_idx, best_right, nclasses,
+        max_depth, min_leaf, min_split, max_features, depth + 1,
+        mut build)
+    MlNode { label_idx: best_label, counts: counts, n: idx.len(),
+        depth: depth, has_feature: true, feature: best_feature,
+        threshold: best_threshold, gain: best_gain,
+        left: [left], right: [right] }
+}
+pub fn ml_tree_leaf(node: MlNode, row: Vec<f64>) -> MlNode {
+    if !node.has_feature { return node.clone() }
+    if row[node.feature] <= node.threshold {
+        return ml_tree_leaf(node.left[0].clone(), row.clone())
+    }
+    ml_tree_leaf(node.right[0].clone(), row.clone())
+}
+pub fn ml_tree_depth(node: MlNode) -> u64 {
+    if !node.has_feature { return node.depth }
+    let l = ml_tree_depth(node.left[0].clone())
+    let r = ml_tree_depth(node.right[0].clone())
+    if l > r { l } else { r }
+}
+pub fn ml_node_json(node: MlNode, classes: Vec<JVal>) -> JVal {
+    let counts: Vec<JVal> = []
+    for c in node.counts { counts.push(jint(c.to_i64())) }
+    let pairs: Vec<JPair> = [
+        jp("label", classes[node.label_idx].clone()),
+        jp("counts", jarr(counts)),
+        jp("n", jint(node.n.to_i64())),
+        jp("depth", jint(node.depth.to_i64())),
+    ]
+    if node.has_feature {
+        pairs.push(jp("feature", jint(node.feature.to_i64())))
+        pairs.push(jp("threshold", jf64(node.threshold)))
+        pairs.push(jp("gain", jf64(node.gain)))
+        pairs.push(jp("left",
+            ml_node_json(node.left[0].clone(), classes.clone())))
+        pairs.push(jp("right",
+            ml_node_json(node.right[0].clone(), classes)))
+    }
+    jobj(pairs)
+}
+pub fn ml_importance_json(importance: Vec<f64>) -> JVal {
+    let total: f64 = 0.0
+    for v in importance { total = total + v }
+    let out: Vec<JVal> = []
+    for v in importance {
+        out.push(jf64(if total != 0.0 { v / total } else { 0.0 }))
+    }
+    jarr(out)
+}
+
+// ---- trained model (unified) ----
+pub struct MlModel {
+    ok: bool, err: str, kind: str, name: str,
+    classes: Vec<JVal>, d: u64, n: u64,
+    tree: MlNode, forest: Vec<MlNode>,
+    importance: Vec<f64>, accuracy: f64, depth: u64,
+    has_oob: bool, oob: f64, seed: i64,
+    loss: f64, hidden: Vec<u64>,
+    weights: Vec<Vec<Vec<f64>>>, biases: Vec<Vec<f64>>,
+    mean: Vec<f64>, std: Vec<f64>,
+}
+pub fn ml_model_fail(msg: str) -> MlModel {
+    MlModel { ok: false, err: msg.clone(), kind: "", name: "", classes: [],
+        d: 0, n: 0, tree: ml_empty_node(), forest: [],
+        importance: [], accuracy: 0.0, depth: 0, has_oob: false,
+        oob: 0.0, seed: 0, loss: 0.0, hidden: [], weights: [],
+        biases: [], mean: [], std: [] }
+}
+pub struct MlPred { label_idx: u64, proba: Vec<f64> }
+pub fn ml_mlp_forward(weights: Vec<Vec<Vec<f64>>>,
+                      biases: Vec<Vec<f64>>,
+                      row: Vec<f64>) -> Vec<Vec<f64>> {
+    let acts: Vec<Vec<f64>> = [row.clone()]
+    let a = row.clone()
+    for l in 0..weights.len() {
+        let z: Vec<f64> = []
+        for i in 0..weights[l].len() {
+            let acc = biases[l][i]
+            for j in 0..weights[l][i].len() {
+                acc = acc + weights[l][i][j] * a[j]
+            }
+            z.push(acc)
+        }
+        if l == weights.len() - 1 {
+            let m = z[0]
+            for v in z { if v > m { m = v } }
+            let e: Vec<f64> = []
+            let sum: f64 = 0.0
+            for v in z {
+                let ev = std.f64.exp(v - m)
+                e.push(ev)
+                sum = sum + ev
+            }
+            let out: Vec<f64> = []
+            for v in e { out.push(v / sum) }
+            a = out
+        } else {
+            let out: Vec<f64> = []
+            for v in z { out.push(std.f64.tanh(v)) }
+            a = out
+        }
+        acts.push(a.clone())
+    }
+    acts
+}
+pub fn ml_predict_row(model: MlModel, row: Vec<f64>) -> MlPred {
+    if model.kind == "tree" {
+        let leaf = ml_tree_leaf(model.tree.clone(), row)
+        let proba: Vec<f64> = []
+        for c in leaf.counts { proba.push(c.to_f64()) }
+        return MlPred { label_idx: leaf.label_idx, proba: proba }
+    }
+    if model.kind == "forest" {
+        let votes = jepa_zeros(model.classes.len())
+        for tree in model.forest {
+            let leaf = ml_tree_leaf(tree, row.clone())
+            let sum: f64 = 0.0
+            for c in leaf.counts { sum = sum + c.to_f64() }
+            if sum == 0.0 { sum = 1.0 }
+            for i in 0..leaf.counts.len() {
+                votes[i] = votes[i] + leaf.counts[i].to_f64() / sum
+            }
+        }
+        let best: u64 = 0
+        for i in 1..votes.len() {
+            if votes[i] > votes[best] { best = i }
+        }
+        return MlPred { label_idx: best, proba: votes }
+    }
+    // mlp
+    let z: Vec<f64> = []
+    for j in 0..row.len() {
+        z.push((row[j] - model.mean[j]) / model.std[j])
+    }
+    let acts = ml_mlp_forward(model.weights.clone(),
+        model.biases.clone(), z)
+    let out = acts[acts.len() - 1].clone()
+    let best: u64 = 0
+    for i in 1..out.len() {
+        if out[i] > out[best] { best = i }
+    }
+    MlPred { label_idx: best, proba: out }
+}
+pub fn ml_train_accuracy(model: MlModel, data: MlData) -> f64 {
+    let correct: u64 = 0
+    for i in 0..data.x.len() {
+        let pred = ml_predict_row(model.clone(), data.x[i].clone())
+        if pred.label_idx == data.class_idx[i] { correct += 1 }
+    }
+    correct.to_f64() / data.x.len().to_f64()
+}
+pub fn ml_train_tree(xv: JVal, yv: JVal, opts_present: bool,
+                     opts: JVal) -> MlModel {
+    let name = "trainDecisionTree"
+    let opt_err = ml_check_opts(opts_present, opts.clone(), name,
+        ["maxDepth", "minSamplesLeaf", "minSamplesSplit"])
+    if opt_err != "" { return ml_model_fail(opt_err) }
+    let data = ml_validate_data(xv, yv, name)
+    if !data.ok { return ml_model_fail(data.err) }
+    let topts = ml_tree_opts(opts, name)
+    if !topts.ok { return ml_model_fail(topts.err) }
+    let build = MlBuild { rng: ml_rng_new(1),
+        importance: jepa_zeros(data.d) }
+    let idx: Vec<u64> = []
+    for i in 0..data.x.len() { idx.push(i) }
+    let tree = ml_build_tree(data.x.clone(), data.class_idx.clone(),
+        idx, data.classes.len(), topts.max_depth.to_u64(),
+        topts.min_leaf.to_u64(), topts.min_split.to_u64(), -1, 0,
+        mut build)
+    let model = MlModel { ok: true, err: "", kind: "tree",
+        name: name, classes: data.classes.clone(), d: data.d,
+        n: data.x.len(), tree: tree.clone(), forest: [],
+        importance: build.importance.clone(), accuracy: 0.0,
+        depth: ml_tree_depth(tree), has_oob: false, oob: 0.0,
+        seed: 0, loss: 0.0, hidden: [], weights: [], biases: [],
+        mean: [], std: [] }
+    model.accuracy = ml_train_accuracy(model.clone(), data)
+    model
+}
+pub fn ml_train_forest(xv: JVal, yv: JVal, opts_present: bool,
+                       opts: JVal) -> MlModel {
+    let name = "trainRandomForest"
+    let opt_err = ml_check_opts(opts_present, opts.clone(), name,
+        ["trees", "maxDepth", "minSamplesLeaf", "minSamplesSplit",
+         "seed", "maxFeatures"])
+    if opt_err != "" { return ml_model_fail(opt_err) }
+    let data = ml_validate_data(xv, yv, name)
+    if !data.ok { return ml_model_fail(data.err) }
+    let topts = ml_tree_opts(opts.clone(), name)
+    if !topts.ok { return ml_model_fail(topts.err) }
+    let seed = ml_check_seed(opts.clone(), name, 1)
+    if !seed.ok { return ml_model_fail(seed.err) }
+    let trees_opt = ml_opt_int(opts.clone(), "trees", 25)
+    if !trees_opt.ok || trees_opt.val < 1 || trees_opt.val > 1000 {
+        return ml_model_fail(
+            "trainRandomForest: trees must be an integer 1..1000")
+    }
+    // maxFeatures: null/absent -> max(1, round(sqrt(d)))
+    let mf: i64 = 0
+    let mf_present = jis_obj(opts.clone())
+        && jhas(opts.clone(), "maxFeatures")
+        && !jis_null(jget(opts.clone(), "maxFeatures"))
+    if mf_present {
+        let mf_opt = ml_opt_int(opts, "maxFeatures", 0)
+        if !mf_opt.ok { mf = -1 } else { mf = mf_opt.val }
+    } else {
+        let rounded = std.f64.floor(
+            std.f64.sqrt(data.d.to_f64()) + 0.5)
+        mf = std.f64.to_i64(rounded)
+        if mf < 1 { mf = 1 }
+    }
+    if mf < 1 || mf.to_u64() > data.d {
+        return ml_model_fail(
+            "trainRandomForest: maxFeatures must be an integer 1..features")
+    }
+    let build = MlBuild {
+        rng: ml_rng_new(ml_seed_u32(seed.val)),
+        importance: jepa_zeros(data.d) }
+    let forest: Vec<MlNode> = []
+    let oob_votes: Vec<Vec<u64>> = []
+    for i in 0..data.x.len() {
+        let row: Vec<u64> = []
+        for c in 0..data.classes.len() { row.push(0) }
+        oob_votes.push(row)
+    }
+    for t in 0..trees_opt.val.to_u64() {
+        let idx: Vec<u64> = []
+        let in_bag: Vec<bool> = []
+        for i in 0..data.x.len() { in_bag.push(false) }
+        for i in 0..data.x.len() {
+            let pick = ml_floor_idx(ml_rng_next(mut build.rng)
+                * data.x.len().to_f64())
+            idx.push(pick)
+            in_bag[pick] = true
+        }
+        let tree = ml_build_tree(data.x.clone(),
+            data.class_idx.clone(), idx, data.classes.len(),
+            topts.max_depth.to_u64(), topts.min_leaf.to_u64(),
+            topts.min_split.to_u64(), mf, 0, mut build)
+        for i in 0..data.x.len() {
+            if !in_bag[i] {
+                let leaf = ml_tree_leaf(tree.clone(),
+                    data.x[i].clone())
+                oob_votes[i][leaf.label_idx] =
+                    oob_votes[i][leaf.label_idx] + 1
+            }
+        }
+        forest.push(tree)
+    }
+    let oob_correct: u64 = 0
+    let oob_total: u64 = 0
+    for i in 0..data.x.len() {
+        let any = false
+        for v in oob_votes[i] { if v > 0 { any = true } }
+        if !any { continue }
+        oob_total += 1
+        let best: u64 = 0
+        for k in 1..oob_votes[i].len() {
+            if oob_votes[i][k] > oob_votes[i][best] { best = k }
+        }
+        if best == data.class_idx[i] { oob_correct += 1 }
+    }
+    let model = MlModel { ok: true, err: "", kind: "forest",
+        name: name, classes: data.classes.clone(), d: data.d,
+        n: data.x.len(), tree: ml_empty_node(), forest: forest,
+        importance: build.importance.clone(), accuracy: 0.0,
+        depth: 0, has_oob: oob_total > 0,
+        oob: if oob_total > 0 {
+            oob_correct.to_f64() / oob_total.to_f64()
+        } else { 0.0 },
+        seed: seed.val, loss: 0.0, hidden: [], weights: [],
+        biases: [], mean: [], std: [] }
+    model.accuracy = ml_train_accuracy(model.clone(), data)
+    model
+}
+pub fn ml_train_mlp(xv: JVal, yv: JVal, opts_present: bool,
+                    opts: JVal) -> MlModel {
+    let name = "trainMlp"
+    let opt_err = ml_check_opts(opts_present, opts.clone(), name,
+        ["hidden", "epochs", "lr", "learningRate", "seed"])
+    if opt_err != "" { return ml_model_fail(opt_err) }
+    // lr/learningRate alias disagreement (before data validation)
+    let has_lr = jis_obj(opts.clone()) && jhas(opts.clone(), "lr")
+    let has_lrate = jis_obj(opts.clone())
+        && jhas(opts.clone(), "learningRate")
+    if has_lr && has_lrate {
+        let a = jget(opts.clone(), "lr")
+        let b = jget(opts.clone(), "learningRate")
+        let same = jepa_is_num(a.clone()) && jepa_is_num(b.clone())
+            && jas_f64(a.clone()) == jas_f64(b.clone())
+        if !same {
+            return ml_model_fail(
+                "trainMlp: lr and learningRate disagree; pass one")
+        }
+    }
+    let lr: f64 = 0.2
+    let lr_bad = false
+    if has_lrate || has_lr {
+        let v = if has_lrate {
+            jget(opts.clone(), "learningRate")
+        } else { jget(opts.clone(), "lr") }
+        if jepa_is_num(v.clone()) { lr = jas_f64(v) }
+        else { lr_bad = true }
+    }
+    let data = ml_validate_data(xv, yv, name)
+    if !data.ok { return ml_model_fail(data.err) }
+    // hidden
+    let hidden: Vec<u64> = [8]
+    if jis_obj(opts.clone()) && jhas(opts.clone(), "hidden") {
+        let hv = jget(opts.clone(), "hidden")
+        let bad = !jis_arr(hv.clone())
+            || jas_arr(hv.clone()).len() == 0
+            || jas_arr(hv.clone()).len() > 4
+        let parsed: Vec<u64> = []
+        if !bad {
+            for cell in jas_arr(hv) {
+                if !jepa_is_int_num(cell.clone()) {
+                    bad = true
+                    break
+                }
+                let h = jepa_int_val(cell)
+                if h < 1 || h > 256 { bad = true; break }
+                parsed.push(h.to_u64())
+            }
+        }
+        if bad {
+            return ml_model_fail(
+                "trainMlp: hidden must be 1..4 layers of 1..256 units")
+        }
+        hidden = parsed
+    }
+    let epochs_opt = ml_opt_int(opts.clone(), "epochs", 1000)
+    if !epochs_opt.ok || epochs_opt.val < 1
+        || epochs_opt.val > 100000 {
+        return ml_model_fail(
+            "trainMlp: epochs must be an integer 1..100000")
+    }
+    if lr_bad || !std.f64.is_finite(lr) || lr <= 0.0 || lr > 5.0 {
+        return ml_model_fail(
+            "trainMlp: lr (learningRate) must be finite, 0<lr<=5")
+    }
+    let seed = ml_check_seed(opts, name, 1)
+    if !seed.ok { return ml_model_fail(seed.err) }
+    if data.classes.len() < 2 {
+        return ml_model_fail("trainMlp: needs at least 2 classes")
+    }
+    let d = data.d
+    let n = data.x.len()
+    let mean: Vec<f64> = []
+    for j in 0..d {
+        let acc: f64 = 0.0
+        for i in 0..n { acc = acc + data.x[i][j] }
+        mean.push(acc / n.to_f64())
+    }
+    let stdv: Vec<f64> = []
+    for j in 0..d {
+        let acc: f64 = 0.0
+        for i in 0..n {
+            let diff = data.x[i][j] - mean[j]
+            acc = acc + diff * diff
+        }
+        let s = std.f64.sqrt(acc / n.to_f64())
+        stdv.push(if s > 0.0 { s } else { 1.0 })
+    }
+    let z: Vec<Vec<f64>> = []
+    for i in 0..n {
+        let row: Vec<f64> = []
+        for j in 0..d {
+            row.push((data.x[i][j] - mean[j]) / stdv[j])
+        }
+        z.push(row)
+    }
+    let sizes: Vec<u64> = [d]
+    for h in hidden { sizes.push(h) }
+    sizes.push(data.classes.len())
+    let rng = ml_rng_new(ml_seed_u32(seed.val))
+    let weights: Vec<Vec<Vec<f64>>> = []
+    let biases: Vec<Vec<f64>> = []
+    for l in 0..sizes.len() - 1 {
+        let scale = std.f64.sqrt(
+            2.0 / (sizes[l] + sizes[l + 1]).to_f64())
+        let layer: Vec<Vec<f64>> = []
+        for i in 0..sizes[l + 1] {
+            let row: Vec<f64> = []
+            for j in 0..sizes[l] {
+                row.push((ml_rng_next(mut rng) * 2.0 - 1.0) * scale)
+            }
+            layer.push(row)
+        }
+        weights.push(layer)
+        biases.push(jepa_zeros(sizes[l + 1]))
+    }
+    let loss: f64 = 0.0
+    for epoch in 0..epochs_opt.val.to_u64() {
+        // zero gradients, same shapes
+        let gw: Vec<Vec<Vec<f64>>> = []
+        let gb: Vec<Vec<f64>> = []
+        for l in 0..weights.len() {
+            let layer: Vec<Vec<f64>> = []
+            for i in 0..weights[l].len() {
+                layer.push(jepa_zeros(weights[l][i].len()))
+            }
+            gw.push(layer)
+            gb.push(jepa_zeros(biases[l].len()))
+        }
+        loss = 0.0
+        for i in 0..n {
+            let acts = ml_mlp_forward(weights.clone(),
+                biases.clone(), z[i].clone())
+            let out = acts[acts.len() - 1].clone()
+            let target = data.class_idx[i]
+            let p = if out[target] > 1e-12 { out[target] }
+                else { 1e-12 }
+            loss = loss - std.f64.ln(p)
+            let delta: Vec<f64> = []
+            for k in 0..out.len() {
+                delta.push(out[k]
+                    - if k == target { 1.0 } else { 0.0 })
+            }
+            let l = weights.len()
+            while l > 0 {
+                l -= 1
+                for a2 in 0..weights[l].len() {
+                    gb[l][a2] = gb[l][a2] + delta[a2]
+                    for j in 0..weights[l][a2].len() {
+                        gw[l][a2][j] = gw[l][a2][j]
+                            + delta[a2] * acts[l][j]
+                    }
+                }
+                if l > 0 {
+                    let prev: Vec<f64> = []
+                    for j in 0..sizes[l] {
+                        let acc: f64 = 0.0
+                        for a2 in 0..weights[l].len() {
+                            acc = acc + weights[l][a2][j] * delta[a2]
+                        }
+                        let act = acts[l][j]
+                        prev.push(acc * (1.0 - act * act))
+                    }
+                    delta = prev
+                }
+            }
+        }
+        loss = loss / n.to_f64()
+        for l in 0..weights.len() {
+            for a2 in 0..weights[l].len() {
+                biases[l][a2] = biases[l][a2]
+                    - lr * gb[l][a2] / n.to_f64()
+                for j in 0..weights[l][a2].len() {
+                    weights[l][a2][j] = weights[l][a2][j]
+                        - lr * gw[l][a2][j] / n.to_f64()
+                }
+            }
+        }
+    }
+    let model = MlModel { ok: true, err: "", kind: "mlp",
+        name: name, classes: data.classes.clone(), d: d, n: n,
+        tree: ml_empty_node(), forest: [], importance: [],
+        accuracy: 0.0, depth: 0, has_oob: false, oob: 0.0,
+        seed: seed.val, loss: loss, hidden: hidden,
+        weights: weights, biases: biases, mean: mean, std: stdv }
+    model.accuracy = ml_train_accuracy(model.clone(), data)
+    model
+}
+
+// ---- protocol predictions ----
+pub struct MlPreds { ok: bool, err: str, preds: JVal }
+pub fn ml_predictions(model: MlModel, arg: JVal) -> MlPreds {
+    let rows_v = jget(arg.clone(), "predictRows")
+    let rows: Vec<JVal> = []
+    if jhas(arg.clone(), "predictRows") {
+        if !jis_arr(rows_v.clone()) {
+            return MlPreds { ok: false,
+                err: "ml: predictRows must be an array",
+                preds: jnull() }
+        }
+        if jas_arr(rows_v.clone()).len() > 100000 {
+            return MlPreds { ok: false,
+                err: "ml: predictRows exceeds 100000 (cap)",
+                preds: jnull() }
+        }
+        for r in jas_arr(rows_v) { rows.push(r.clone()) }
+    }
+    let out: Vec<JVal> = []
+    for row_v in rows {
+        let row = ml_validate_row(row_v, model.d, model.name.clone())
+        if !row.ok {
+            return MlPreds { ok: false, err: row.err,
+                preds: jnull() }
+        }
+        let pred = ml_predict_row(model.clone(), row.row)
+        if !jepa_finite_vec(pred.proba.clone()) {
+            return MlPreds { ok: false,
+                err: "ml: prediction not finite", preds: jnull() }
+        }
+        out.push(jobj([
+            jp("label", model.classes[pred.label_idx].clone()),
+            jp("proba", ml_proba_obj(model.classes.clone(),
+                pred.proba)),
+        ]))
+    }
+    MlPreds { ok: true, err: "", preds: jarr(out) }
+}
+pub fn ml_shuffle_order(n: u64, seed_u32: u64) -> Vec<u64> {
+    let rng = ml_rng_new(seed_u32)
+    let order: Vec<u64> = []
+    for i in 0..n { order.push(i) }
+    if n < 2 { return order }
+    let i = n - 1
+    while i > 0 {
+        let j = ml_floor_idx(ml_rng_next(mut rng) * (i + 1).to_f64())
+        let tmp = order[i]
+        order[i] = order[j]
+        order[j] = tmp
+        i -= 1
+    }
+    order
+}
+pub fn ml_cmd(arg: JVal) -> JVal {
+    if !jis_obj(arg.clone()) {
+        return ml_err("ml: arg must be an object")
+    }
+    let op = jas_str(jget(arg.clone(), "op"))
+    if op == "tree" || op == "forest" || op == "mlp" {
+        let opts_present = jhas(arg.clone(), "opts")
+        let opts = ml_opts_of(arg.clone())
+        let xv = jget(arg.clone(), "X")
+        let yv = jget(arg.clone(), "y")
+        let model = if op == "tree" {
+            ml_train_tree(xv, yv, opts_present, opts)
+        } else if op == "forest" {
+            ml_train_forest(xv, yv, opts_present, opts)
+        } else {
+            ml_train_mlp(xv, yv, opts_present, opts)
+        }
+        if !model.ok { return ml_err(model.err) }
+        let preds = ml_predictions(model.clone(), arg.clone())
+        if !preds.ok { return ml_err(preds.err) }
+        if op == "tree" {
+            return jobj([
+                jp("ok", jbool(true)),
+                jp("classes", ml_classes_json(model.classes.clone())),
+                jp("depth", jint(model.depth.to_i64())),
+                jp("n", jint(model.n.to_i64())),
+                jp("featureImportance",
+                    ml_importance_json(model.importance.clone())),
+                jp("accuracy", jf64(model.accuracy)),
+                jp("tree", ml_node_json(model.tree.clone(),
+                    model.classes.clone())),
+                jp("predictions", preds.preds),
+            ])
+        }
+        if op == "forest" {
+            // trees omitted from protocol (named bound)
+            return jobj([
+                jp("ok", jbool(true)),
+                jp("classes", ml_classes_json(model.classes.clone())),
+                jp("n", jint(model.n.to_i64())),
+                jp("seed", jint(model.seed)),
+                jp("featureImportance",
+                    ml_importance_json(model.importance.clone())),
+                jp("oobAccuracy", if model.has_oob {
+                    jf64(model.oob)
+                } else { jnull() }),
+                jp("accuracy", jf64(model.accuracy)),
+                jp("predictions", preds.preds),
+            ])
+        }
+        let hidden_json: Vec<JVal> = []
+        for h in model.hidden { hidden_json.push(jint(h.to_i64())) }
+        let weights_json: Vec<JVal> = []
+        for layer in model.weights {
+            weights_json.push(jepa_mat_json(layer))
+        }
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("classes", ml_classes_json(model.classes.clone())),
+            jp("loss", jf64(model.loss)),
+            jp("hidden", jarr(hidden_json)),
+            jp("seed", jint(model.seed)),
+            jp("n", jint(model.n.to_i64())),
+            jp("accuracy", jf64(model.accuracy)),
+            jp("predictions", preds.preds),
+            jp("weights", jarr(weights_json)),
+            jp("biases", jepa_mat_json(model.biases.clone())),
+            jp("mean", jepa_vec_json(model.mean.clone())),
+            jp("std", jepa_vec_json(model.std.clone())),
+        ])
+    }
+    if op == "evaluate" {
+        let yt_v = jget(arg.clone(), "yTrue")
+        let yp_v = jget(arg.clone(), "yPred")
+        if !jis_arr(yt_v.clone()) || jas_arr(yt_v.clone()).len() == 0
+            || !jis_arr(yp_v.clone())
+            || jas_arr(yt_v.clone()).len()
+                != jas_arr(yp_v.clone()).len() {
+            return ml_err(
+                "evaluateClassifier needs paired non-empty yTrue/yPred")
+        }
+        let y_true = jas_arr(yt_v)
+        let y_pred = jas_arr(yp_v)
+        if y_true.len() > 100000 {
+            return ml_err("ml: evaluate exceeds 100000 labels (cap)")
+        }
+        for label in y_true {
+            if jis_arr(label.clone()) || jis_obj(label.clone()) {
+                return ml_err("ml: labels must be scalars")
+            }
+        }
+        for label in y_pred {
+            if jis_arr(label.clone()) || jis_obj(label.clone()) {
+                return ml_err("ml: labels must be scalars")
+            }
+        }
+        let both: Vec<JVal> = []
+        for label in y_true { both.push(label.clone()) }
+        for label in y_pred { both.push(label.clone()) }
+        let labels = ml_classes_of(both)
+        let matrix: Vec<Vec<u64>> = []
+        for i in 0..labels.len() {
+            let row: Vec<u64> = []
+            for j in 0..labels.len() { row.push(0) }
+            matrix.push(row)
+        }
+        let correct: u64 = 0
+        for i in 0..y_true.len() {
+            let ti = ml_class_index(labels.clone(),
+                y_true[i].clone()).to_u64()
+            let pi = ml_class_index(labels.clone(),
+                y_pred[i].clone()).to_u64()
+            matrix[ti][pi] = matrix[ti][pi] + 1
+            if ml_label_eq(y_true[i].clone(), y_pred[i].clone()) {
+                correct += 1
+            }
+        }
+        let keys = ml_label_keys(labels.clone())
+        let per_class: Vec<JPair> = []
+        let f1_sum: f64 = 0.0
+        for i in 0..labels.len() {
+            let tp = matrix[i][i].to_f64()
+            let col_sum: u64 = 0
+            for r in 0..labels.len() { col_sum += matrix[r][i] }
+            let row_sum: u64 = 0
+            for c in 0..labels.len() { row_sum += matrix[i][c] }
+            let fp = col_sum.to_f64() - tp
+            let fn_ = row_sum.to_f64() - tp
+            let precision = if tp + fp != 0.0 {
+                tp / (tp + fp)
+            } else { 0.0 }
+            let recall = if tp + fn_ != 0.0 {
+                tp / (tp + fn_)
+            } else { 0.0 }
+            let f1 = if precision + recall != 0.0 {
+                2.0 * precision * recall / (precision + recall)
+            } else { 0.0 }
+            f1_sum = f1_sum + f1
+            per_class.push(jp(keys[i].clone(), jobj([
+                jp("precision", jf64(precision)),
+                jp("recall", jf64(recall)),
+                jp("f1", jf64(f1)),
+                jp("support", jint(row_sum.to_i64())),
+            ])))
+        }
+        let matrix_json: Vec<JVal> = []
+        for row in matrix {
+            let cells: Vec<JVal> = []
+            for c in row { cells.push(jint(c.to_i64())) }
+            matrix_json.push(jarr(cells))
+        }
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("accuracy",
+                jf64(correct.to_f64() / y_true.len().to_f64())),
+            jp("confusion", jobj([
+                jp("labels", ml_classes_json(labels.clone())),
+                jp("matrix", jarr(matrix_json)),
+            ])),
+            jp("perClass", jobj(per_class)),
+            jp("macroF1", jf64(f1_sum / labels.len().to_f64())),
+        ])
+    }
+    if op == "split" {
+        let xv = jget(arg.clone(), "X")
+        let yv = jget(arg.clone(), "y")
+        let data = ml_validate_data(xv.clone(), yv.clone(),
+            "trainTestSplit")
+        if !data.ok { return ml_err(data.err) }
+        let ratio: f64 = 0.25
+        if jhas(arg.clone(), "testRatio") {
+            let rv = jget(arg.clone(), "testRatio")
+            if jepa_is_num(rv.clone()) { ratio = jas_f64(rv) }
+            else { ratio = 0.0 / 0.0 }
+        }
+        if !(ratio > 0.0 && ratio < 1.0) {
+            return ml_err(
+                "trainTestSplit: testRatio must be between 0 and 1")
+        }
+        let seed_u32: u64 = 1
+        if jhas(arg.clone(), "seed") {
+            let sv = jget(arg.clone(), "seed")
+            if !jepa_is_num(sv.clone())
+                || !std.f64.is_finite(jas_f64(sv.clone())) {
+                return ml_err("ml: seed must be a finite number")
+            }
+            seed_u32 = jepa_seed_u32(sv)
+        }
+        let n = data.x.len()
+        let order = ml_shuffle_order(n, seed_u32)
+        let rounded = std.f64.floor(n.to_f64() * ratio + 0.5)
+        let n_test = std.f64.to_u64(rounded)
+        if n_test < 1 { n_test = 1 }
+        if n_test > n - 1 { n_test = n - 1 }
+        let x_rows = jas_arr(xv)
+        let y_items = jas_arr(yv)
+        let x_train: Vec<JVal> = []
+        let y_train: Vec<JVal> = []
+        let x_test: Vec<JVal> = []
+        let y_test: Vec<JVal> = []
+        for k in 0..order.len() {
+            let i = order[k]
+            if k < n_test {
+                x_test.push(x_rows[i].clone())
+                y_test.push(y_items[i].clone())
+            } else {
+                x_train.push(x_rows[i].clone())
+                y_train.push(y_items[i].clone())
+            }
+        }
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("XTrain", jarr(x_train)),
+            jp("yTrain", jarr(y_train)),
+            jp("XTest", jarr(x_test)),
+            jp("yTest", jarr(y_test)),
+        ])
+    }
+    if op == "crossval" {
+        let xv = jget(arg.clone(), "X")
+        let yv = jget(arg.clone(), "y")
+        let data = ml_validate_data(xv.clone(), yv.clone(),
+            "crossValidate")
+        if !data.ok { return ml_err(data.err) }
+        let kind = jas_str(jget(arg.clone(), "kind"))
+        if kind != "tree" && kind != "forest" && kind != "mlp" {
+            return ml_err("crossValidate needs a model factory")
+        }
+        let folds_opt = jepa_opt_int(arg.clone(), "folds", 5, "")
+        if !folds_opt.ok || folds_opt.val < 2
+            || folds_opt.val.to_u64() > data.x.len() {
+            return ml_err(
+                "crossValidate: folds must be an integer 2..n")
+        }
+        let folds = folds_opt.val.to_u64()
+        let seed_u32: u64 = 1
+        if jhas(arg.clone(), "seed") {
+            let sv = jget(arg.clone(), "seed")
+            if !jepa_is_num(sv.clone())
+                || !std.f64.is_finite(jas_f64(sv.clone())) {
+                return ml_err("ml: seed must be a finite number")
+            }
+            seed_u32 = jepa_seed_u32(sv)
+        }
+        let order = ml_shuffle_order(data.x.len(), seed_u32)
+        let opts_present = jhas(arg.clone(), "opts")
+        let opts = ml_opts_of(arg.clone())
+        let x_rows = jas_arr(xv)
+        let y_items = jas_arr(yv)
+        let scores: Vec<f64> = []
+        for f in 0..folds {
+            let x_train: Vec<JVal> = []
+            let y_train: Vec<JVal> = []
+            let test_idx: Vec<u64> = []
+            for k in 0..order.len() {
+                if k % folds == f {
+                    test_idx.push(order[k])
+                } else {
+                    x_train.push(x_rows[order[k]].clone())
+                    y_train.push(y_items[order[k]].clone())
+                }
+            }
+            let model = if kind == "tree" {
+                ml_train_tree(jarr(x_train), jarr(y_train),
+                    opts_present, opts.clone())
+            } else if kind == "forest" {
+                ml_train_forest(jarr(x_train), jarr(y_train),
+                    opts_present, opts.clone())
+            } else {
+                ml_train_mlp(jarr(x_train), jarr(y_train),
+                    opts_present, opts.clone())
+            }
+            if !model.ok { return ml_err(model.err) }
+            let correct: u64 = 0
+            for i in test_idx {
+                let pred = ml_predict_row(model.clone(),
+                    data.x[i].clone())
+                if ml_label_eq(
+                    model.classes[pred.label_idx].clone(),
+                    data.y[i].clone()) {
+                    correct += 1
+                }
+            }
+            scores.push(correct.to_f64()
+                / test_idx.len().to_f64())
+        }
+        let sum: f64 = 0.0
+        for s in scores { sum = sum + s }
+        return jobj([
+            jp("ok", jbool(true)),
+            jp("scores", jepa_vec_json(scores.clone())),
+            jp("folds", jint(folds.to_i64())),
+            jp("meanAccuracy",
+                jf64(sum / scores.len().to_f64())),
+        ])
+    }
+    ml_err("ml: unknown op $op")
+}
+
+// ---- tests (expected values from the 0.52.0 oracle) ----
+pub fn jepa_test_close(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) <= 1e-9 * (1.0 + std.f64.abs(b))
+}
+test "t_jepa_features" {
+    let r = jepa_cmd(parse_json(
+        "{\"op\":\"features\",\"line\":\"ACT [compile: code]\"}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    assert stringify_json(jget(r, "features"), false)
+        == "[16,16,16,350,436]"
+    let r2 = jepa_cmd(parse_json(
+        "{\"op\":\"features\",\"line\":\"JSD ! @K [evidence over surface]\"}")?)
+    assert stringify_json(jget(r2, "features"), false)
+        == "[1,1,1,33,51,484,143,188]"
+    let bad = jepa_cmd(parse_json(
+        "{\"op\":\"features\",\"line\":\"FOO [x]\"}")?)
+    assert !jas_bool(jget(bad.clone(), "ok"))
+    assert jas_str(jget(bad, "error")) == "line 1: unknown head FOO"
+    let bad2 = jepa_cmd(parse_json(
+        "{\"op\":\"features\",\"line\":\"END [x]\"}")?)
+    assert jas_str(jget(bad2, "error"))
+        == "line 1: END takes no frame"
+}
+test "t_jepa_generate_pairs" {
+    let r = jepa_cmd(parse_json(
+        "{\"op\":\"generate\",\"n\":2,\"seed\":1}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    let programs = jget(r, "programs")
+    assert jas_arr(programs.clone()).len() == 2
+    let first = jas_arr(jas_arr(programs)[0].clone())
+    assert jas_str(first[0].clone()) == "ASL [creator: data task]"
+    assert jas_str(first[4].clone()) == "ACT [count: data]"
+    let p = jepa_cmd(jobj([jp("op", jstr("pairs")),
+        jp("programs", programs)]))
+    assert jas_arr(jget(p.clone(), "pairs")).len() == 12
+    let pair0 = jas_arr(jget(p, "pairs"))[0].clone()
+    assert jas_str(jget(pair0, "target"))
+        == "JSD ! [evidence over surface]"
+}
+test "t_jepa_create_encode_energy_rank" {
+    let c = jepa_cmd(parse_json("{\"op\":\"create\"}")?)
+    assert jas_bool(jget(c.clone(), "ok"))
+    assert jas_int(jget(c.clone(), "dim")) == 24
+    let weights = jget(c, "weights")
+    let enc = jepa_cmd(jobj([jp("op", jstr("encode")),
+        jp("weights", weights.clone()),
+        jp("lines", parse_json(
+            "[\"ASL [creator: code task]\",\"GOAL [finish code work]\"]")?)]))
+    let emb = jas_arr(jget(enc, "embedding"))
+    assert emb.len() == 24
+    assert jepa_test_close(jas_f64(emb[0].clone()),
+        0.09622365577767293)
+    let en = jepa_cmd(jobj([jp("op", jstr("energy")),
+        jp("weights", weights.clone()),
+        jp("context", parse_json(
+            "[\"ASL [creator: code task]\",\"GOAL [finish code work]\"]")?),
+        jp("target", jstr("ACT [compile: code]"))]))
+    assert jepa_test_close(jas_f64(jget(en, "energy")),
+        0.03801457521601119)
+    // rank: true next line first (oracle order/energies, seed 42)
+    let gen = jepa_cmd(parse_json(
+        "{\"op\":\"generate\",\"n\":40,\"seed\":1}")?)
+    let pairs_r = jepa_cmd(jobj([jp("op", jstr("pairs")),
+        jp("programs", jget(gen, "programs"))]))
+    let pair0 = jas_arr(jget(pairs_r, "pairs"))[0].clone()
+    let ranked_r = jepa_cmd(jobj([jp("op", jstr("rank")),
+        jp("weights", weights),
+        jp("context", jget(pair0.clone(), "context")),
+        jp("candidates", parse_json(
+            "[\"REPORT [ledger, proof]\",\"JSD ! [evidence over surface]\",\"HOLD [delete, spend, send]\"]")?)]))
+    let ranked = jas_arr(jget(ranked_r, "ranked"))
+    assert jas_int(jget(ranked[0].clone(), "index")) == 1
+    assert jas_int(jget(ranked[1].clone(), "index")) == 2
+    assert jas_int(jget(ranked[2].clone(), "index")) == 0
+    assert jepa_test_close(
+        jas_f64(jget(ranked[0].clone(), "energy")),
+        0.027069970525886347)
+}
+test "t_jepa_train_loss_decreases_exact" {
+    // 72 pairs (>= 64: exercises TimSort merges in the shuffle)
+    let gen = jepa_cmd(parse_json(
+        "{\"op\":\"generate\",\"n\":12,\"seed\":1}")?)
+    let pairs_r = jepa_cmd(jobj([jp("op", jstr("pairs")),
+        jp("programs", jget(gen, "programs"))]))
+    let c = jepa_cmd(parse_json("{\"op\":\"create\"}")?)
+    let trained = jepa_cmd(jobj([jp("op", jstr("train")),
+        jp("weights", jget(c, "weights")),
+        jp("pairs", jget(pairs_r, "pairs")),
+        jp("epochs", jint(5))]))
+    assert jas_bool(jget(trained.clone(), "ok"))
+    let first = jas_f64(jget(trained.clone(), "firstLoss"))
+    let final = jas_f64(jget(trained.clone(), "finalLoss"))
+    assert final < first
+    assert jepa_test_close(first, 0.08696174127218582)
+    assert jepa_test_close(final, 0.08661358472494296)
+    assert jepa_test_close(jas_f64(jget(trained, "meanStd")),
+        0.08509569787593152)
+}
+test "t_jepa_malformed_refused" {
+    let r = jepa_cmd(parse_json("{\"op\":\"create\",\"dim\":129}")?)
+    assert !jas_bool(jget(r, "ok"))
+    let r2 = jepa_cmd(parse_json("{\"op\":\"nope\"}")?)
+    assert !jas_bool(jget(r2, "ok"))
+    let r3 = jepa_cmd(parse_json(
+        "{\"op\":\"energy\",\"weights\":{},\"context\":[],\"target\":\"ACT [x]\"}")?)
+    assert !jas_bool(jget(r3, "ok"))
+    let r4 = jepa_cmd(parse_json("{\"op\":\"generate\",\"n\":-1}")?)
+    assert !jas_bool(jget(r4, "ok"))
+}
+test "t_ml_tree_separates" {
+    let r = ml_cmd(parse_json(
+        "{\"op\":\"tree\",\"X\":[[0,0],[0,1],[1,0],[1,1],[2,2],[2,3],[3,2],[3,3]],\"y\":[\"a\",\"a\",\"a\",\"a\",\"b\",\"b\",\"b\",\"b\"],\"predictRows\":[[0,0],[3,3]]}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    assert jepa_test_close(jas_f64(jget(r.clone(), "accuracy")), 1.0)
+    assert jas_int(jget(r.clone(), "depth")) == 1
+    let preds = jas_arr(jget(r.clone(), "predictions"))
+    assert jas_str(jget(preds[0].clone(), "label")) == "a"
+    assert jas_str(jget(preds[1].clone(), "label")) == "b"
+    let imp = jas_arr(jget(r, "featureImportance"))
+    assert jepa_test_close(jas_f64(imp[0].clone()), 1.0)
+    assert jepa_test_close(jas_f64(imp[1].clone()), 0.0)
+}
+test "t_ml_forest_oob" {
+    let r = ml_cmd(parse_json(
+        "{\"op\":\"forest\",\"X\":[[0,0],[0,1],[1,0],[1,1],[2,2],[2,3],[3,2],[3,3]],\"y\":[\"a\",\"a\",\"a\",\"a\",\"b\",\"b\",\"b\",\"b\"],\"predictRows\":[[3,3]]}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    assert jepa_test_close(jas_f64(jget(r.clone(), "accuracy")), 1.0)
+    assert jepa_test_close(jas_f64(jget(r.clone(), "oobAccuracy")),
+        1.0)
+    let imp = jas_arr(jget(r.clone(), "featureImportance"))
+    assert jepa_test_close(jas_f64(imp[0].clone()),
+        0.43169398907103823)
+    assert jepa_test_close(jas_f64(imp[1].clone()),
+        0.5683060109289617)
+    let preds = jas_arr(jget(r, "predictions"))
+    assert jas_str(jget(preds[0].clone(), "label")) == "b"
+}
+test "t_ml_mlp_separable" {
+    let r = ml_cmd(parse_json(
+        "{\"op\":\"mlp\",\"X\":[[0,0],[0,1],[1,0],[1,1],[2,2],[2,3],[3,2],[3,3]],\"y\":[\"a\",\"a\",\"a\",\"a\",\"b\",\"b\",\"b\",\"b\"],\"predictRows\":[[0,0]]}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    assert jepa_test_close(jas_f64(jget(r.clone(), "accuracy")), 1.0)
+    assert jepa_test_close(jas_f64(jget(r.clone(), "loss")),
+        0.0008013115716413173)
+    let preds = jas_arr(jget(r, "predictions"))
+    assert jas_str(jget(preds[0].clone(), "label")) == "a"
+}
+test "t_ml_evaluate_split_crossval" {
+    let ev = ml_cmd(parse_json(
+        "{\"op\":\"evaluate\",\"yTrue\":[\"a\",\"b\",\"b\"],\"yPred\":[\"a\",\"a\",\"b\"]}")?)
+    assert jepa_test_close(jas_f64(jget(ev.clone(), "accuracy")),
+        0.6666666666666666)
+    assert jepa_test_close(jas_f64(jget(ev.clone(), "macroF1")),
+        0.6666666666666666)
+    let confusion = jget(ev, "confusion")
+    assert stringify_json(jget(confusion, "matrix"), false)
+        == "[[1,0],[1,1]]"
+    let sp = ml_cmd(parse_json(
+        "{\"op\":\"split\",\"X\":[[0,0],[0,1],[1,0],[1,1],[2,2],[2,3],[3,2],[3,3]],\"y\":[\"a\",\"a\",\"a\",\"a\",\"b\",\"b\",\"b\",\"b\"],\"testRatio\":0.25,\"seed\":1}")?)
+    assert stringify_json(jget(sp.clone(), "XTest"), false)
+        == "[[2,2],[3,2]]"
+    assert stringify_json(jget(sp, "yTrain"), false)
+        == "[\"b\",\"a\",\"b\",\"a\",\"a\",\"a\"]"
+    let cv = ml_cmd(parse_json(
+        "{\"op\":\"crossval\",\"kind\":\"tree\",\"X\":[[0,0],[0,1],[1,0],[1,1],[2,2],[2,3],[3,2],[3,3]],\"y\":[\"a\",\"a\",\"a\",\"a\",\"b\",\"b\",\"b\",\"b\"],\"folds\":4,\"seed\":1}")?)
+    assert stringify_json(jget(cv.clone(), "scores"), false)
+        == "[0,1,1,1]"
+    assert jepa_test_close(jas_f64(jget(cv, "meanAccuracy")), 0.75)
+}
+test "t_ml_label_collision_keys" {
+    let r = ml_cmd(parse_json(
+        "{\"op\":\"tree\",\"X\":[[0],[0],[9],[9]],\"y\":[1,1,\"1\",\"1\"],\"predictRows\":[[0],[9]]}")?)
+    assert jas_bool(jget(r.clone(), "ok"))
+    let preds = jas_arr(jget(r, "predictions"))
+    let proba0 = stringify_json(jget(preds[0].clone(), "proba"),
+        false)
+    assert contains_sub(proba0, "\"number:1\":1")
+    assert contains_sub(proba0, "\"string:1\":0")
+    assert jas_int(jget(preds[0].clone(), "label")) == 1
+    assert jas_str(jget(preds[1].clone(), "label")) == "1"
+}
+test "t_ml_malformed_exact_errors" {
+    let r = ml_cmd(parse_json(
+        "{\"op\":\"tree\",\"X\":[[0],[1]],\"y\":[\"a\",\"b\"],\"opts\":{\"maxdepth\":2}}")?)
+    assert jas_str(jget(r, "error"))
+        == "trainDecisionTree: unknown option maxdepth"
+    let r2 = ml_cmd(parse_json(
+        "{\"op\":\"mlp\",\"X\":[[0],[1]],\"y\":[\"a\",\"a\"]}")?)
+    assert jas_str(jget(r2, "error"))
+        == "trainMlp: needs at least 2 classes"
+    let r3 = ml_cmd(parse_json(
+        "{\"op\":\"tree\",\"X\":[[0]],\"y\":[\"a\"]}")?)
+    assert jas_str(jget(r3, "error"))
+        == "trainDecisionTree needs paired X/y, n>=2"
+    let r4 = ml_cmd(parse_json(
+        "{\"op\":\"forest\",\"X\":[[0],[1]],\"y\":[\"a\",\"b\"],\"opts\":{\"trees\":0}}")?)
+    assert jas_str(jget(r4, "error"))
+        == "trainRandomForest: trees must be an integer 1..1000"
+    let r5 = ml_cmd(parse_json(
+        "{\"op\":\"evaluate\",\"yTrue\":[\"a\"],\"yPred\":[]}")?)
+    assert jas_str(jget(r5, "error"))
+        == "evaluateClassifier needs paired non-empty yTrue/yPred"
+    let r6 = ml_cmd(parse_json(
+        "{\"op\":\"tree\",\"X\":[[0,0],[1,1]],\"y\":[\"a\",\"b\"],\"predictRows\":[[1]]}")?)
+    assert jas_str(jget(r6, "error"))
+        == "trainDecisionTree: predict needs 2 finite numeric features"
+}

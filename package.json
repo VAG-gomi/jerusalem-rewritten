@@ -6,7 +6,7 @@
  "bugs": {
   "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
  },
- "description": "Jerusalem Rewritten pure Blood/Wasm: every candidate organ rewritten in Blood 0.0.28, compiled to one .wasm; JS thin host only (bytes/argv/files). Laws/proof/binding judge, ownership/effects/property, strings/JSON/stdlib, checked i64, syntax, Plus HOLD/proof/UNKNOWN/Council/bug-hunt/huntAll. v1.0.0 Latest (owner eye PASS 2026-12-31); outside-user/production/world-language bounds named in README/STATUS, not claimed. No npm publish.",
+ "description": "Jerusalem Rewritten pure Blood/Wasm v1.1.0: candidate organs + JEPA/ML, MCP server/client, signed packages/registry, ecosystem rewritten in Blood 0.0.28, compiled to one .wasm; JS thin IO host only (stdio/spawn/HTTP/fs/Ed25519 primitive). Differential vs Jerusalem 0.52.0, blind refuter PASS BOUNDED; outside-user/production/world-language UNKNOWN, named in README/STATUS. No npm publish.",
  "engines": {
   "node": ">=18"
  },
@@ -21,7 +21,8 @@
   "README.md",
   "LICENSE",
   "STATUS.md",
-  "CARD-PURE.md"
+  "CARD-PURE.md",
+  "CARD-NEXT.md"
  ],
  "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
  "license": "Apache-2.0",
@@ -38,5 +39,5 @@
   "test": "node --test --test-concurrency=1"
  },
  "type": "module",
- "version": "1.0.0"
+ "version": "1.1.0"
 }

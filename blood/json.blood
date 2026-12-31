@@ -116,10 +116,11 @@ pub fn is_alpha_b(b: u8) -> bool {
 pub fn lower_str(s: str) -> str { std.text.ascii_lower_str(s) }
 pub fn trim_str(s: str) -> str { s.trim() }
 pub fn str_slice(s: str, a: u64, b: u64) -> str {
-    let bytes = std.bytes.of_str(s)
+    // Byte-index directly: of_str(s) copied the whole string per
+    // slice, making line parsing / escaping quadratic (EDGE-5).
     let out = std.bytes.Bytes.new()
     let i = a
-    while i < b && i < bytes.len() { out.push_byte(bytes[i]); i += 1 }
+    while i < b && i < s.len() { out.push_byte(s.byte(i)); i += 1 }
     out.to_str() ?? ""
 }
 pub fn starts_with_at(s: str, pos: u64, pat: str) -> bool {
@@ -201,16 +202,20 @@ pub fn push_utf8(mut out: std.bytes.Bytes, cp: u64) {
 }
 
 // ---- JSON parse ----
-pub struct JParser { bytes: Vec<u8>, pos: u64, nodes: u64, max_depth: u64 }
+pub struct JParser { bytes: Vec<u8>, pos: u64, nodes: u64, max_depth: u64, max_nodes: u64, allow_big: bool }
 
 pub fn parse_json(text: str) -> JVal fails { Err } {
     parse_json_limits(text, 65536, 32)?
 }
 pub fn parse_json_limits(text: str, max_bytes: u64,
                          max_depth: u64) -> JVal fails { Err } {
+    parse_json_limits_nodes(text, max_bytes, max_depth, 100000, false)?
+}
+pub fn parse_json_limits_nodes(text: str, max_bytes: u64,
+        max_depth: u64, max_nodes: u64, allow_big: bool) -> JVal fails { Err } {
     if text.len() > max_bytes { fail .Msg("json_too_large>$max_bytes") }
     let p = JParser { bytes: std.bytes.of_str(text), pos: 0, nodes: 0,
-        max_depth: max_depth }
+        max_depth: max_depth, max_nodes: max_nodes, allow_big: allow_big }
     let v = jparse_value(mut p, 0)?
     jparse_ws(mut p)
     if p.pos != p.bytes.len() {
@@ -228,7 +233,7 @@ pub fn jparse_ws(mut p: JParser) {
 pub fn jparse_value(mut p: JParser, depth: u64) -> JVal fails { Err } {
     if depth > p.max_depth { fail .Msg("json_parse:json_too_deep@${p.pos}") }
     p.nodes += 1
-    if p.nodes > 100000 { fail .Msg("json_parse:json_too_many_nodes@${p.pos}") }
+    if p.nodes > p.max_nodes { fail .Msg("json_parse:json_too_many_nodes@${p.pos}") }
     jparse_ws(mut p)
     if p.pos >= p.bytes.len() { fail .Msg("json_parse:bad_value@${p.pos}") }
     let c = p.bytes[p.pos]
@@ -404,10 +409,14 @@ pub fn jparse_number(mut p: JParser) -> JVal fails { Err } {
     let raw_bytes: Vec<u8> = []
     for i in start..p.pos { raw_bytes.push(p.bytes[i]) }
     let raw = std.text.from_utf8_slice(raw_bytes) ?? ""
-    normalize_number(raw, start)?
+    normalize_number_mode(raw, start, p.allow_big)?
 }
 // Decimal normalization with candidate refusal rules.
 pub fn normalize_number(raw: str, at: u64) -> JVal fails { Err } {
+    normalize_number_mode(raw, at, false)?
+}
+pub fn normalize_number_mode(raw: str, at: u64, allow_big: bool)
+        -> JVal fails { Err } {
     let bytes = std.bytes.of_str(raw)
     let i: u64 = 0
     let neg = false
@@ -466,6 +475,9 @@ pub fn normalize_number(raw: str, at: u64) -> JVal fails { Err } {
     // written with fraction/exponent (9007199254740992.1)
     if std.f64.trunc(fval) == fval
         && (fval > 9007199254740991.0 || fval < -9007199254740991.0) {
+        // Protocol payloads (JEPA/ML data) carry big finite numbers
+        // as Float like JS Number; candidate json-parse still refuses.
+        if allow_big { return .Float(js_number_str(fval)) }
         fail .Msg("json_parse:json_number_out_of_range@$end")
     }
     // integer-valued?
@@ -496,6 +508,7 @@ pub fn normalize_number(raw: str, at: u64) -> JVal fails { Err } {
         // safe integer bound 9007199254740991 (16 digits)
         if int_digits.len() > 16
             || (int_digits.len() == 16 && int_digits > "9007199254740991") {
+            if allow_big { return .Float(js_number_str(fval)) }
             fail .Msg("json_parse:json_number_out_of_range@$end")
         }
         let v = std.num.parse_i64(int_digits) ?? 0
@@ -596,32 +609,31 @@ pub fn format_decimal(neg: bool, digits_in: str, e10_in: i64) -> str {
 
 // ---- JSON stringify ----
 pub fn json_escape(s: str) -> str {
+    // Byte-buffer build: str_slice per char copied the whole string
+    // (O(n^2) on large MCP echo / JEPA weights — refuter R-1 family).
     let bytes = std.bytes.of_str(s)
-    let out: str = "\""
+    let out = std.bytes.Bytes.new()
+    out.push_byte(34u8)
     for i in 0..bytes.len() {
         let b = bytes[i]
-        if b == 34u8 { out.push("\\\"") }
-        else if b == 92u8 { out.push("\\\\") }
-        else if b == 8u8 { out.push("\\b") }
-        else if b == 12u8 { out.push("\\f") }
-        else if b == 10u8 { out.push("\\n") }
-        else if b == 13u8 { out.push("\\r") }
-        else if b == 9u8 { out.push("\\t") }
+        if b == 34u8 { out.push_byte(92u8); out.push_byte(34u8) }
+        else if b == 92u8 { out.push_byte(92u8); out.push_byte(92u8) }
+        else if b == 8u8 { out.push_byte(92u8); out.push_byte(98u8) }
+        else if b == 12u8 { out.push_byte(92u8); out.push_byte(102u8) }
+        else if b == 10u8 { out.push_byte(92u8); out.push_byte(110u8) }
+        else if b == 13u8 { out.push_byte(92u8); out.push_byte(114u8) }
+        else if b == 9u8 { out.push_byte(92u8); out.push_byte(116u8) }
         else if b < 32u8 {
-            out.push("\\u00")
-            out.push(hex32(b.to_u32())[6..8])
+            out.push_byte(92u8); out.push_byte(117u8)
+            out.push_byte(48u8); out.push_byte(48u8)
+            let hex = hex32(b.to_u32())
+            out.push_byte(hex.byte(6)); out.push_byte(hex.byte(7))
         } else {
-            // copy whole UTF-8 codepoint (bytes preserved)
-            let clen: u64 = 1
-            if b >= 240u8 { clen = 4 }
-            else if b >= 224u8 { clen = 3 }
-            else if b >= 192u8 { clen = 2 }
-            out.push(str_slice(s, i, i + clen))
-            i += clen - 1
+            out.push_byte(b)
         }
     }
-    out.push("\"")
-    out
+    out.push_byte(34u8)
+    out.to_str() ?? ""
 }
 pub fn utf16_units(s: str) -> Vec<u64> {
     let bytes = std.bytes.of_str(s)
