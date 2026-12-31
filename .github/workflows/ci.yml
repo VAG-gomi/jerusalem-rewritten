@@ -5,11 +5,27 @@ on:
   pull_request:
 
 jobs:
-  test:
+  pure-blood-wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node --test --test-concurrency=1
+      - name: Install Blood 0.0.28
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Blood tests
+        run: cd blood && blood test .
+      - name: Build dist/jerusalem.wasm
+        run: |
+          mkdir -p dist
+          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
+      - name: Node tests
+        run: node --test --test-concurrency=1
+      - name: CLI smoke
+        run: |
+          node host/cli.mjs version
+          echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
+          node host/cli.mjs controls
