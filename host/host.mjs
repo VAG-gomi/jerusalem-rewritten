@@ -16,11 +16,12 @@ export async function loadEngine(wasmPath) {
 }
 
 // One protocol call: "command\npayload" -> parsed JSON result.
-export async function call(command, payload = "") {
+export async function call(command, payload = "", outCapHint = 0) {
   const e = (await loadEngine()).exports;
   const input = new TextEncoder().encode(
     payload ? `${command}\n${payload}` : command);
-  let outCap = Math.max(1 << 20, input.length * 4 + 65536);
+  let outCap = Math.min(1 << 28, Math.max(1 << 20,
+    input.length * 4 + 65536, outCapHint));
   for (;;) {
     const inPtr = e.blood_alloc(input.length, 16) >>> 0;
     const outPtr = e.blood_alloc(outCap, 16) >>> 0;
@@ -60,3 +61,31 @@ export const adjudicate = (claim) => call("adjudicate", JSON.stringify(claim));
 export const hunt = (input) => call("hunt", JSON.stringify(input));
 export const controls = () => call("controls");
 export const plus = (arg) => call("plus", JSON.stringify(arg));
+export const compile = (source, opts = {}) =>
+  // Compiled module + base64 can reach ~42x source size (scat/seq stmts);
+  // size the output buffer so the engine does not re-run the
+  // whole compile on a too-small buffer (blind round 2).
+  call("compile", JSON.stringify({ source, ...opts }),
+    Math.min(1 << 28, source.length * 48 + 65536));
+// Execution adapter: Blood compiles source to a real .wasm
+// module (no imports); the host only instantiates those bytes
+// (runtime primitive, like Ed25519 in host) and calls run().
+// No proof hash chain and no fuel cap on this route — compiled
+// execution is the speed path; eval/run remain proof/detention.
+export async function compileRun(source, opts = {}) {
+  const c = await compile(source, opts);
+  if (!c.ok) return { ran: false, why: c.error, compile: c };
+  const bytes = Buffer.from(c.wasmBase64, "base64");
+  try {
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const raw = instance.exports.run();
+    const value = raw <= 9007199254740991n
+      && raw >= -9007199254740991n ? Number(raw) : String(raw);
+    return { ran: true, value, valueStr: String(raw),
+      bind: c.bind, byteLength: c.byteLength, sha256: c.sha256 };
+  } catch (err) {
+    return { ran: true, trapped: true,
+      error: `wasm_trap:${err.message}`,
+      bind: c.bind, byteLength: c.byteLength, sha256: c.sha256 };
+  }
+}

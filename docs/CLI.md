@@ -28,6 +28,10 @@ Blood/Wasm engine; the host moves bytes.
 ## Compute surface (checked i64, law-bound)
 
 - `eval` — `{"source": "return 6*7;", "stdlib": false}`.
+- `compile` — `{"source": "...", "stdlib": false}` → real
+  `.wasm` module bytes (base64) emitted by Blood, no imports,
+  `run() -> i64`; see [COMPILER.md](COMPILER.md). Translation
+  only: no proof chain; `eval`/`run` are the proof paths.
 - `bind` — `{"source": "...", "stdlib": false}` → bind token.
 - `run` — guarded: `{"law", "source", "stdlib", "claim",
   "action", "heldActions"}`; detention, law PERMIT, claim gate,

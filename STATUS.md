@@ -1,3 +1,46 @@
+# STATUS — v1.5.0 compiler codegen (2026-12-31)
+Owner yes (execution authorized): compiler codegen, differential,
+blind, push, CI, Latest if pass; npm publish owner later;
+browser/playground last (CARD-CODEGEN.md). Built
+blood/codegen.blood: compute source -> real .wasm module bytes
+emitted directly in Blood (no imports, memory+run()->i64,
+checked i64 traps, sound kind inference with over-refusal,
+tagged arrays/strings, 4MiB heap, reachable-only functions);
+`compile` command on Node CLI + native binary (byte-equal);
+host compileRun execution adapter (Blood compiles, host only
+instantiates). Closes the named non-carried candidate
+compileToWasm surface. Parser depth cap 200 now covers unary
+chains; duplicate param/fn checks sort-based; canon merge sort.
+Evidence: Blood tests 75/75; node suite 225/225; differential
+320 seeded programs byte-identical to candidate codegen +
+value-exact vs interpreter; controls known-bad trap/refuse,
+known-good boundary clear; bench exact T1/T3/T4 compiled run
+0.838/0.122/0.082ms vs proof interpreter 1471/290/235ms
+(compile 0.325/0.681/0.292ms); wasm 1911583 bytes SHA-256
+e25f424943b00fa7c7b2b727028ddebd5f35159a38d7131996609061f37c2336;
+native 1981480 bytes (CI rebuilds both from Blood source).
+Blind refuter: R1 FAIL kept (compile blowup chains/statements
++ pure-elem false refusal, controls 11/11+34/34), R2 FAIL kept
+(many-fn quadratic, zigzag sweeps, Node call-chain trap),
+R3 FAIL kept (unary SIGSEGV/cubic, scat quadratic), R4 FAIL
+kept (many-params duplicate scan, vars x ifs defined clones),
+each ledger-fixed with regressions; fresh R5 PASS BOUNDED
+(controls 15/15+7/7, fuzz 450 0 bad, 0 REAL, 3 EDGE:
+duplicate_fn error-text divergence named in COMPATIBILITY,
+if/else intersection + arity-call quadratics ledger-fixed
+post-blind builder-verified, codegen tests 12/12).
+Bounds named: compiled module carries no proof hash chain and
+no fuel cap (eval/run remain proof/detention paths); recursion
+host-stack bound; mixed-kind over-refusal; pure string/array
+element programs compile here, candidate refuses (strictly
+less refusal); unary depth divergence; heap 4MiB fixed;
+native compiles but embeds no Wasm runtime for compiled
+modules; crafted-name hash flooding seconds at cap; browser
+last; npm registry publish owner step, not done here; outside
+user/production/world language UNKNOWN, not claimed.
+History below.
+
+---
 # STATUS — v1.4.1 npm release preparation (2026-12-31)
 Owner yes (execution + cleanroom authorized): rename bin,
 v1.4.1, fix private/docs/description, push, CI, cleanroom

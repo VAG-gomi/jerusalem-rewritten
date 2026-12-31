@@ -1,6 +1,6 @@
 // Bench pure Blood/Wasm vs candidate routes, same-day, exact first.
 import * as cand from "../src/index.mjs";
-import { call } from "../host/host.mjs";
+import { call, compile } from "../host/host.mjs";
 const SRC = {
   T1: { src: "let s=0; let i=1; while(i<=200000){ s=s+i*i; i=i+1; } return s;",
         expected: 2666686666700000 },
@@ -28,5 +28,14 @@ for (const [name, { src, expected }] of Object.entries(SRC)) {
   if (timeit.last !== expected) throw new Error(`${name} cand wasm mismatch`);
   const interpMs = await timeit(() => cand.interpret(prog).value, 5);
   if (timeit.last !== expected) throw new Error(`${name} cand interp mismatch`);
-  console.log(`${name} expected=${expected} pure_blood_wasm_median_ms=${pureMs.toFixed(3)} candidate_wasm_median_ms=${wasmMs.toFixed(3)} candidate_interp_median_ms=${interpMs.toFixed(3)}`);
+  // Blood compiler codegen: compile once (timed separately),
+  // then execute the emitted module (no proof chain, no fuel).
+  const compileMs = await timeit(async () =>
+    (await compile(src)).byteLength, 15);
+  const compiled = await compile(src);
+  const bytes = Buffer.from(compiled.wasmBase64, "base64");
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const codegenMs = await timeit(() => Number(instance.exports.run()), 15);
+  if (timeit.last !== expected) throw new Error(`${name} codegen mismatch`);
+  console.log(`${name} expected=${expected} pure_blood_wasm_median_ms=${pureMs.toFixed(3)} blood_codegen_run_median_ms=${codegenMs.toFixed(3)} blood_compile_median_ms=${compileMs.toFixed(3)} compiled_bytes=${compiled.byteLength} candidate_wasm_median_ms=${wasmMs.toFixed(3)} candidate_interp_median_ms=${interpMs.toFixed(3)}`);
 }

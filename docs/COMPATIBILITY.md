@@ -16,15 +16,17 @@ carried, named, never implied.
 | JEPA + ML | Exact within tol | floats rel. 1e-9, rank exact; synthetic/small-data bound |
 | MCP server/client core | Exact decisions | differential + live client; 8MiB line law |
 | Compute surface (i64 interpreter, bind, proof) | Exact vs candidate | 760-case differential; proof-hashing speed bound |
+| Compiler codegen (per-program .wasm) | Exact vs candidate, three named divergences | byte-identical modules where candidate compiles, 320 seeded differential; pure string/array element programs compile here, candidate refuses (strictly less refusal); parser depth cap 200 refuses deep unary chains candidate accepts; duplicate_fn error names alphabetically-first duplicate at EOF (candidate: first-encountered at second definition) — error text only; no proof chain/fuel in compiled run (named) |
 | Plus organs (council/hunt/packet) | Exact vs Plus 0.15.0 | equivalence suite |
 | Host tools for ACT | Absent | pure engine registers none; ACT detains unregistered |
 | JEPA verbs inside program runs | Absent | fail closed; `jepa` command instead |
 | Call depth | Bounded | cap 400 vs original 50000 |
-| Editor/LSP/browser | Absent | serial 4 |
-| Native binary / C-file build | Absent | serial 5 |
-| npm publish / hosting | Absent | serial 7, owner ruling |
+| Editor/LSP | Exact | serial 4 (v1.3.0); browser/playground last/later |
+| Native binary | Exact | serial 5 (v1.4.0); compile byte-equal to Node route, no embedded Wasm runtime for compiled modules |
+| npm publish / hosting | Prepared v1.5.0 | registry publish = owner step, verified separately |
 | Outside user / production | UNKNOWN | never self-declared; first real host is the gate |
 
 Serial list: 1 docs/tutorials ✓, 2 stdlib parity ✓,
-3 examples/packages ✓, 4 editor/LSP/browser, 5 native,
-6 outside/production, 7 npm/hosting ruling.
+3 examples/packages ✓, 4 editor/LSP ✓ (browser last),
+5 native ✓, 6 outside/production UNKNOWN, 7 npm prepared
+(owner publish). Compiler codegen ✓ v1.5.0.

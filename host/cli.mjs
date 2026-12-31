@@ -22,7 +22,7 @@ const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "hunt", "controls", "plus", "sha", "agent-validate", "agent-parse",
   "agent-narrate", "agent-format", "jepa", "ml", "pkg", "registry",
   "ecosystem", "mcp-server", "program", "lsp", "lsp-diagnostics",
-  "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format"];
+  "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format", "compile"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
   console.log(`jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten
 usage: jerusalem-rewritten <command> [payload-file]

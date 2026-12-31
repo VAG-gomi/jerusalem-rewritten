@@ -8,14 +8,20 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** v1.4.1 is the npm release: package
+claimed.** v1.5.0 adds the compiler: `compile` emits a real
+per-program `.wasm` module directly from Blood (no imports,
+checked i64, byte-identical to candidate codegen on the
+differential suite; compiled run T1/T3/T4
+0.838/0.122/0.082ms vs proof interpreter 1471/290/235ms —
+see [docs/COMPILER.md](docs/COMPILER.md)). Package
 `jerusalem-rewritten`, command `jerusalem-rewritten` (renamed
 from `jerusalem` so it never shadows the original
 `jerusalem-language` 0.52.0 command). The npm tarball is the
-Node/Wasm route; the native standalone binary (no Node, Linux
-x86_64) is a GitHub Release asset, not in the tarball.
-Apache-2.0, with std/packages/examples adapted from Jerusalem
-0.52.0 under MIT (see NOTICE).
+Node/Wasm route; registry publish is the owner's step. The
+native standalone binary (no Node, Linux x86_64) is a GitHub
+Release asset, not in the tarball. Apache-2.0, with
+std/packages/examples adapted from Jerusalem 0.52.0 under
+MIT (see NOTICE). Browser/playground last/later.
 
 ## Install and run
 
@@ -47,6 +53,7 @@ the language has no hands of its own.
 [docs/EDITOR.md](docs/EDITOR.md) ·
 [docs/NATIVE.md](docs/NATIVE.md) ·
 [docs/CLI.md](docs/CLI.md) ·
+[docs/COMPILER.md](docs/COMPILER.md) ·
 [docs/MIGRATION.md](docs/MIGRATION.md) ·
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
 [examples](examples/README.md) ·
@@ -196,7 +203,8 @@ execute in Wasm; proof hash/steps identical to candidate interpreter.
   route is a proof-hashing interpreter inside Wasm (SHA-256 per trace
   step, candidate-identical proof), not per-program codegen; the
   candidate `compileToWasm` byte-emission API is the one named
-  non-carried surface. Speed claim: none beyond tasks run.
+  non-carried surface (closed in v1.5.0 — docs/COMPILER.md).
+Speed claim: none beyond tasks run.
 
 ## Bounds (named, not hidden)
 Complete = complete against candidate organ inventory (CARD-PURE.md),

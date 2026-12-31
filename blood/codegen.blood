@@ -1,0 +1,1673 @@
+// Compiler codegen organ — AST -> real .wasm bytes emitted
+// directly in Blood (candidate compileToWasm semantics carried
+// into the pure route; CARD-CODEGEN.md). No imports in the
+// emitted module: memory + run()->i64 only, so compiled code
+// cannot reach host tools/files/network by construction.
+// Checked i64 traps, sound flow-insensitive kind inference with
+// over-refusal (mixed/unknown kind refuses, never pointer
+// arithmetic), tagged arrays/strings, 64-page heap limit,
+// defined-flag traps, reachable functions only. Translation
+// only: no proof hash chain in compiled modules (eval/run
+// interpreter remains the proof/detention path).
+namespace jerusalem
+
+pub struct CgFacts {
+    assign_names: Vec<str>, assign_exprs: Vec<Node>,
+    calls: Vec<Node>, returns: Vec<Node>, elems: Vec<Node>,
+}
+pub struct Cg {
+    prog: Program, fn_names: Vec<str>,
+    // kind tables: sorted keys + parallel values, binary
+    // searched (linear scans made compile quadratic/cubic on
+    // long chains — blind refuter REAL-1, ledger-fixed)
+    var_keys: Vec<str>, var_kind_vals: Vec<str>,
+    ret_keys: Vec<str>, ret_kind_vals: Vec<str>,
+    fn_index: CgFnIndex, fn_name_index: CgFnIndex,
+    elem_kind: str, elem_seen: bool,
+}
+pub struct CgFnIndex { keys: Vec<str>, idx: Vec<u64> }
+pub struct CgFn {
+    fname: str, code: std.bytes.Bytes, locals: Vec<str>,
+    declared: CgMap, defined: CgMap,
+    flag_map: CgMap, local_map: CgMap,
+    defined_log: Vec<str>,
+    temp_n: u64, flag_n: u64,
+}
+
+// ---- byte emission primitives ----
+pub fn cg_uleb(mut out: std.bytes.Bytes, n: u64) {
+    let x = n
+    loop {
+        let b = (x & 127).to_u8()
+        x = x >> 7
+        if x == 0 { out.push_byte(b); break }
+        out.push_byte(b | 128u8)
+    }
+}
+pub fn cg_sleb(mut out: std.bytes.Bytes, n: i64) {
+    let x = n
+    loop {
+        let b = (x & 127).to_u8()
+        x = x >> 7
+        if (x == 0 && (b & 64u8) == 0u8)
+            || (x == -1 && (b & 64u8) != 0u8) {
+            out.push_byte(b)
+            break
+        }
+        out.push_byte(b | 128u8)
+    }
+}
+pub fn cg_push_all(mut out: std.bytes.Bytes,
+                   src: std.bytes.Bytes) {
+    // Bytes push_bytes is amortized; Vec<u8> push copied the
+    // growing buffer (quadratic on large modules — round 3)
+    out.push_bytes(src.view_of())
+}
+pub fn cg_section(id: u64,
+                  payload: std.bytes.Bytes) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(id.to_u8())
+    cg_uleb(mut out, payload.len())
+    cg_push_all(mut out, payload)
+    out
+}
+pub fn cg_name(s: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    cg_uleb(mut out, s.len())
+    for i in 0..s.len() { out.push_byte(s.byte(i)) }
+    out
+}
+pub fn cg_base64(data: std.bytes.Bytes) -> str {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let out = std.bytes.Bytes.new()
+    let view = data.view_of()
+    let i: u64 = 0
+    while i < data.len() {
+        let b0 = view[i].to_u64()
+        let b1 = if i + 1 < data.len() { view[i + 1].to_u64() } else { 0 }
+        let b2 = if i + 2 < data.len() { view[i + 2].to_u64() } else { 0 }
+        out.push_byte(alpha.byte((b0 >> 2)))
+        out.push_byte(alpha.byte((((b0 & 3) << 4) | (b1 >> 4))))
+        if i + 1 < data.len() {
+            out.push_byte(alpha.byte((((b1 & 15) << 2) | (b2 >> 6))))
+        } else { out.push_byte(61u8) }
+        if i + 2 < data.len() {
+            out.push_byte(alpha.byte((b2 & 63)))
+        } else { out.push_byte(61u8) }
+        i += 3
+    }
+    out.to_str() ?? ""
+}
+
+// ---- program lookup (indexed: linear fn scans made
+// many-function programs quadratic — blind round 2 REAL-1) ----
+pub fn cg_sort_pairs(keys: Vec<str>, idx: Vec<u64>) -> CgFnIndex {
+    if keys.len() <= 1 {
+        return CgFnIndex { keys: keys.clone(), idx: idx.clone() }
+    }
+    let mid = keys.len() / 2
+    let lk: Vec<str> = []
+    let li: Vec<u64> = []
+    let rk: Vec<str> = []
+    let ri: Vec<u64> = []
+    for i in 0..keys.len() {
+        if i < mid { lk.push(keys[i].clone()); li.push(idx[i]) }
+        else { rk.push(keys[i].clone()); ri.push(idx[i]) }
+    }
+    let a = cg_sort_pairs(lk, li)
+    let b = cg_sort_pairs(rk, ri)
+    let outk: Vec<str> = []
+    let outi: Vec<u64> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.keys.len() && j < b.keys.len() {
+        if a.keys[i] <= b.keys[j] {
+            outk.push(a.keys[i].clone()); outi.push(a.idx[i]); i += 1
+        } else {
+            outk.push(b.keys[j].clone()); outi.push(b.idx[j]); j += 1
+        }
+    }
+    while i < a.keys.len() {
+        outk.push(a.keys[i].clone()); outi.push(a.idx[i]); i += 1
+    }
+    while j < b.keys.len() {
+        outk.push(b.keys[j].clone()); outi.push(b.idx[j]); j += 1
+    }
+    CgFnIndex { keys: outk, idx: outi }
+}
+pub fn cg_build_index(names: Vec<str>) -> CgFnIndex {
+    let idx: Vec<u64> = []
+    for i in 0..names.len() { idx.push(i) }
+    cg_sort_pairs(names, idx)
+}
+pub fn cg_index_lookup(index: CgFnIndex, name: str) -> i64 {
+    let pos = cg_bsearch(index.keys, name)
+    if pos < 0 { return -1 }
+    index.idx[pos.to_u64()].to_i64()
+}
+pub fn cg_has_fn(index: CgFnIndex, name: str) -> bool {
+    cg_index_lookup(index, name) >= 0
+}
+pub fn cg_fn_body(prog: Program, index: CgFnIndex,
+                  name: str) -> Vec<Node> {
+    let i = cg_index_lookup(index, name)
+    if i < 0 { return [] }
+    prog.funcs[i.to_u64()].body.clone()
+}
+pub fn cg_fn_params(prog: Program, index: CgFnIndex,
+                    name: str) -> Vec<str> {
+    let i = cg_index_lookup(index, name)
+    if i < 0 { return [] }
+    prog.funcs[i.to_u64()].params.clone()
+}
+pub fn cg_arity(cg: Cg, name: str) -> u64 {
+    if name == "__main" { return 0 }
+    let i = cg_index_lookup(cg.fn_index, name)
+    if i < 0 { return 0 }
+    cg.prog.funcs[i.to_u64()].params.len()
+}
+
+// ---- reachable-functions scan (iterative worklist: recursion
+// down the call graph trapped the Node engine on long call
+// chains while native compiled — blind round 2 REAL-3) ----
+pub fn cg_collect_calls_expr(e: Node, mut names: Vec<str>) {
+    for k in e.kids { cg_collect_calls_expr(k, mut names) }
+    if e.kind == "call" { names.push(e.name.clone()) }
+}
+pub fn cg_collect_calls_stmts(stmts: Vec<Node>,
+                              mut names: Vec<str>) {
+    for st in stmts {
+        if st.kind == "while" {
+            cg_collect_calls_expr(st.kids[0], mut names)
+            cg_collect_calls_stmts(st.kids[1].kids, mut names)
+        } else if st.kind == "if" {
+            cg_collect_calls_expr(st.kids[0], mut names)
+            cg_collect_calls_stmts(st.kids[1].kids, mut names)
+            cg_collect_calls_stmts(st.kids[2].kids, mut names)
+        } else if st.kind == "setat" {
+            cg_collect_calls_expr(st.kids[0], mut names)
+            cg_collect_calls_expr(st.kids[1], mut names)
+        } else if st.kind != "letarr" && st.kids.len() > 0 {
+            cg_collect_calls_expr(st.kids[0], mut names)
+        }
+    }
+}
+
+// ---- kind inference (candidate fixpoint, flow-insensitive) ----
+pub fn cg_collect_expr(e: Node, mut facts: CgFacts) {
+    for k in e.kids { cg_collect_expr(k, mut facts) }
+    if e.kind == "call" { facts.calls.push(e.clone()) }
+}
+pub fn cg_collect_stmts(stmts: Vec<Node>, mut facts: CgFacts) {
+    for st in stmts {
+        if st.kind == "while" {
+            cg_collect_expr(st.kids[0], mut facts)
+            cg_collect_stmts(st.kids[1].kids, mut facts)
+        } else if st.kind == "if" {
+            cg_collect_expr(st.kids[0], mut facts)
+            cg_collect_stmts(st.kids[1].kids, mut facts)
+            cg_collect_stmts(st.kids[2].kids, mut facts)
+        } else if st.kind == "setat" {
+            cg_collect_expr(st.kids[0], mut facts)
+            cg_collect_expr(st.kids[1], mut facts)
+            facts.elems.push(st.kids[1].clone())
+        } else if st.kind == "letarr" {
+            facts.assign_names.push(st.name.clone())
+            facts.assign_exprs.push(nd("__array", "", 0, "", []))
+        } else if st.kids.len() > 0 {
+            cg_collect_expr(st.kids[0], mut facts)
+            if st.kind == "let" || st.kind == "set" {
+                facts.assign_names.push(st.name.clone())
+                facts.assign_exprs.push(st.kids[0].clone())
+            } else if st.kind == "push" {
+                facts.elems.push(st.kids[0].clone())
+            } else if st.kind == "return" {
+                facts.returns.push(st.kids[0].clone())
+            }
+        }
+    }
+}
+pub fn cg_bsearch(keys: Vec<str>, key: str) -> i64 {
+    let lo: u64 = 0
+    let hi = keys.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if keys[mid] < key { lo = mid + 1 }
+        else if keys[mid] > key { hi = mid }
+        else { return mid.to_i64() }
+    }
+    -1
+}
+pub fn cg_insert_pos(keys: Vec<str>, key: str) -> u64 {
+    let lo: u64 = 0
+    let hi = keys.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if keys[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+pub fn cg_set_has(xs: Vec<str>, x: str) -> bool {
+    cg_bsearch(xs, x) >= 0
+}
+pub fn cg_set_add(mut xs: Vec<str>, x: str) {
+    if cg_bsearch(xs, x) >= 0 { return }
+    let pos = cg_insert_pos(xs, x)
+    xs.push(x.clone())
+    let i = xs.len() - 1
+    while i > pos {
+        xs[i] = xs[i - 1].clone()
+        i -= 1
+    }
+    xs[pos] = x.clone()
+}
+pub fn cg_sort_strs(xs: Vec<str>) -> Vec<str> {
+    if xs.len() <= 1 { return xs.clone() }
+    let mid = xs.len() / 2
+    let left: Vec<str> = []
+    let right: Vec<str> = []
+    for i in 0..xs.len() {
+        if i < mid { left.push(xs[i].clone()) }
+        else { right.push(xs[i].clone()) }
+    }
+    let a = cg_sort_strs(left)
+    let b = cg_sort_strs(right)
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        if a[i] <= b[j] { out.push(a[i].clone()); i += 1 }
+        else { out.push(b[j].clone()); j += 1 }
+    }
+    while i < a.len() { out.push(a[i].clone()); i += 1 }
+    while j < b.len() { out.push(b[j].clone()); j += 1 }
+    out
+}
+pub fn cg_var_kind(cg: Cg, fname: str, name: str) -> str {
+    let idx = cg_bsearch(cg.var_keys, "$fname/$name")
+    if idx < 0 { return "" }
+    cg.var_kind_vals[idx.to_u64()].clone()
+}
+pub fn cg_ret_kind(cg: Cg, fname: str) -> str {
+    let idx = cg_bsearch(cg.ret_keys, fname)
+    if idx < 0 { return "" }
+    cg.ret_kind_vals[idx.to_u64()].clone()
+}
+pub fn cg_merge_into(mut keys: Vec<str>, mut vals: Vec<str>,
+                     key: str, kind: str) -> bool {
+    if kind == "" { return false }
+    let idx = cg_bsearch(keys, key)
+    if idx >= 0 {
+        let cur = vals[idx.to_u64()].clone()
+        if cur == kind || cur == "mixed" { return false }
+        vals[idx.to_u64()] = if cur == "" { kind.clone() }
+            else { "mixed" }
+        return true
+    }
+    // unregistered key (should not happen: params+assigns are
+    // pre-registered); insert keeping sort order
+    let pos = cg_insert_pos(keys, key)
+    keys.push(key.clone())
+    vals.push(kind.clone())
+    let i = keys.len() - 1
+    while i > pos {
+        keys[i] = keys[i - 1].clone()
+        vals[i] = vals[i - 1].clone()
+        i -= 1
+    }
+    keys[pos] = key.clone()
+    vals[pos] = kind.clone()
+    true
+}
+pub fn cg_merge_var(mut cg: Cg, fname: str, name: str,
+                    kind: str) -> bool {
+    cg_merge_into(mut cg.var_keys, mut cg.var_kind_vals,
+        "$fname/$name", kind)
+}
+pub fn cg_merge_ret(mut cg: Cg, fname: str, kind: str) -> bool {
+    cg_merge_into(mut cg.ret_keys, mut cg.ret_kind_vals, fname, kind)
+}
+pub fn cg_expr_kind(cg: Cg, fname: str, e: Node) -> str {
+    match e.kind {
+        "str" => "string",
+        "scat" => "string",
+        "__array" => "array",
+        "num" => "num",
+        "bin" => "num",
+        "slen" => "num",
+        "sget" => "num",
+        "seq" => "num",
+        "len" => "num",
+        "var" => cg_var_kind(cg, fname, e.name),
+        "get" => cg.elem_kind.clone(),
+        "call" => cg_ret_kind(cg, e.name),
+        _ => "",
+    }
+}
+
+// Hash map for per-function name tables (locals/flags/
+// declared/defined): sorted-array insertion shifted O(n)
+// string clones per insert, quadratic on temp-heavy large
+// modules (scat x16000 = 112k temps — blind round 3 REAL-2).
+pub struct CgMap { keys: Vec<str>, vals: Vec<u64>, count: u64 }
+@overflow(wrap)
+pub fn cg_hash(s: str) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..s.len() {
+        h = h ^ s.byte(i).to_u64()
+        h = h * 1099511628211
+    }
+    // murmur3 finalizer avalanche: low bits must not be
+    // craftable into one probe cluster (round 4 EDGE-1;
+    // a determined offline attacker can still craft for any
+    // fixed hash — bounded, named in COMPILER.md)
+    h = h ^ (h >> 33)
+    h = h * 18397679294719823053
+    h = h ^ (h >> 33)
+    h = h * 14197846940727333913
+    h = h ^ (h >> 33)
+    h
+}
+pub fn cg_map_new() -> CgMap {
+    let keys: Vec<str> = []
+    let vals: Vec<u64> = []
+    for _i in 0..64 { keys.push(""); vals.push(0) }
+    CgMap { keys: keys, vals: vals, count: 0 }
+}
+pub fn cg_map_clone(m: CgMap) -> CgMap {
+    CgMap { keys: m.keys.clone(), vals: m.vals.clone(),
+        count: m.count }
+}
+pub fn cg_map_get(m: CgMap, name: str) -> i64 {
+    let mask = m.keys.len() - 1
+    let i = cg_hash(name) & mask
+    loop {
+        if m.keys[i] == "" { return -1 }
+        if m.keys[i] == name { return m.vals[i].to_i64() }
+        i = (i + 1) & mask
+    }
+}
+pub fn cg_map_has(m: CgMap, name: str) -> bool {
+    cg_map_get(m, name) >= 0
+}
+pub fn cg_map_put_raw(mut m: CgMap, name: str, val: u64) {
+    let mask = m.keys.len() - 1
+    let i = cg_hash(name) & mask
+    loop {
+        if m.keys[i] == "" {
+            m.keys[i] = name.clone()
+            m.vals[i] = val
+            m.count += 1
+            return
+        }
+        if m.keys[i] == name {
+            m.vals[i] = val
+            return
+        }
+        i = (i + 1) & mask
+    }
+}
+pub fn cg_map_put(mut m: CgMap, name: str, val: u64) {
+    if (m.count + 1) * 2 >= m.keys.len() {
+        let old_keys = m.keys.clone()
+        let old_vals = m.vals.clone()
+        let keys: Vec<str> = []
+        let vals: Vec<u64> = []
+        for _i in 0..old_keys.len() * 2 {
+            keys.push("")
+            vals.push(0)
+        }
+        m.keys = keys
+        m.vals = vals
+        m.count = 0
+        for i in 0..old_keys.len() {
+            if old_keys[i] != "" {
+                cg_map_put_raw(mut m, old_keys[i], old_vals[i])
+            }
+        }
+    }
+    cg_map_put_raw(mut m, name, val)
+}
+pub fn cg_map_add(mut m: CgMap, name: str) {
+    if !cg_map_has(m, name) { cg_map_put(mut m, name, 1) }
+}
+pub fn cg_map_delete(mut m: CgMap, name: str) {
+    // backward-shift deletion for linear probing
+    let mask = m.keys.len() - 1
+    let i = cg_hash(name) & mask
+    loop {
+        if m.keys[i] == "" { return }
+        if m.keys[i] == name { break }
+        i = (i + 1) & mask
+    }
+    loop {
+        m.keys[i] = ""
+        m.vals[i] = 0
+        m.count -= 1
+        let j = i
+        loop {
+            j = (j + 1) & mask
+            if m.keys[j] == "" { return }
+            let h = cg_hash(m.keys[j]) & mask
+            // move keys[j] into the hole unless its home is
+            // cyclically in (i, j]
+            let home_in_range = if i < j {
+                h > i && h <= j
+            } else {
+                h > i || h <= j
+            }
+            if !home_in_range {
+                m.keys[i] = m.keys[j].clone()
+                m.vals[i] = m.vals[j]
+                m.count += 1
+                i = j
+                break
+            }
+        }
+    }
+}
+
+// ---- per-function emitter state ----
+pub fn cg_emit(mut f: CgFn, b: u64) { f.code.push_byte(b.to_u8()) }
+pub fn cg_emit_uleb(mut f: CgFn, n: u64) { cg_uleb(mut f.code, n) }
+pub fn cg_emit_sleb(mut f: CgFn, n: i64) { cg_sleb(mut f.code, n) }
+pub fn cg_local(mut f: CgFn, name: str) -> u64 {
+    let found = cg_map_get(f.local_map, name)
+    if found >= 0 { return found.to_u64() }
+    let idx = f.locals.len()
+    f.locals.push(name.clone())
+    cg_map_put(mut f.local_map, name, idx)
+    idx
+}
+pub fn cg_temp(mut f: CgFn) -> u64 {
+    let n = f.temp_n
+    f.temp_n += 1
+    cg_local(mut f, "__t$n")
+}
+pub fn cg_flag_for(mut f: CgFn, name: str) -> u64 {
+    let found = cg_map_get(f.flag_map, name)
+    if found >= 0 { return found.to_u64() }
+    let n = f.flag_n
+    f.flag_n += 1
+    let idx = cg_local(mut f, "__d$n")
+    cg_map_put(mut f.flag_map, name, idx)
+    idx
+}
+pub fn cg_define(mut f: CgFn, name: str) {
+    // undo-logged defined-set add: branch restore deletes only
+    // names added in the branch instead of cloning the whole
+    // defined map per if/while (vars x ifs quadratic — round 4)
+    if !cg_map_has(f.defined, name) {
+        cg_map_put(mut f.defined, name, 1)
+        f.defined_log.push(name.clone())
+    }
+}
+pub fn cg_defined_undo(mut f: CgFn, mark: u64) -> Vec<str> {
+    let added: Vec<str> = []
+    let i = f.defined_log.len()
+    while i > mark {
+        i -= 1
+        added.push(f.defined_log[i].clone())
+        cg_map_delete(mut f.defined, f.defined_log[i])
+    }
+    while f.defined_log.len() > mark {
+        let _popped = f.defined_log.pop() ?? ""
+    }
+    added
+}
+pub fn cg_decl(mut f: CgFn, name: str) -> u64 fails { Err } {
+    if starts_with_at(name, 0, "__") {
+        fail .Msg("reserved_name:$name")
+    }
+    cg_map_add(mut f.declared, name)
+    let _ = cg_flag_for(mut f, name)
+    cg_local(mut f, name)
+}
+pub fn cg_use(mut f: CgFn, name: str) -> u64 fails { Err } {
+    if !cg_map_has(f.declared, name) {
+        fail .Msg("unbound:$name")
+    }
+    if !cg_map_has(f.defined, name) {
+        cg_emit(mut f, 0x20)
+        cg_emit_uleb(mut f, cg_flag_for(mut f, name))
+        cg_emit(mut f, 0x50)
+        cg_emit(mut f, 0x04)
+        cg_emit(mut f, 0x40)
+        cg_emit(mut f, 0x00)
+        cg_emit(mut f, 0x0b)
+    }
+    cg_local(mut f, name)
+}
+pub fn cg_set_defined(mut f: CgFn, name: str) {
+    cg_emit(mut f, 0x42)
+    cg_emit(mut f, 0x01)
+    cg_emit(mut f, 0x21)
+    cg_emit_uleb(mut f, cg_flag_for(mut f, name))
+}
+pub fn cg_prescan(mut f: CgFn, stmts: Vec<Node>) fails { Err } {
+    for st in stmts {
+        if st.kind == "let" || st.kind == "set"
+            || st.kind == "letarr" {
+            let _ = cg_decl(mut f, st.name)?
+        }
+        if st.kind == "while" {
+            cg_prescan(mut f, st.kids[1].kids)?
+        } else if st.kind == "if" {
+            cg_prescan(mut f, st.kids[1].kids)?
+            cg_prescan(mut f, st.kids[2].kids)?
+        }
+    }
+}
+pub fn cg_heap_check(mut f: CgFn) {
+    // stack: alloc size i64 -> trap if heap+size > 64 pages,
+    // else heap += size (candidate HEAP_LIMIT = 64*65536)
+    let t = cg_temp(mut f)
+    cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t)
+    cg_emit(mut f, 0x23); cg_emit(mut f, 0x00)
+    cg_emit(mut f, 0x20); cg_emit_uleb(mut f, t)
+    cg_emit(mut f, 0x7c)
+    cg_emit(mut f, 0x42); cg_emit_sleb(mut f, 4194304)
+    cg_emit(mut f, 0x55)
+    cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+    cg_emit(mut f, 0x00); cg_emit(mut f, 0x0b)
+    cg_emit(mut f, 0x23); cg_emit(mut f, 0x00)
+    cg_emit(mut f, 0x20); cg_emit_uleb(mut f, t)
+    cg_emit(mut f, 0x7c)
+    cg_emit(mut f, 0x24); cg_emit(mut f, 0x00)
+}
+pub fn cg_load_len(mut f: CgFn, t: u64) {
+    cg_emit(mut f, 0x20); cg_emit_uleb(mut f, t)
+    cg_emit(mut f, 0xa7)
+    cg_emit(mut f, 0x29); cg_emit(mut f, 0x03); cg_emit(mut f, 0x08)
+}
+pub fn cg_check_tag(mut f: CgFn, t: u64, tag: i64) {
+    cg_emit(mut f, 0x20); cg_emit_uleb(mut f, t)
+    cg_emit(mut f, 0xa7)
+    cg_emit(mut f, 0x29); cg_emit(mut f, 0x03); cg_emit(mut f, 0x00)
+    cg_emit(mut f, 0x42); cg_emit_sleb(mut f, tag)
+    cg_emit(mut f, 0x52)
+    cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+    cg_emit(mut f, 0x00); cg_emit(mut f, 0x0b)
+}
+pub fn cg_guard_kind(cg: Cg, f: CgFn, e: Node, want: str,
+                     what: str) fails { Err } {
+    if e.kind == "var" && !cg_map_has(f.declared, e.name) {
+        fail .Msg("unbound:${e.name}")
+    }
+    if e.kind == "call" && !cg_has_fn(cg.fn_index, e.name) {
+        fail .Msg("unknown_fn:${e.name}")
+    }
+    let k = cg_expr_kind(cg, f.fname, e)
+    if k != want {
+        let shown = if k == "" { "unknown" } else { k }
+        fail .Msg("type:${what}_on_$shown")
+    }
+}
+pub fn cg_guard_array(cg: Cg, f: CgFn, name: str,
+                      what: str) fails { Err } {
+    let k = cg_var_kind(cg, f.fname, name)
+    if k != "array" {
+        let shown = if k == "" { "unknown" } else { k }
+        fail .Msg("type:${what}_on_$shown")
+    }
+}
+pub fn cg_bin_op(op: str) -> u64 {
+    match op {
+        "+" => 0x7c, "-" => 0x7d, "*" => 0x7e, "/" => 0x7f,
+        "%" => 0x81, "==" => 0x51, "!=" => 0x52, "<" => 0x53,
+        ">" => 0x55, "<=" => 0x57, ">=" => 0x59,
+        "&&" => 0x83, "||" => 0x84,
+        _ => 0,
+    }
+}
+pub fn cg_trap_if(mut f: CgFn) {
+    cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+    cg_emit(mut f, 0x00); cg_emit(mut f, 0x0b)
+}
+pub fn cg_const(mut f: CgFn, v: i64) {
+    cg_emit(mut f, 0x42); cg_emit_sleb(mut f, v)
+}
+pub fn cg_get_local(mut f: CgFn, t: u64) {
+    cg_emit(mut f, 0x20); cg_emit_uleb(mut f, t)
+}
+
+// ---- expression emission (candidate order, temp order) ----
+pub fn cg_expr(mut cg: Cg, mut f: CgFn, e: Node) fails { Err } {
+    match e.kind {
+        "num" => {
+            let v = e.num
+            if e.sval != "" {
+                let parsed: Option<i64> = try std.num.parse_i64(e.sval)
+                match parsed {
+                    .Some(n) => v = n,
+                    .None => fail .Msg("num_out_of_i64:${e.sval}"),
+                }
+            }
+            cg_const(mut f, v)
+        }
+        "var" => {
+            let idx = cg_use(mut f, e.name)?
+            cg_get_local(mut f, idx)
+        }
+        "len" => {
+            cg_guard_array(cg, f, e.name, "len")?
+            let t = cg_temp(mut f)
+            let idx = cg_use(mut f, e.name)?
+            cg_get_local(mut f, idx)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t)
+            cg_check_tag(mut f, t, 1)
+            cg_load_len(mut f, t)
+        }
+        "get" => {
+            cg_guard_array(cg, f, e.name, "get")?
+            cg_guard_kind(cg, f, e.kids[0],
+                "num", "index")?
+            let t0 = cg_temp(mut f)
+            let t1 = cg_temp(mut f)
+            let idx = cg_use(mut f, e.name)?
+            cg_get_local(mut f, idx)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t0)
+            cg_check_tag(mut f, t0, 1)
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t1)
+            cg_get_local(mut f, t1)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x53)
+            cg_get_local(mut f, t1)
+            cg_load_len(mut f, t0)
+            cg_emit(mut f, 0x59); cg_emit(mut f, 0x72)
+            cg_trap_if(mut f)
+            cg_get_local(mut f, t0)
+            cg_const(mut f, 0x18); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, t1)
+            cg_const(mut f, 0x08); cg_emit(mut f, 0x7e)
+            cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_emit(mut f, 0x29); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+        }
+        "str" => {
+            let len = e.sval.len()
+            if len > 262144 {
+                fail .Msg("str_capacity:$len")
+            }
+            let base = cg_temp(mut f)
+            let alloc = 16 + ((len + 7) / 8) * 8
+            cg_emit(mut f, 0x23); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, base)
+            cg_const(mut f, alloc.to_i64())
+            cg_heap_check(mut f)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_const(mut f, 2)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_const(mut f, len.to_i64())
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x08)
+            let o: u64 = 0
+            while o < len {
+                // pack 8 bytes little-endian as signed i64 bits
+                let lower: i64 = 0
+                for j in 0..7 {
+                    if o + j < len {
+                        lower += e.sval.byte(o + j).to_i64()
+                            << (8 * j.to_i64())
+                    }
+                }
+                let top: i64 = 0
+                if o + 7 < len { top = e.sval.byte(o + 7).to_i64() }
+                let packed = if top < 128 {
+                    lower + (top << 56)
+                } else {
+                    -1 - ((255 - top) << 56)
+                        - (72057594037927935 - lower)
+                }
+                cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+                cg_const(mut f, packed)
+                cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+                cg_emit_uleb(mut f, 16 + o)
+                o += 8
+            }
+            cg_get_local(mut f, base)
+        }
+        "slen" => {
+            cg_guard_kind(cg, f, e.kids[0],
+                "string", "slen")?
+            let t = cg_temp(mut f)
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t)
+            cg_check_tag(mut f, t, 2)
+            cg_load_len(mut f, t)
+        }
+        "sget" => {
+            cg_guard_kind(cg, f, e.kids[0],
+                "string", "sget")?
+            cg_guard_kind(cg, f, e.kids[1],
+                "num", "index")?
+            let ts = cg_temp(mut f)
+            let ti = cg_temp(mut f)
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, ts)
+            cg_check_tag(mut f, ts, 2)
+            cg_expr(mut cg, mut f, e.kids[1])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, ti)
+            cg_get_local(mut f, ti)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x53)
+            cg_get_local(mut f, ti)
+            cg_load_len(mut f, ts)
+            cg_emit(mut f, 0x59); cg_emit(mut f, 0x72)
+            cg_trap_if(mut f)
+            cg_get_local(mut f, ts)
+            cg_const(mut f, 0x10); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, ti); cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_emit(mut f, 0x2d); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x00); cg_emit(mut f, 0xad)
+        }
+        "scat" => {
+            cg_guard_kind(cg, f, e.kids[0],
+                "string", "scat")?
+            cg_guard_kind(cg, f, e.kids[1],
+                "string", "scat")?
+            let ta = cg_temp(mut f)
+            let tb = cg_temp(mut f)
+            let la = cg_temp(mut f)
+            let lb = cg_temp(mut f)
+            let base = cg_temp(mut f)
+            let i = cg_temp(mut f)
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, ta)
+            cg_check_tag(mut f, ta, 2)
+            cg_expr(mut cg, mut f, e.kids[1])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tb)
+            cg_check_tag(mut f, tb, 2)
+            cg_load_len(mut f, ta)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, la)
+            cg_load_len(mut f, tb)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, lb)
+            cg_get_local(mut f, la); cg_get_local(mut f, lb)
+            cg_emit(mut f, 0x7c)
+            cg_const(mut f, 262144)
+            cg_emit(mut f, 0x55)
+            cg_trap_if(mut f)
+            cg_emit(mut f, 0x23); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, base)
+            cg_const(mut f, 0x10)
+            cg_get_local(mut f, la); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, lb); cg_emit(mut f, 0x7c)
+            cg_heap_check(mut f)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_const(mut f, 2)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_get_local(mut f, la); cg_get_local(mut f, lb)
+            cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x08)
+            let zero = cg_temp(mut f)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, zero)
+            cg_scat_copy(mut f, ta, la, zero, base, i)
+            cg_scat_copy(mut f, tb, lb, la, base, i)
+            cg_get_local(mut f, base)
+        }
+        "seq" => {
+            cg_guard_kind(cg, f, e.kids[0],
+                "string", "seq")?
+            cg_guard_kind(cg, f, e.kids[1],
+                "string", "seq")?
+            let ta = cg_temp(mut f)
+            let tb = cg_temp(mut f)
+            let la = cg_temp(mut f)
+            let lb = cg_temp(mut f)
+            let i = cg_temp(mut f)
+            let res = cg_temp(mut f)
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, ta)
+            cg_check_tag(mut f, ta, 2)
+            cg_expr(mut cg, mut f, e.kids[1])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tb)
+            cg_check_tag(mut f, tb, 2)
+            cg_load_len(mut f, ta)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, la)
+            cg_load_len(mut f, tb)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, lb)
+            cg_const(mut f, 1)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, res)
+            cg_get_local(mut f, la); cg_get_local(mut f, lb)
+            cg_emit(mut f, 0x52)
+            cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, res)
+            cg_emit(mut f, 0x0b)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, i)
+            cg_emit(mut f, 0x02); cg_emit(mut f, 0x40)
+            cg_emit(mut f, 0x03); cg_emit(mut f, 0x40)
+            cg_get_local(mut f, i); cg_get_local(mut f, la)
+            cg_emit(mut f, 0x59)
+            cg_get_local(mut f, res); cg_emit(mut f, 0x50)
+            cg_emit(mut f, 0x72)
+            cg_emit(mut f, 0x0d); cg_emit(mut f, 0x01)
+            cg_get_local(mut f, ta)
+            cg_const(mut f, 0x10); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, i); cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_emit(mut f, 0x2d); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x00)
+            cg_get_local(mut f, tb)
+            cg_const(mut f, 0x10); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, i); cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_emit(mut f, 0x2d); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x47)
+            cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, res)
+            cg_emit(mut f, 0x0c); cg_emit(mut f, 0x02)
+            cg_emit(mut f, 0x0b)
+            cg_get_local(mut f, i)
+            cg_const(mut f, 1); cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, i)
+            cg_emit(mut f, 0x0c); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x0b); cg_emit(mut f, 0x0b)
+            cg_get_local(mut f, res)
+        }
+        "trap" => { cg_emit(mut f, 0x00) }
+        "call" => {
+            if starts_with_at(e.name, 0, "__") {
+                fail .Msg("reserved_fn_name:${e.name}")
+            }
+            if !cg_has_fn(cg.fn_index, e.name) {
+                fail .Msg("unknown_fn:${e.name}")
+            }
+            if e.kids.len() != cg_arity(cg, e.name) {
+                fail .Msg("arity:${e.name}")
+            }
+            for arg in e.kids {
+                cg_expr(mut cg, mut f, arg)?
+            }
+            let fidx = cg_index_lookup(cg.fn_name_index,
+                e.name).to_u64()
+            cg_emit(mut f, 0x10); cg_emit_uleb(mut f, fidx)
+        }
+        "bin" => {
+            cg_guard_kind(cg, f, e.kids[0],
+                "num", "bin")?
+            cg_guard_kind(cg, f, e.kids[1],
+                "num", "bin")?
+            if e.name == "&&" || e.name == "||" {
+                cg_expr(mut cg, mut f, e.kids[0])?
+                cg_emit(mut f, 0x50); cg_emit(mut f, 0x45)
+                cg_emit(mut f, 0xad)
+                cg_expr(mut cg, mut f, e.kids[1])?
+                cg_emit(mut f, 0x50); cg_emit(mut f, 0x45)
+                cg_emit(mut f, 0xad)
+                cg_emit(mut f, cg_bin_op(e.name))
+                return
+            }
+            if cg_bin_op(e.name) == 0 {
+                fail .Msg("bad_op:${e.name}")
+            }
+            if e.name == "+" || e.name == "-" || e.name == "*"
+                || e.name == "/" || e.name == "%" {
+                let ta = cg_temp(mut f)
+                let tb = cg_temp(mut f)
+                let tr = cg_temp(mut f)
+                cg_expr(mut cg, mut f, e.kids[0])?
+                cg_emit(mut f, 0x21); cg_emit_uleb(mut f, ta)
+                cg_expr(mut cg, mut f, e.kids[1])?
+                cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tb)
+                if e.name == "+" || e.name == "-" {
+                    cg_get_local(mut f, ta); cg_get_local(mut f, tb)
+                    cg_emit(mut f, cg_bin_op(e.name))
+                    cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tr)
+                    if e.name == "+" {
+                        cg_get_local(mut f, ta)
+                        cg_get_local(mut f, tr)
+                        cg_emit(mut f, 0x85)
+                        cg_get_local(mut f, tb)
+                        cg_get_local(mut f, tr)
+                        cg_emit(mut f, 0x85); cg_emit(mut f, 0x83)
+                    } else {
+                        cg_get_local(mut f, ta)
+                        cg_get_local(mut f, tb)
+                        cg_emit(mut f, 0x85)
+                        cg_get_local(mut f, ta)
+                        cg_get_local(mut f, tr)
+                        cg_emit(mut f, 0x85); cg_emit(mut f, 0x83)
+                    }
+                    cg_const(mut f, 0)
+                    cg_emit(mut f, 0x53)
+                    cg_trap_if(mut f)
+                    cg_get_local(mut f, tr)
+                    return
+                }
+                if e.name == "*" {
+                    cg_get_local(mut f, ta)
+                    cg_const(mut f, -9223372036854775807 - 1)
+                    cg_emit(mut f, 0x51)
+                    cg_get_local(mut f, tb)
+                    cg_const(mut f, -1)
+                    cg_emit(mut f, 0x51); cg_emit(mut f, 0x71)
+                    cg_get_local(mut f, ta)
+                    cg_const(mut f, -1)
+                    cg_emit(mut f, 0x51)
+                    cg_get_local(mut f, tb)
+                    cg_const(mut f, -9223372036854775807 - 1)
+                    cg_emit(mut f, 0x51); cg_emit(mut f, 0x71)
+                    cg_emit(mut f, 0x72)
+                    cg_trap_if(mut f)
+                    cg_get_local(mut f, ta); cg_get_local(mut f, tb)
+                    cg_emit(mut f, 0x7e)
+                    cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tr)
+                    cg_get_local(mut f, ta)
+                    cg_emit(mut f, 0x50); cg_emit(mut f, 0x45)
+                    cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+                    cg_get_local(mut f, tr); cg_get_local(mut f, ta)
+                    cg_emit(mut f, 0x7f)
+                    cg_get_local(mut f, tb)
+                    cg_emit(mut f, 0x52)
+                    cg_trap_if(mut f)
+                    cg_emit(mut f, 0x0b)
+                    cg_get_local(mut f, tr)
+                    return
+                }
+                // "/" or "%": div-by-zero traps like interp;
+                // MIN / -1 traps, MIN % -1 = 0 in wasm
+                cg_get_local(mut f, tb)
+                cg_emit(mut f, 0x50)
+                cg_trap_if(mut f)
+                if e.name == "/" {
+                    cg_get_local(mut f, ta)
+                    cg_const(mut f, -9223372036854775807 - 1)
+                    cg_emit(mut f, 0x51)
+                    cg_get_local(mut f, tb)
+                    cg_const(mut f, -1)
+                    cg_emit(mut f, 0x51); cg_emit(mut f, 0x71)
+                    cg_trap_if(mut f)
+                }
+                cg_get_local(mut f, ta); cg_get_local(mut f, tb)
+                cg_emit(mut f, cg_bin_op(e.name))
+                return
+            }
+            cg_expr(mut cg, mut f, e.kids[0])?
+            cg_expr(mut cg, mut f, e.kids[1])?
+            cg_emit(mut f, cg_bin_op(e.name))
+            cg_emit(mut f, 0xad)
+        }
+        _ => fail .Msg("wasm_unsupported_expr:${e.kind}"),
+    }
+}
+pub fn cg_scat_copy(mut f: CgFn, src: u64, len_t: u64, off_t: u64,
+                    base: u64, i: u64) {
+    cg_const(mut f, 0)
+    cg_emit(mut f, 0x21); cg_emit_uleb(mut f, i)
+    cg_emit(mut f, 0x02); cg_emit(mut f, 0x40)
+    cg_emit(mut f, 0x03); cg_emit(mut f, 0x40)
+    cg_get_local(mut f, i); cg_get_local(mut f, len_t)
+    cg_emit(mut f, 0x59)
+    cg_emit(mut f, 0x0d); cg_emit(mut f, 0x01)
+    cg_get_local(mut f, base)
+    cg_const(mut f, 0x10); cg_emit(mut f, 0x7c)
+    cg_get_local(mut f, off_t); cg_emit(mut f, 0x7c)
+    cg_get_local(mut f, i); cg_emit(mut f, 0x7c)
+    cg_emit(mut f, 0xa7)
+    cg_get_local(mut f, src)
+    cg_const(mut f, 0x10); cg_emit(mut f, 0x7c)
+    cg_get_local(mut f, i); cg_emit(mut f, 0x7c)
+    cg_emit(mut f, 0xa7)
+    cg_emit(mut f, 0x2d); cg_emit(mut f, 0x00); cg_emit(mut f, 0x00)
+    cg_emit(mut f, 0x3a); cg_emit(mut f, 0x00); cg_emit(mut f, 0x00)
+    cg_get_local(mut f, i)
+    cg_const(mut f, 1); cg_emit(mut f, 0x7c)
+    cg_emit(mut f, 0x21); cg_emit_uleb(mut f, i)
+    cg_emit(mut f, 0x0c); cg_emit(mut f, 0x00)
+    cg_emit(mut f, 0x0b); cg_emit(mut f, 0x0b)
+}
+
+// ---- statement emission ----
+pub fn cg_stmts(mut cg: Cg, mut f: CgFn,
+                body: Vec<Node>) fails { Err } {
+    for s in body { cg_stmt(mut cg, mut f, s)? }
+}
+pub fn cg_stmt(mut cg: Cg, mut f: CgFn, s: Node) fails { Err } {
+    match s.kind {
+        "let" => {
+            let idx = cg_decl(mut f, s.name)?
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, idx)
+            cg_set_defined(mut f, s.name)
+            cg_define(mut f, s.name)
+        }
+        "set" => {
+            let idx = cg_decl(mut f, s.name)?
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, idx)
+            cg_set_defined(mut f, s.name)
+            cg_define(mut f, s.name)
+        }
+        "letarr" => {
+            if s.num < 0 || s.num > 400000 {
+                fail .Msg("array_cap_out_of_range:${s.num}")
+            }
+            let idx = cg_decl(mut f, s.name)?
+            cg_emit(mut f, 0x23); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, idx)
+            cg_const(mut f, 24 + s.num * 8)
+            cg_heap_check(mut f)
+            cg_get_local(mut f, idx); cg_emit(mut f, 0xa7)
+            cg_const(mut f, 1)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+            cg_get_local(mut f, idx); cg_emit(mut f, 0xa7)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x08)
+            cg_get_local(mut f, idx); cg_emit(mut f, 0xa7)
+            cg_const(mut f, s.num)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x10)
+            cg_set_defined(mut f, s.name)
+            cg_define(mut f, s.name)
+        }
+        "push" => {
+            cg_guard_array(cg, f, s.name, "push")?
+            let t0 = cg_temp(mut f)
+            let tv = cg_temp(mut f)
+            let base = cg_use(mut f, s.name)?
+            cg_check_tag(mut f, base, 1)
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tv)
+            cg_load_len(mut f, base)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t0)
+            cg_get_local(mut f, t0)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_emit(mut f, 0x29); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x10)
+            cg_emit(mut f, 0x59)
+            cg_trap_if(mut f)
+            cg_get_local(mut f, base)
+            cg_const(mut f, 0x18); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, t0)
+            cg_const(mut f, 0x08); cg_emit(mut f, 0x7e)
+            cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_get_local(mut f, tv)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+            cg_get_local(mut f, base); cg_emit(mut f, 0xa7)
+            cg_get_local(mut f, t0)
+            cg_const(mut f, 1); cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x08)
+        }
+        "setat" => {
+            cg_guard_array(cg, f, s.name, "setat")?
+            cg_guard_kind(cg, f, s.kids[0],
+                "num", "index")?
+            let t0 = cg_temp(mut f)
+            let t1 = cg_temp(mut f)
+            let tv = cg_temp(mut f)
+            let idx = cg_use(mut f, s.name)?
+            cg_get_local(mut f, idx)
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t0)
+            cg_check_tag(mut f, t0, 1)
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, t1)
+            cg_expr(mut cg, mut f, s.kids[1])?
+            cg_emit(mut f, 0x21); cg_emit_uleb(mut f, tv)
+            cg_get_local(mut f, t1)
+            cg_const(mut f, 0)
+            cg_emit(mut f, 0x53)
+            cg_get_local(mut f, t1)
+            cg_load_len(mut f, t0)
+            cg_emit(mut f, 0x59); cg_emit(mut f, 0x72)
+            cg_trap_if(mut f)
+            cg_get_local(mut f, t0)
+            cg_const(mut f, 0x18); cg_emit(mut f, 0x7c)
+            cg_get_local(mut f, t1)
+            cg_const(mut f, 0x08); cg_emit(mut f, 0x7e)
+            cg_emit(mut f, 0x7c)
+            cg_emit(mut f, 0xa7)
+            cg_get_local(mut f, tv)
+            cg_emit(mut f, 0x37); cg_emit(mut f, 0x03)
+            cg_emit(mut f, 0x00)
+        }
+        "while" => {
+            cg_guard_kind(cg, f, s.kids[0],
+                "num", "cond")?
+            cg_emit(mut f, 0x02); cg_emit(mut f, 0x40)
+            cg_emit(mut f, 0x03); cg_emit(mut f, 0x40)
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x50)
+            cg_emit(mut f, 0x0d); cg_emit(mut f, 0x01)
+            let mark = f.defined_log.len()
+            cg_stmts(mut cg, mut f, s.kids[1].kids.clone())?
+            let _ = cg_defined_undo(mut f, mark)
+            cg_emit(mut f, 0x0c); cg_emit(mut f, 0x00)
+            cg_emit(mut f, 0x0b); cg_emit(mut f, 0x0b)
+        }
+        "if" => {
+            cg_guard_kind(cg, f, s.kids[0],
+                "num", "cond")?
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x50); cg_emit(mut f, 0x45)
+            cg_emit(mut f, 0x04); cg_emit(mut f, 0x40)
+            let mark = f.defined_log.len()
+            cg_stmts(mut cg, mut f, s.kids[1].kids.clone())?
+            let added_then = cg_defined_undo(mut f, mark)
+            if s.kids[2].kids.len() > 0 {
+                cg_emit(mut f, 0x05)
+                cg_stmts(mut cg, mut f, s.kids[2].kids.clone())?
+            }
+            let added_else = cg_defined_undo(mut f, mark)
+            // defined after = before + both-branch additions
+            // (hash lookup: linear contains_str was quadratic
+            // on disjoint large branches — round 5 EDGE-2)
+            let else_set = cg_map_new()
+            for x in added_else { cg_map_add(mut else_set, x) }
+            for x in added_then {
+                if cg_map_has(else_set, x) {
+                    cg_define(mut f, x)
+                }
+            }
+            cg_emit(mut f, 0x0b)
+        }
+        "return" => {
+            if f.fname == "__main" {
+                cg_guard_kind(cg, f,
+                    s.kids[0], "num", "return")?
+            }
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x0f)
+        }
+        "expr" => {
+            cg_expr(mut cg, mut f, s.kids[0])?
+            cg_emit(mut f, 0x1a)
+        }
+        _ => fail .Msg("wasm_unsupported_stmt:${s.kind}"),
+    }
+}
+
+// ---- whole-program compile ----
+pub fn cg_compile_fn(mut cg: Cg,
+                     fname: str) -> std.bytes.Bytes fails { Err } {
+    let params = if fname == "__main" {
+        let empty: Vec<str> = []
+        empty
+    } else {
+        cg_fn_params(cg.prog, cg.fn_index, fname)
+    }
+    let body = if fname == "__main" {
+        cg.prog.main.clone()
+    } else {
+        cg_fn_body(cg.prog, cg.fn_index, fname)
+    }
+    for p in params {
+        if starts_with_at(p, 0, "__") {
+            fail .Msg("reserved_name:$p")
+        }
+    }
+    let f = CgFn {
+        fname: fname.clone(), code: std.bytes.Bytes.new(), locals: [],
+        declared: cg_map_new(), defined: cg_map_new(),
+        flag_map: cg_map_new(), local_map: cg_map_new(),
+        defined_log: [], temp_n: 0, flag_n: 0,
+    }
+    for p in params {
+        let _ = cg_local(mut f, p)
+        cg_map_add(mut f.declared, p)
+        cg_define(mut f, p)
+    }
+    cg_prescan(mut f, body)?
+    if fname == "__main" {
+        cg_const(mut f, 1024)
+        cg_emit(mut f, 0x24); cg_emit(mut f, 0x00)
+    }
+    for p in params { cg_set_defined(mut f, p) }
+    cg_stmts(mut cg, mut f, body)?
+    cg_const(mut f, 0)
+    let n_locals = f.locals.len() - params.len()
+    let fn_body = std.bytes.Bytes.new()
+    if n_locals > 0 {
+        cg_uleb(mut fn_body, 1)
+        cg_uleb(mut fn_body, n_locals)
+        fn_body.push_byte(0x7eu8)
+    } else {
+        cg_uleb(mut fn_body, 0)
+    }
+    cg_push_all(mut fn_body, f.code)
+    fn_body.push_byte(0x0bu8)
+    let out = std.bytes.Bytes.new()
+    cg_uleb(mut out, fn_body.len())
+    cg_push_all(mut out, fn_body)
+    out
+}
+// ---- kind worklist (sweeps defeated by zigzag dependency
+// chains — blind round 2 REAL-2; each slot changes at most
+// twice unknown -> kind -> mixed, so total item evaluations
+// are O(items + dependency edges)) ----
+pub struct CgItem { target: u64, fname: str, expr: Node }
+pub fn cg_slot_merge(mut cg: Cg, slot: u64, kind: str,
+                     n_var: u64, n_ret: u64) -> bool {
+    if kind == "" { return false }
+    if slot < n_var {
+        let cur = cg.var_kind_vals[slot].clone()
+        if cur == kind || cur == "mixed" { return false }
+        cg.var_kind_vals[slot] = if cur == "" { kind.clone() }
+            else { "mixed" }
+        return true
+    }
+    if slot < n_var + n_ret {
+        let i = slot - n_var
+        let cur = cg.ret_kind_vals[i].clone()
+        if cur == kind || cur == "mixed" { return false }
+        cg.ret_kind_vals[i] = if cur == "" { kind.clone() }
+            else { "mixed" }
+        return true
+    }
+    if !cg.elem_seen {
+        cg.elem_kind = kind.clone()
+        cg.elem_seen = true
+        return true
+    }
+    if cg.elem_kind != kind && cg.elem_kind != "mixed" {
+        cg.elem_kind = "mixed"
+        return true
+    }
+    false
+}
+pub fn cg_collect_reads(cg: Cg, fname: str, e: Node,
+                        mut slots: Vec<u64>,
+                        n_var: u64, n_ret: u64) {
+    for k in e.kids {
+        cg_collect_reads(cg, fname, k, mut slots, n_var, n_ret)
+    }
+    if e.kind == "var" {
+        let i = cg_bsearch(cg.var_keys, "$fname/${e.name}")
+        if i >= 0 { slots.push(i.to_u64()) }
+    } else if e.kind == "call" {
+        let i = cg_bsearch(cg.ret_keys, e.name)
+        if i >= 0 { slots.push(n_var + i.to_u64()) }
+    } else if e.kind == "get" {
+        slots.push(n_var + n_ret)
+    }
+}
+pub fn cg_worklist(mut cg: Cg, items: Vec<CgItem>,
+                   dep_start: Vec<u64>, dep_items: Vec<u64>,
+                   n_var: u64, n_ret: u64, seed_all: bool) {
+    let inqueue: Vec<u64> = []
+    for _i in 0..items.len() { inqueue.push(0) }
+    let queue: Vec<u64> = []
+    if seed_all {
+        for i in 0..items.len() {
+            queue.push(i)
+            inqueue[i] = 1
+        }
+    } else {
+        let elem_slot = n_var + n_ret
+        for d in dep_start[elem_slot]..dep_start[elem_slot + 1] {
+            let item = dep_items[d]
+            if inqueue[item] == 0 {
+                queue.push(item)
+                inqueue[item] = 1
+            }
+        }
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let item_idx = queue[head]
+        head += 1
+        inqueue[item_idx] = 0
+        let item = items[item_idx]
+        let k = cg_expr_kind(cg, item.fname, item.expr)
+        if cg_slot_merge(mut cg, item.target, k, n_var, n_ret) {
+            for d in dep_start[item.target]
+                ..dep_start[item.target + 1] {
+                let dep = dep_items[d]
+                if inqueue[dep] == 0 {
+                    queue.push(dep)
+                    inqueue[dep] = 1
+                }
+            }
+        }
+    }
+}
+
+pub fn compile_program(prog: Program) -> std.bytes.Bytes fails { Err } {
+    for fd in prog.funcs {
+        if starts_with_at(fd.name, 0, "__") {
+            fail .Msg("reserved_fn_name:${fd.name}")
+        }
+        if has_duplicate(fd.params) {
+            fail .Msg("duplicate_param:${fd.name}")
+        }
+    }
+    let fn_all_names: Vec<str> = []
+    for fd in prog.funcs { fn_all_names.push(fd.name.clone()) }
+    let fn_index = cg_build_index(fn_all_names)
+    // iterative reachability (worklist, sorted reach set)
+    let reach: Vec<str> = []
+    let queue: Vec<str> = []
+    cg_collect_calls_stmts(prog.main, mut queue)
+    let qhead: u64 = 0
+    while qhead < queue.len() {
+        let name = queue[qhead].clone()
+        qhead += 1
+        if cg_has_fn(fn_index, name) && !cg_set_has(reach, name) {
+            cg_set_add(mut reach, name)
+            cg_collect_calls_stmts(
+                cg_fn_body(prog, fn_index, name), mut queue)
+        }
+    }
+    let fn_names: Vec<str> = []
+    for fd in prog.funcs {
+        if cg_set_has(reach, fd.name) {
+            fn_names.push(fd.name.clone())
+        }
+    }
+    fn_names.push("__main")
+    let fn_name_index = cg_build_index(fn_names.clone())
+    let all_facts: Vec<CgFacts> = []
+    let total_elems: u64 = 0
+    for fname in fn_names {
+        let facts = CgFacts {
+            assign_names: [], assign_exprs: [], calls: [],
+            returns: [], elems: [],
+        }
+        let body = if fname == "__main" {
+            prog.main.clone()
+        } else {
+            cg_fn_body(prog, fn_index, fname)
+        }
+        cg_collect_stmts(body, mut facts)
+        total_elems += facts.elems.len()
+        all_facts.push(facts)
+    }
+    // Pre-register every kind key (params + assign names +
+    // function returns), sorted for binary search.
+    let var_keys_raw: Vec<str> = []
+    for fi in 0..fn_names.len() {
+        let fname = fn_names[fi].clone()
+        if fname != "__main" {
+            for pn in cg_fn_params(prog, fn_index, fname) {
+                var_keys_raw.push("$fname/$pn")
+            }
+        }
+        for an in all_facts[fi].assign_names {
+            var_keys_raw.push("$fname/$an")
+        }
+    }
+    let var_keys_sorted = cg_sort_strs(var_keys_raw)
+    let var_keys: Vec<str> = []
+    let var_kind_vals: Vec<str> = []
+    for k in var_keys_sorted {
+        if var_keys.len() == 0 || var_keys[var_keys.len() - 1] != k {
+            var_keys.push(k.clone())
+            var_kind_vals.push("")
+        }
+    }
+    let ret_keys = cg_sort_strs(fn_names.clone())
+    let ret_kind_vals: Vec<str> = []
+    for _k in ret_keys { ret_kind_vals.push("") }
+    // Element kind starts UNKNOWN when any push/setat exists:
+    // starting at "num" poisoned get()-bound vars to "mixed"
+    // for pure string/array element programs (blind round 1
+    // REAL-2; candidate refuses those, we compile them — a
+    // named, strictly-less-refusal divergence). With no
+    // push/setat anywhere every get traps OOB before producing
+    // a value, so "num" is vacuously sound (candidate parity).
+    let cg = Cg {
+        prog: prog.clone(), fn_names: fn_names.clone(),
+        var_keys: var_keys, var_kind_vals: var_kind_vals,
+        ret_keys: ret_keys, ret_kind_vals: ret_kind_vals,
+        fn_index: fn_index, fn_name_index: fn_name_index,
+        elem_kind: if total_elems == 0 { "num" } else { "" },
+        elem_seen: total_elems == 0,
+    }
+    for fi in 0..fn_names.len() {
+        if all_facts[fi].returns.len() == 0 {
+            let _ = cg_merge_ret(mut cg, fn_names[fi], "num")
+        }
+    }
+    // Worklist kind inference over slots (var/ret/elem).
+    let n_var = cg.var_keys.len()
+    let n_ret = cg.ret_keys.len()
+    let elem_slot = n_var + n_ret
+    let items: Vec<CgItem> = []
+    for fi in 0..fn_names.len() {
+        let fname = fn_names[fi].clone()
+        for ei in 0..all_facts[fi].elems.len() {
+            items.push(CgItem {
+                target: elem_slot, fname: fname.clone(),
+                expr: all_facts[fi].elems[ei].clone(),
+            })
+        }
+        for ai in 0..all_facts[fi].assign_names.len() {
+            let key = "$fname/${all_facts[fi].assign_names[ai]}"
+            items.push(CgItem {
+                target: cg_bsearch(cg.var_keys, key).to_u64(),
+                fname: fname.clone(),
+                expr: all_facts[fi].assign_exprs[ai].clone(),
+            })
+        }
+        for ri in 0..all_facts[fi].returns.len() {
+            items.push(CgItem {
+                target: n_var
+                    + cg_bsearch(cg.ret_keys, fname).to_u64(),
+                fname: fname.clone(),
+                expr: all_facts[fi].returns[ri].clone(),
+            })
+        }
+        for ci in 0..all_facts[fi].calls.len() {
+            let c = all_facts[fi].calls[ci]
+            if cg_has_fn(cg.fn_index, c.name) {
+                let cparams = cg_fn_params(prog, cg.fn_index, c.name)
+                let lim = if cparams.len() < c.kids.len() {
+                    cparams.len()
+                } else { c.kids.len() }
+                for pi in 0..lim {
+                    if true {
+                        let key = "${c.name}/${cparams[pi]}"
+                        items.push(CgItem {
+                            target: cg_bsearch(cg.var_keys, key)
+                                .to_u64(),
+                            fname: fname.clone(),
+                            expr: c.kids[pi].clone(),
+                        })
+                    }
+                }
+            }
+        }
+    }
+    // dependency adjacency: slot -> items reading it
+    let n_slots = elem_slot + 1
+    let dep_counts: Vec<u64> = []
+    for _i in 0..n_slots { dep_counts.push(0) }
+    let item_reads: Vec<Vec<u64>> = []
+    for item in items {
+        let reads: Vec<u64> = []
+        cg_collect_reads(cg, item.fname, item.expr, mut reads,
+            n_var, n_ret)
+        for slot in reads { dep_counts[slot] += 1 }
+        item_reads.push(reads)
+    }
+    let dep_start: Vec<u64> = []
+    let running: u64 = 0
+    for i in 0..n_slots {
+        dep_start.push(running)
+        running += dep_counts[i]
+    }
+    dep_start.push(running)
+    let dep_items: Vec<u64> = []
+    for _i in 0..running { dep_items.push(0) }
+    let dep_cursor = dep_start.clone()
+    for ii in 0..items.len() {
+        for slot in item_reads[ii] {
+            dep_items[dep_cursor[slot]] = ii
+            dep_cursor[slot] += 1
+        }
+    }
+    cg_worklist(mut cg, items, dep_start, dep_items,
+        n_var, n_ret, true)
+    if !cg.elem_seen && total_elems > 0 {
+        // Circular element kind (only source is get() itself,
+        // e.g. push(a, a[0])): no definite-kind value can ever
+        // enter the array — production traps or fallthrough 0 —
+        // so "num" is sound and candidate-identical (blind
+        // round 2 EDGE-1). Re-run dependents of the elem slot.
+        cg.elem_kind = "num"
+        cg.elem_seen = true
+        cg_worklist(mut cg, items, dep_start, dep_items,
+            n_var, n_ret, false)
+    }
+    // types: unique arities sorted
+    let types: Vec<u64> = []
+    for fname in fn_names {
+        let a = cg_arity(cg, fname)
+        let seen = false
+        for t in types { if t == a { seen = true } }
+        if !seen { types.push(a) }
+    }
+    let i: u64 = 1
+    while i < types.len() {
+        let j = i
+        while j > 0 && types[j - 1] > types[j] {
+            let tmp = types[j - 1]
+            types[j - 1] = types[j]
+            types[j] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    let type_payload = std.bytes.Bytes.new()
+    cg_uleb(mut type_payload, types.len())
+    for a in types {
+        type_payload.push_byte(0x60u8)
+        cg_uleb(mut type_payload, a)
+        for _p in 0..a { type_payload.push_byte(0x7eu8) }
+        type_payload.push_byte(0x01u8)
+        type_payload.push_byte(0x7eu8)
+    }
+    let func_payload = std.bytes.Bytes.new()
+    cg_uleb(mut func_payload, fn_names.len())
+    for fname in fn_names {
+        let a = cg_arity(cg, fname)
+        let tidx: u64 = 0
+        for ti in 0..types.len() {
+            if types[ti] == a { tidx = ti }
+        }
+        cg_uleb(mut func_payload, tidx)
+    }
+    let mem_payload = std.bytes.Bytes.new()
+    cg_uleb(mut mem_payload, 1)
+    mem_payload.push_byte(0x00u8)
+    cg_uleb(mut mem_payload, 64)
+    let glob_payload = std.bytes.Bytes.new()
+    cg_uleb(mut glob_payload, 1)
+    glob_payload.push_byte(0x7eu8)
+    glob_payload.push_byte(0x01u8)
+    glob_payload.push_byte(0x42u8)
+    cg_sleb(mut glob_payload, 1024)
+    glob_payload.push_byte(0x0bu8)
+    let main_idx: u64 = 0
+    for fi in 0..fn_names.len() {
+        if fn_names[fi] == "__main" { main_idx = fi }
+    }
+    let exp_payload = std.bytes.Bytes.new()
+    cg_uleb(mut exp_payload, 2)
+    cg_push_all(mut exp_payload, cg_name("memory"))
+    exp_payload.push_byte(0x02u8)
+    cg_uleb(mut exp_payload, 0)
+    cg_push_all(mut exp_payload, cg_name("run"))
+    exp_payload.push_byte(0x00u8)
+    cg_uleb(mut exp_payload, main_idx)
+    let code_payload = std.bytes.Bytes.new()
+    cg_uleb(mut code_payload, fn_names.len())
+    for fname in fn_names {
+        let body = cg_compile_fn(mut cg, fname)?
+        cg_push_all(mut code_payload, body)
+    }
+    let out = std.bytes.Bytes.new()
+    for b in [0x00u8, 0x61u8, 0x73u8, 0x6du8,
+            0x01u8, 0x00u8, 0x00u8, 0x00u8] {
+        out.push_byte(b)
+    }
+    cg_push_all(mut out, cg_section(1, type_payload))
+    cg_push_all(mut out, cg_section(3, func_payload))
+    cg_push_all(mut out, cg_section(5, mem_payload))
+    cg_push_all(mut out, cg_section(6, glob_payload))
+    cg_push_all(mut out, cg_section(7, exp_payload))
+    cg_push_all(mut out, cg_section(10, code_payload))
+    out
+}
+
+// ---- compile command (Node CLI + native, dispatch_cmd) ----
+pub fn compile_cmd(arg: JVal) -> JVal {
+    if jas_bool(jget(arg.clone(), "__parse_error")) {
+        return err_json("compile payload must be JSON {source, stdlib}")
+    }
+    if !jis_obj(arg.clone()) {
+        return err_json("malformed_compile_payload_not_object")
+    }
+    if !jhas(arg.clone(), "source")
+        || !jis_str(jget(arg.clone(), "source")) {
+        return err_json("malformed_source_not_string")
+    }
+    if jhas(arg.clone(), "stdlib")
+        && !jis_bool_v(jget(arg.clone(), "stdlib")) {
+        return err_json("malformed_stdlib_not_bool")
+    }
+    let parsed = try parse_source(jas_str(jget(arg.clone(), "source")),
+        jas_bool(jget(arg.clone(), "stdlib")))
+    let prog: Program = Program { funcs: [], main: [] }
+    match parsed {
+        .Ok(p) => prog = p,
+        .Err(e) => match e {
+            .Msg(m) => return err_json(m),
+        },
+    }
+    let compiled = try compile_program(prog.clone())
+    match compiled {
+        .Ok(bytes) => {
+            jobj([
+                jp("ok", jbool(true)),
+                jp("bind", jstr(bind_token(prog))),
+                jp("byteLength", jint(bytes.len().to_i64())),
+                jp("sha256", jstr(sha256_hex(bytes.view_of()))),
+                jp("magic", jstr("0061736d")),
+                jp("imports", jarr([])),
+                jp("exports", jarr([jstr("memory"), jstr("run")])),
+                jp("wasmBase64", jstr(cg_base64(bytes))),
+            ])
+        }
+        .Err(e) => match e {
+            .Msg(m) => err_json(m),
+        },
+    }
+}
+
+test "t_codegen_magic_and_size" {
+    let prog = parse_source("return 6 * 7;", false)?
+    let bytes = compile_program(prog)?
+    assert bytes.len() > 40
+    let view = bytes.view_of()
+    assert view[0] == 0u8 && view[1] == 0x61u8
+        && view[2] == 0x73u8 && view[3] == 0x6du8
+}
+test "t_codegen_mixed_kind_refused" {
+    let prog = parse_source(
+        "let x = 1; if (x) { x = \"a\"; } return x + 1;", false)?
+    let r = try compile_program(prog)
+    assert r.is_err()
+}
+test "t_codegen_unbound_refused" {
+    let prog = parse_source("return ghost + 1;", false)?
+    let r = try compile_program(prog)
+    assert r.is_err()
+}

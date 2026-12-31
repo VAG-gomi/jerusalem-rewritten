@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.0 — 2026-12-31 (compiler codegen; npm owner publish later; browser last; outside UNKNOWN)
+Owner yes: per-program Wasm compiler in pure Blood
+(`blood/codegen.blood`, `compile` command Node+native,
+host `compileRun`), closing the named non-carried candidate
+`compileToWasm` surface. Differential 320 seeded programs
+byte-identical to candidate + value-exact vs interpreter;
+Blood 75/75, node 225/225; bench compiled run T1/T3/T4
+0.838/0.122/0.082ms vs proof interpreter 1471/290/235ms.
+Blind refuter R1-R4 FAIL kept (compile-time quadratics,
+unary-chain crash, pure-elem refusal), ledger-fixed with
+regressions; R5 PASS BOUNDED (0 REAL, 3 EDGE, two fixed
+post-blind builder-verified, duplicate_fn error-text named).
+Bounds: no proof chain/fuel in compiled modules, mixed-kind
+over-refusal, pure-elem + unary-depth divergences, 4MiB heap,
+native compiles without embedded Wasm runtime, browser last,
+npm registry publish owner step. Outside/production/world
+UNKNOWN.
+
 ## 1.4.1 — 2026-12-31 (npm release: bin renamed, private removed; outside UNKNOWN)
 Owner yes: npm package `jerusalem-rewritten` v1.4.1, command
 renamed `jerusalem` -> `jerusalem-rewritten` (no shadow of

@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
   },
-  "description": "Jerusalem Rewritten (npm = Node/Wasm route): pure Blood/Wasm agent language engine - detention gate, bracket program executor with hash-chained proof, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP. Native standalone binary (no Node, Linux x86_64) via GitHub Release, not in this tarball. JEPA foresees, Jerusalem reasons and detains, proof judges.",
+  "description": "Jerusalem Rewritten (npm = Node/Wasm route): pure Blood/Wasm agent language engine - detention gate, bracket program executor with hash-chained proof, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP, per-program Wasm compiler codegen. Native standalone binary (no Node, Linux x86_64) via GitHub Release, not in this tarball. JEPA foresees, Jerusalem reasons and detains, proof judges.",
   "engines": {
     "node": ">=18"
   },
@@ -36,7 +36,8 @@
     "CARD-SERIAL4.md",
     "CARD-SERIAL5.md",
     "tools",
-    "SECURITY.md"
+    "SECURITY.md",
+    "CARD-CODEGEN.md"
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
   "keywords": [
@@ -49,7 +50,9 @@
     "detention",
     "jepa",
     "mcp",
-    "lsp"
+    "lsp",
+    "compiler",
+    "codegen"
   ],
   "license": "Apache-2.0",
   "main": "host/host.mjs",
@@ -67,5 +70,5 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.4.1"
+  "version": "1.5.0"
 }

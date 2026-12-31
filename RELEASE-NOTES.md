@@ -1,3 +1,27 @@
+# Jerusalem Rewritten — pure Blood/Wasm v1.5.0 (compiler codegen)
+
+Owner yes (2026-12-31): compiler codegen execution,
+differential, blind, push, CI, Latest if pass; npm publish
+owner later; browser/playground last. `compile` emits a real
+per-program `.wasm` module directly from Blood (no imports,
+memory + run()->i64, checked i64, sound kind inference,
+byte-identical to candidate codegen on the differential
+suite); `compileRun` host adapter executes it. Compiled run
+T1/T3/T4 0.838/0.122/0.082ms vs proof interpreter
+1471/290/235ms. Evidence: Blood 75/75, node 225/225,
+differential 320 seeded, blind R1-R4 FAIL kept +
+ledger-fixed, R5 PASS BOUNDED. Wasm 1911583 bytes SHA-256
+e25f424943b00fa7c7b2b727028ddebd5f35159a38d7131996609061f37c2336
+(CI rebuilds from Blood source; native Linux x86_64 binary
+is a GitHub Release asset). Bounds: no proof chain/fuel in
+compiled modules (eval/run are the proof paths), mixed-kind
+over-refusal, pure-elem + unary-depth divergences named,
+4MiB heap, native compiles without embedded Wasm runtime.
+npm registry publish is the owner's step; registry-live only
+after that publish is verified. Outside user / production /
+world language UNKNOWN, not claimed. History below.
+
+---
 # Jerusalem Rewritten — pure Blood/Wasm v1.4.1 (npm release)
 
 Owner yes (2026-12-31): publish preparation for npm package

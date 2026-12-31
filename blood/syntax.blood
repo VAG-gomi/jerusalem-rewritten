@@ -62,20 +62,36 @@ pub fn canon_nodes(nodes: Vec<Node>) -> str {
     out.push("]")
     out
 }
+pub fn sort_fn_defs(fs: Vec<FnDef>) -> Vec<FnDef> {
+    // merge sort by name (insertion sort with FnDef clones was
+    // quadratic on many-function programs — blind round 2)
+    if fs.len() <= 1 { return fs.clone() }
+    let mid = fs.len() / 2
+    let left: Vec<FnDef> = []
+    let right: Vec<FnDef> = []
+    for i in 0..fs.len() {
+        if i < mid { left.push(fs[i].clone()) }
+        else { right.push(fs[i].clone()) }
+    }
+    let a = sort_fn_defs(left)
+    let b = sort_fn_defs(right)
+    let out: Vec<FnDef> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        if a[i].name <= b[j].name {
+            out.push(a[i].clone()); i += 1
+        } else {
+            out.push(b[j].clone()); j += 1
+        }
+    }
+    while i < a.len() { out.push(a[i].clone()); i += 1 }
+    while j < b.len() { out.push(b[j].clone()); j += 1 }
+    out
+}
 pub fn canon_program(prog: Program) -> str {
     // funcs object keys sorted by name
-    let fs = prog.funcs.clone()
-    let i: u64 = 1
-    while i < fs.len() {
-        let j = i
-        while j > 0 && fs[j - 1].name > fs[j].name {
-            let tmp = fs[j - 1].clone()
-            fs[j - 1] = fs[j].clone()
-            fs[j] = tmp
-            j -= 1
-        }
-        i += 1
-    }
+    let fs = sort_fn_defs(prog.funcs)
     let fobj: str = "O:{"
     for fi in 0..fs.len() {
         if fi > 0 { fobj.push(",") }
@@ -578,6 +594,12 @@ pub fn parse_expr(mut p: Parser, depth: u64, level: u64) -> Node fails { Err } {
     left
 }
 pub fn parse_unary(mut p: Parser, depth: u64) -> Node fails { Err } {
+    // Unary chains recurse here; without the cap a 3.2KB
+    // "!!!!...1" source segfaulted native and compiled
+    // cubically on Node (blind round 3 REAL-1). Same 200
+    // depth bound as blocks/expression chains; candidate
+    // accepts deeper unary chains (named divergence).
+    if depth > 200 { fail p_err(mut p, "too_deep") }
     if is_punct(mut p, "-") {
         let _ = p_next(mut p)
         let e = parse_unary(mut p, depth + 1)?
@@ -685,6 +707,37 @@ pub fn builtin_node(t: Tok, args: Vec<Node>) -> Node fails { Err } {
         }
     }
 }
+pub fn sort_strs(xs: Vec<str>) -> Vec<str> {
+    // merge sort (pairwise duplicate scans were quadratic on
+    // many-param / many-fn programs — blind round 4 REAL-1)
+    if xs.len() <= 1 { return xs.clone() }
+    let mid = xs.len() / 2
+    let left: Vec<str> = []
+    let right: Vec<str> = []
+    for i in 0..xs.len() {
+        if i < mid { left.push(xs[i].clone()) }
+        else { right.push(xs[i].clone()) }
+    }
+    let a = sort_strs(left)
+    let b = sort_strs(right)
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        if a[i] <= b[j] { out.push(a[i].clone()); i += 1 }
+        else { out.push(b[j].clone()); j += 1 }
+    }
+    while i < a.len() { out.push(a[i].clone()); i += 1 }
+    while j < b.len() { out.push(b[j].clone()); j += 1 }
+    out
+}
+pub fn has_duplicate(xs: Vec<str>) -> bool {
+    let sorted = sort_strs(xs)
+    for i in 1..sorted.len() {
+        if sorted[i] == sorted[i - 1] { return true }
+    }
+    false
+}
 pub fn parse_source(text: str, stdlib: bool) -> Program fails { Err } {
     if text.len() > 262144 { fail syn_err("source_too_large", 1, 1) }
     let toks = tokenize(text)?
@@ -695,9 +748,6 @@ pub fn parse_source(text: str, stdlib: bool) -> Program fails { Err } {
         if is_kw(mut p, "fn") {
             let _ = p_next(mut p)
             let name = expect_name(mut p, "function")?
-            for f in funcs {
-                if f.name == name { fail p_err(mut p, "duplicate_fn:$name") }
-            }
             expect_punct(mut p, "(")?
             let params: Vec<str> = []
             if !is_punct(mut p, ")") {
@@ -708,17 +758,24 @@ pub fn parse_source(text: str, stdlib: bool) -> Program fails { Err } {
                 }
             }
             expect_punct(mut p, ")")?
-            for a in 0..params.len() {
-                for b in a + 1..params.len() {
-                    if params[a] == params[b] {
-                        fail p_err(mut p, "duplicate_param:$name")
-                    }
-                }
+            if has_duplicate(params) {
+                fail p_err(mut p, "duplicate_param:$name")
             }
             let body = parse_block(mut p, 0)?
             funcs.push(FnDef { name: name, params: params, body: body })
         } else {
             main.push(parse_stmt(mut p, 0)?)
+        }
+    }
+    let fn_names: Vec<str> = []
+    for f in funcs { fn_names.push(f.name.clone()) }
+    if has_duplicate(fn_names) {
+        // name the duplicated function (sorted adjacency)
+        let sorted = sort_strs(fn_names)
+        for i in 1..sorted.len() {
+            if sorted[i] == sorted[i - 1] {
+                fail p_err(mut p, "duplicate_fn:${sorted[i]}")
+            }
         }
     }
     if main.len() == 0 {
