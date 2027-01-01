@@ -1,3 +1,49 @@
+# STATUS — v1.7.1 Council hardening (2027-01-01)
+Owner yes: Council bug hunt hardening, then npm, then
+browser website. Card: REAL/EDGE/THEORETICAL gate, finder!=judge,
+seeded controls, funnel. Baseline node 246/246, Blood 80/80.
+Independent refuter FAIL BOUNDED: 1 REAL low — Node CLI REPL
+framing rescanned the whole buffer per stdin chunk (quadratic
+on drip-fed long lines) and applied the 4MiB cap only after a
+terminator, so a never-terminated line grew unbounded.
+Ledger fix only that section (host/cli.mjs replLines): scan
+only newly arrived text, drop overflow past cap+1, truncated
+line still fails closed in Blood. Regression: drip-fed 2MB
+linear + 5MB over-cap refused (test/repltypes.test.mjs).
+Fresh refuter round FAIL BOUNDED kept: 1 REAL low — the
+scan-only-new fix still accumulated one growing string
+(buf += chunk + index/slice), so V8 flattening kept it
+quadratic on truly drip-fed lines (child CPU 2MB 1.67s,
+4MB 3.84s); first regression missed it because undelayed
+writes coalesce in the pipe. Ledger fix only that section:
+chunk parts in an array, scan each new chunk, join once at
+terminator, overflow past cap+1 dropped. Regression now
+forces chunk boundaries (1000-byte chunks, 1ms sleeps) and
+asserts child CPU <1.0s via /proc where present; measured
+after fix 2MB 0.23s, 4MB 0.38s. Evidence after fix: Blood
+80/80 executed, repltypes 15/15, full node suite 248/248.
+Second fresh refuter FAIL BOUNDED kept: 1 REAL low — REPL
+stdout ignored backpressure (stalled reader: unbounded
+queue, RSS 405MB at 2M lines, EINVAL crash + output loss;
+EPIPE stack vs native SIGPIPE). Ledger fix only that
+section: await drain when write() returns false, EPIPE
+exits 141 quietly. Regression: 300k lines stalled reader
+RSS bounded + all lines on drain; early-close 141 no
+stderr. Repro after fix: 2M lines RSS 88MB, all 2000000
+output lines delivered. Wasm 2031649 bytes
+SHA-256 133e4da6291c35d1f28948b4c8153d79b203be2107850bf87abd4f19e04fe5af.
+Verification refuter PASS BOUNDED (controls pass incl.
+known-bad mutant caught 1.15s vs good 0.20s; ~750 attempts
+incl. 600 fuzz; 0 REAL, 6 EDGE, 2 THEORETICAL parked):
+REPL exit = last submit only (later DONE masks earlier
+fail in piped transcripts — named bound), registry listing
+rescans manifests no size cap (localhost/operator bound),
+non-REPL CLI EPIPE stack exit 1. Bounds: outside/
+production/world UNKNOWN; npm publish owner 2FA last
+before browser website; Pages not live.
+History below.
+
+---
 # STATUS — v1.7.0 REPL, types, registry hosting (2026-12-31)
 Owner yes (execution authorized): REPL, types, registry
 hosting, differential, blind, push, CI, Latest if pass; npm

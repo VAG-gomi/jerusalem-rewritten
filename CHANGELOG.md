@@ -1,3 +1,6 @@
+## v1.7.1 — Council hardening (2027-01-01)
+- REPL framing: parts-array accumulation + per-chunk scan + cap overflow drop (3 REAL low across three refuter rounds fixed; forced-boundary CPU + stdout backpressure/EPIPE regressions). Verification refuter PASS BOUNDED (controls pass, ~750 attempts, 0 REAL; EDGE: REPL exit=last submit, registry listing rescan, non-REPL EPIPE stack).
+
 # Changelog
 
 ## 1.7.0 — 2026-12-31 (REPL + types + registry/playground hosting; npm owner publish last; outside UNKNOWN)

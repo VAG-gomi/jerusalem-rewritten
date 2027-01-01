@@ -3,7 +3,7 @@
 // All Jerusalem semantics live in Blood organs.
 namespace jerusalem
 
-pub fn version_str() -> str { "1.7.0" }
+pub fn version_str() -> str { "1.7.1" }
 
 pub fn value_json(v: i64) -> JVal {
     // JSON numbers are f64: exact only to 2^53-1. Unsafe i64 values
@@ -422,7 +422,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
 
 test "t_dispatch_version" {
     let out = dispatch("version")
-    assert contains_sub(out, "1.7.0")
+    assert contains_sub(out, "1.7.1")
 }
 test "t_dispatch_eval" {
     let out = dispatch("eval\n{\"source\":\"return 6 * 7;\"}")

@@ -80,6 +80,6 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "types": "host/host.d.ts"
 }

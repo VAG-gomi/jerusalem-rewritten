@@ -367,3 +367,103 @@ test("blind R7 regression: playground boot resolves + CSP",
       await new Promise((r) => server.close(r));
     }
   });
+
+test("council hardening: repl drip-fed long line linear + cap",
+  async () => {
+    const { spawn } = await import("node:child_process");
+    const run = (chunks) => new Promise((resolve, reject) => {
+      const p = spawn(process.execPath,
+        [join(root, "host", "cli.mjs"), "repl"]);
+      let out = "";
+      p.stdout.on("data", (d) => { out += d; });
+      p.on("error", reject);
+      p.on("close", (code) => resolve({ code, out }));
+      (async () => {
+        for (const c of chunks) {
+          if (!p.stdin.write(c))
+            await new Promise((r) => p.stdin.once("drain", r));
+        }
+        p.stdin.end();
+      })().catch(reject);
+    });
+    // Forced chunk boundaries (fresh refuter R9-2): writing
+    // without delay lets the pipe coalesce chunks and hides
+    // per-chunk quadratic flattening. Drip 2MB in 1000-byte
+    // chunks with 1ms sleeps so the child really reads small
+    // chunks, then measure child CPU via /proc where present
+    // (quadratic version: ~1.7s CPU; linear: startup only).
+    const drip = await new Promise((resolve, reject) => {
+      const p = spawn(process.execPath,
+        [join(root, "host", "cli.mjs"), "repl"]);
+      let out = "";
+      p.stdout.on("data", (d) => { out += d; });
+      p.on("error", reject);
+      p.on("close", (code) => resolve({ code, out, cpu }));
+      let cpu = null;
+      (async () => {
+        for (let i = 0; i < 2000; i++) {
+          p.stdin.write(Buffer.alloc(1000, 120));
+          await new Promise((r) => setTimeout(r, 1));
+        }
+        await new Promise((r) => setTimeout(r, 300));
+        try {
+          const { readFileSync } = await import("node:fs");
+          const stat = readFileSync(`/proc/${p.pid}/stat`, "utf8");
+          const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+          // f[0] is field 3 (state); utime=14, stime=15.
+          cpu = (Number(f[11]) + Number(f[12])) / 100;
+        } catch { cpu = null; }
+        p.stdin.end();
+      })().catch(reject);
+    });
+    if (drip.cpu !== null)
+      assert.ok(drip.cpu < 1.0,
+        `drip-feed child CPU ${drip.cpu}s not quadratic`);
+    assert.equal(drip.out.trim(), '{"waiting":true}');
+    const over = await run([Buffer.alloc(5 * 1024 * 1024, 120),
+      Buffer.from("\n")]);
+    assert.notEqual(over.out.trim(), '{"waiting":true}');
+  });
+
+test("council hardening: repl stdout backpressure + EPIPE",
+  async () => {
+    const { spawn } = await import("node:child_process");
+    // Stalled stdout reader: child must block (bounded RSS),
+    // not queue all output; on drain every line arrives.
+    const p = spawn(process.execPath,
+      [join(root, "host", "cli.mjs"), "repl"],
+      { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    p.stderr.on("data", (d) => { err += d; });
+    const LINES = 300000;
+    p.stdin.end(Buffer.alloc(LINES, 10));
+    await new Promise((r) => setTimeout(r, 1500));
+    let rssKb = null;
+    try {
+      const status = readFileSync(`/proc/${p.pid}/status`, "utf8");
+      rssKb = Number(status.match(/VmRSS:\s+(\d+) kB/)[1]);
+    } catch { rssKb = null; }
+    if (rssKb !== null)
+      assert.ok(rssKb < 160 * 1024,
+        `stalled-reader RSS ${rssKb}kB bounded`);
+    p.stdout.on("data", (d) => { out += d; });
+    const code = await new Promise((r) => p.on("close", r));
+    // 300k lines exceed the 10000-line REPL cap: exit 1,
+    // but every line still gets exactly one output line.
+    assert.equal(code, 1);
+    assert.equal(err, "");
+    assert.equal(out.split("\n").filter(Boolean).length, LINES);
+    // Reader closes early: quiet 141 (native SIGPIPE), no stack.
+    const q = spawn(process.execPath,
+      [join(root, "host", "cli.mjs"), "repl"],
+      { stdio: ["pipe", "pipe", "pipe"] });
+    let qerr = "";
+    q.stderr.on("data", (d) => { qerr += d; });
+    q.stdout.destroy();
+    q.stdin.on("error", () => {});
+    q.stdin.end(Buffer.alloc(100000, 10));
+    const qcode = await new Promise((r) => q.on("close", r));
+    assert.equal(qcode, 141);
+    assert.equal(qerr, "");
+  });

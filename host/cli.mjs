@@ -123,34 +123,68 @@ if (cmd === "lsp" && file) {
   // CR, LF, CRLF, U+2028 and U+2029 alike, chunk-safe.
   async function* replLines() {
     const decoder = new StringDecoder("utf8");
-    let buf = "";
+    // Council hardening: accumulate chunk parts in an array
+    // and scan only each newly arrived chunk. A single
+    // growing string (buf += chunk, then index/slice) forces
+    // V8 to flatten/materialize the whole line per chunk —
+    // quadratic on drip-fed long lines (fresh refuter R9-2).
+    // Join once at the terminator; drop overflow past the
+    // 4MiB REPL cap so a never-terminated line cannot grow
+    // memory unbounded; the truncated cap+1 line still
+    // fails closed in Blood.
+    const CAP = 4 * 1024 * 1024;
+    let parts = [];
+    let partsLen = 0;
     let skipLf = false;
+    const pushSeg = (seg) => {
+      if (seg.length === 0 || partsLen > CAP) return;
+      const take = Math.min(seg.length, CAP + 1 - partsLen);
+      parts.push(take === seg.length ? seg : seg.slice(0, take));
+      partsLen += take;
+    };
     for await (const chunk of process.stdin) {
-      buf += decoder.write(chunk);
+      const s = decoder.write(chunk);
       let start = 0;
-      for (let i = 0; i < buf.length; i++) {
-        const c = buf[i];
+      for (let i = 0; i < s.length; i++) {
+        const c = s[i];
         if (skipLf) {
           skipLf = false;
           if (c === "\n") { start = i + 1; continue; }
         }
         if (c === "\n" || c === "\r"
             || c === "\u2028" || c === "\u2029") {
-          yield buf.slice(start, i);
+          pushSeg(s.slice(start, i));
+          const line = parts.join("");
+          parts = [];
+          partsLen = 0;
           if (c === "\r") skipLf = true;
           start = i + 1;
+          yield line;
         }
       }
-      buf = buf.slice(start);
+      pushSeg(s.slice(start));
     }
-    buf += decoder.end();
     // A trailing CR already yielded its line; decoder.end()
     // can only add replacement chars, never a terminator.
-    if (buf.length > 0) yield buf;
+    pushSeg(decoder.end());
+    if (partsLen > 0) yield parts.join("");
   }
+  // Council hardening (fresh refuter): respect stdout
+  // backpressure. Ignoring write()'s false queued unbounded
+  // output in memory when the reader stalled (RSS blowup,
+  // then EINVAL crash with output loss); native blocks.
+  // Await drain so backpressure reaches stdin. EPIPE (reader
+  // closed early) exits 141 like native SIGPIPE death, no
+  // unhandled stack trace.
+  process.stdout.on("error", (err) => {
+    if (err && err.code === "EPIPE") process.exit(141);
+    throw err;
+  });
   for await (const line of replLines()) {
     const result = await repl.feed(line);
-    process.stdout.write(JSON.stringify(result) + "\n");
+    if (!process.stdout.write(JSON.stringify(result) + "\n"))
+      await new Promise((resolve) =>
+        process.stdout.once("drain", resolve));
     if (!result.waiting) {
       failed = result?.ok === false
         || ["FAIL", "REPAIR", "WAITING", "STOPPED"]

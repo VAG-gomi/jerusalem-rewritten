@@ -1,3 +1,6 @@
+## v1.7.1 — Council hardening
+Council hunt (finder!=judge, controls, funnel): 3 REAL low across three refuter rounds fixed — REPL drip-fed long-line quadratic (rescan, then string flattening), unbounded unterminated line, stdout backpressure/EPIPE; parts-array framing, forced-boundary CPU + backpressure regressions, node 248/248, Blood 80/80. Verification refuter PASS BOUNDED (controls pass, ~750 attempts incl. 600 fuzz, 0 REAL; EDGE named: REPL exit = last submit only, registry listing rescans manifests, non-REPL EPIPE stack exit 1). Bounds: outside/production/world UNKNOWN; npm owner-last; Pages not live.
+
 # Jerusalem Rewritten — pure Blood/Wasm v1.7.0 (REPL, types, registry hosting)
 
 Owner yes (2026-12-31): REPL, types, registry hosting,
