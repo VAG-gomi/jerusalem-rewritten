@@ -1,0 +1,46 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28
+        uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+        with:
+          version: '0.0.28'
+      - name: Build dist/jerusalem.wasm
+        run: |
+          mkdir -p dist
+          cd blood && blood build jerusalem.main --target wasm32-unknown-unknown --emit cdylib --release --wasm-stack-size 33554432 -o ../dist/jerusalem.wasm
+      - name: Assemble site
+        run: |
+          mkdir -p _site/browser _site/dist
+          cp browser/index.html browser/boot.mjs browser/playground.mjs _site/browser/
+          cp dist/jerusalem.wasm _site/dist/
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./browser/"><title>Jerusalem Rewritten</title><a href="./browser/">Jerusalem Rewritten playground</a>' > _site/index.html
+          ls -R _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
