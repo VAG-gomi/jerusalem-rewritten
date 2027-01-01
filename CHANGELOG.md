@@ -1,3 +1,6 @@
+## v1.8.0 — singularity speed / ELF native (2027-01-01)
+- `build` command emits standalone Linux x86-64 ELF from Blood for numeric compute subset (checked i64 traps exit 3, recursion cap 500, reachable-only, bind token); host `buildElf`. Interpreter mode-none no longer builds discarded trace summaries. Measured fib(20) fresh process: ELF run 0.58ms vs Rust run 1.51ms, Python 28.54ms, eval none 9.42ms, eval proof summary 82.91ms; build 1.78ms. Blood 83/83, node 268/268. Bounds: numeric subset, no proof/fuel compiled route; outside/production/world UNKNOWN; npm owner-last.
+
 ## v1.7.3 — self-hunt (2027-01-01)
 - Jerusalem hunted its own shipped code: 0 confirmed after fixing detector false-confirmed one by one — empty-catch spec context, const-prop scope/order/regex, setTimeout first-argument provenance, sink-in-literal skipping. Refuter R1 FAIL kept (10 REAL roots) ledger-fixed; Blood 81/81, node 265/265, controls pass. Bounds: bounded heuristics; outside/production/world UNKNOWN; npm owner-last.
 

@@ -38,6 +38,9 @@ export declare function plus(
 export declare function compile(
   source: string,
   opts?: Record<string, unknown>): Promise<EngineResult>;
+export declare function buildElf(
+  source: string,
+  opts?: Record<string, unknown>): Promise<EngineResult>;
 export declare function compileRun(
   source: string,
   opts?: Record<string, unknown>): Promise<EngineResult>;

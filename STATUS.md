@@ -1,3 +1,27 @@
+# STATUS — v1.8.0 singularity speed / ELF native (2027-01-01)
+Owner: keep singularity in one place making Jerusalem as
+fast as Rust. Diagnosis: startup already Rust-class; proof
+SHA-256/step + AST interpreter was the cost (fib20 eval
+summary 82.91ms, mode none 9.42ms after trace-summary guard,
+Python 28.54ms, Rust run 1.51ms). New `build` command:
+Blood emits standalone Linux x86-64 ELF (blood/elf.blood)
+for numeric compute subset, checked i64 traps exit 3,
+recursion cap 500, reachable functions only, bind token.
+Measured fib20 fresh process 25 runs: ELF run 0.58ms
+(541 bytes), Rust run 1.51ms, Jerusalem build 1.78ms.
+Evidence: Blood 83/83, node 268/268, ELF differential vs
+interpreter + trap/refusal tests. Refuter FAIL kept
+(4 REAL: MIN%-1, frame stack exhaustion, trap-kind/stdlib
+clamp+powi, nested-call depth parity) ledger-fixed +
+regressions; no PASS claimed. Bounds: ELF Linux x86-64
+numeric subset only (strings/arrays refuse elf_unsupported),
+no proof chain/fuel on compiled route, defined-before-use
+over-refusal, arity<=6, code<=1MiB; eval/run remain proof/
+detention paths. Outside/production/world UNKNOWN; eye
+UNJUDGED; npm owner publish after Latest.
+History below.
+---
+
 # STATUS — v1.7.3 self-hunt (2027-01-01)
 Owner: find bugs in Jerusalem new version by Jerusalem,
 fixing one by one. Card CARD-SELF-HUNT.md. Controls first

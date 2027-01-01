@@ -16,7 +16,7 @@ pub fn cli_commands() -> Vec<str> {
         "agent-narrate", "agent-format", "jepa", "ml", "pkg",
         "registry", "ecosystem", "mcp-server", "program", "lsp",
         "lsp-diagnostics", "lsp-lint", "lsp-completions",
-        "lsp-explain", "lsp-format", "compile", "debug",
+        "lsp-explain", "lsp-format", "compile", "build", "debug",
         "types", "repl"]
 }
 pub fn cli_help() -> str {
@@ -952,7 +952,7 @@ test "t_native_pretty_and_exit" {
     assert result_failed(jobj([jp("status", jstr("REPAIR"))]))
     assert result_failed(jobj([jp("ok", jbool(false))]))
     assert !result_failed(jobj([jp("status", jstr("DONE"))]))
-    assert cli_commands().len() == 40
+    assert cli_commands().len() == 41
 }
 test "t_native_lsp_frame" {
     let buf = std.bytes.Bytes.new()

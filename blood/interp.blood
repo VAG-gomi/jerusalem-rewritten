@@ -254,7 +254,7 @@ pub fn eval_expr(mut it: Interp, e: Node, mut env: Vec<Binding>) -> Value fails 
                 let av = eval_expr(mut it, e.kids[i], mut env)?
                 env_set(mut local, f.params[i], av)
             }
-            trace_record(mut it, "call", trunc_str(e.name, 32))
+            if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "call", trunc_str(e.name, 32)) }
             let r = exec_block(mut it, f.body, mut local, false)?
             it.depth -= 1
             match r {
@@ -319,8 +319,8 @@ pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
             "let" => {
                 let v = eval_expr(mut it, s.kids[0], mut env)?
                 env_set(mut env, s.name, v.clone())
-                trace_record(mut it, "let",
-                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}")
+                if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "let",
+                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}") }
             }
             "letarr" => {
                 if s.num < 0 || s.num > 400000 {
@@ -329,14 +329,14 @@ pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
                 let id = it.heap.len()
                 it.heap.push(ArrCell { cap: s.num.to_u64(), items: [] })
                 env_set(mut env, s.name, .Arr(id))
-                trace_record(mut it, "letarr",
-                    "${trunc_str(s.name, 24)} cap=${s.num}")
+                if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "letarr",
+                    "${trunc_str(s.name, 24)} cap=${s.num}") }
             }
             "set" => {
                 let v = eval_expr(mut it, s.kids[0], mut env)?
                 env_set(mut env, s.name, v.clone())
-                trace_record(mut it, "set",
-                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}")
+                if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "set",
+                    "${trunc_str(s.name, 24)}=${value_hash(mut it, v)}") }
             }
             "push" => {
                 let av = env_get(env, s.name)
@@ -347,8 +347,8 @@ pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
                             fail .Msg("array_capacity")
                         }
                         it.heap[id].items.push(v.clone())
-                        trace_record(mut it, "push",
-                            "len=${it.heap[id].items.len()} v=${value_hash(mut it, v)}")
+                        if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "push",
+                            "len=${it.heap[id].items.len()} v=${value_hash(mut it, v)}") }
                     }
                     _ => fail .Msg("push_type:${s.name}"),
                 }
@@ -366,8 +366,8 @@ pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
                                     fail .Msg(bounds_msg("index", idx, len))
                                 }
                                 it.heap[id].items[idx.to_u64()] = v.clone()
-                                trace_record(mut it, "setat",
-                                    "${trunc_str(s.name, 24)}[$idx]=${value_hash(mut it, v)}")
+                                if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "setat",
+                                    "${trunc_str(s.name, 24)}[$idx]=${value_hash(mut it, v)}") }
                             }
                             _ => fail .Msg("bounds_check index out of bounds"),
                         }
@@ -412,7 +412,7 @@ pub fn exec_block(mut it: Interp, body: Vec<Node>, mut env: Vec<Binding>,
                         _ => fail .Msg("return_type:main_must_return_i64"),
                     }
                 }
-                trace_record(mut it, "return", value_hash(mut it, v.clone()))
+                if it.mode == "none" { it.steps += 1 } else { trace_record(mut it, "return", value_hash(mut it, v.clone())) }
                 return .Some(v)
             }
             "expr" => {

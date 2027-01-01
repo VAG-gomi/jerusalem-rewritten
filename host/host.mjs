@@ -72,6 +72,9 @@ export const compile = (source, opts = {}) =>
 // (runtime primitive, like Ed25519 in host) and calls run().
 // No proof hash chain and no fuel cap on this route — compiled
 // execution is the speed path; eval/run remain proof/detention.
+export const buildElf = (source, opts = {}) =>
+  call("build", JSON.stringify({ source, ...opts }),
+    Math.min(1 << 28, source.length * 48 + 65536));
 export async function compileRun(source, opts = {}) {
   const c = await compile(source, opts);
   if (!c.ok) return { ran: false, why: c.error, compile: c };

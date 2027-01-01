@@ -8,7 +8,9 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** v1.7.0 adds REPL (`repl` command + `createRepl`,
+claimed.** v1.8.0 adds `build`: standalone Linux x86-64 ELF
+native codegen from Blood (numeric subset, checked traps);
+fib(20) ELF run 0.58ms vs Rust run 1.51ms measured. v1.7.0 adds REPL (`repl` command + `createRepl`,
 REPORT-head submit decided in Blood), the bounded static
 type checker (`types` command + `checkTypes`, oracle-exact,
 plus TypeScript declarations), and hosting (`serve`

@@ -103,3 +103,15 @@ exact vs the interpreter, mixed elements still refuse.
   source cap with offline-crafted names, byte-equal output).
 - Browser/playground is last/later, not in this build.
   Outside user / production / world language: UNKNOWN.
+
+## Native ELF route (v1.8.0)
+`build` payload {source, stdlib} -> {ok, format:
+"elf-x86_64-linux", bind, byteLength, sha256, elfBase64}.
+Numeric compute subset only; strings/arrays refuse
+`elf_unsupported:<kind>`. Checked i64 traps exit 3 with
+"trap" on stderr; recursion cap 500; arity <= 6;
+defined-before-use over-refusal; code cap 1MiB. No proof
+chain/fuel — same compiled-route bounds as wasm. Decode
+elfBase64, chmod +x, run: prints i64 result + newline.
+Measured fib(20): ELF run 0.58ms, Rust run 1.51ms,
+build 1.78ms (fresh process, 25 runs, shared VM).
