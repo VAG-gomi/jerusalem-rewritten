@@ -1,3 +1,31 @@
+# STATUS — v1.7.3 self-hunt (2027-01-01)
+Owner: find bugs in Jerusalem new version by Jerusalem,
+fixing one by one. Card CARD-SELF-HUNT.md. Controls first
+10/10 bad 0/10 good; Jerusalem hunt on own shipped code
+(host/browser/tools/blood): blood 0 confirmed; shipped JS
+confirmed flags judged one by one — all detector
+false-confirmed, fixed section by section in hunt.blood:
+(1) empty-catch confirmed only under must-surface spec,
+else risky-shape, intentional clears, spec negation;
+catch scan string-blanked + word boundary. (2) const-prop
+div-by-zero: string-blanked, single declaration, division
+after declaration, param-shadow/reassign-before clears,
+regex flag/literal skipped; string+string concatenation
+risky not confirmed. (3) setTimeout first-argument only:
+callback/arrow/function clears, input/string-code flags,
+sink occurrences inside literals skipped (length-preserved
+blanking). Refuter R1 FAIL kept (10 REAL roots), ledger-
+fixed + regressions test/self-hunt.test.mjs (7 tests).
+Evidence: Blood 81/81, node 265/265, controls pass,
+own-code re-hunt 0 confirmed (risky shapes named remain).
+Wasm 2192816 bytes SHA-256
+3c9b0dde68ad05eabaa96c53c568534285cafb183ddaa4b87d06ddfcdd5e7b6b.
+Bounds: bounded text heuristics, not full program analysis;
+outside/production/world UNKNOWN; eye UNJUDGED; npm
+publish owner step after Latest.
+History below.
+
+---
 # STATUS — v1.7.2 hunt flag honesty (2027-01-01)
 Owner: "edit Jerusalem little that could tell" — after the
 20k test, 6% false positives were risky shapes flagged as

@@ -41,7 +41,8 @@
     "browser",
     "CARD-REMAINING.md",
     "CARD-REPL-TYPES-HOSTING.md",
-    "CARD-HUNT-CONTEXT.md"
+    "    "CARD-HUNT-CONTEXT.md",
+    "CARD-SELF-HUNT.md""
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
   "keywords": [
@@ -81,6 +82,6 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "types": "host/host.d.ts"
 }

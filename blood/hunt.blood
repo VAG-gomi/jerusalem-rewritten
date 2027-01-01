@@ -704,6 +704,37 @@ pub fn blank_strings(s: str) -> str {
     }
     out.to_str() ?? s.clone()
 }
+pub fn blank_strings_pad(s: str) -> str {
+    // length-preserving blanking: offsets match the original,
+    // so sink occurrences inside literals can be skipped while
+    // argument text is still read from the original
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let quote: u8 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if quote != 0 {
+            if b == 92u8 && i + 1 < s.len() {
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                i += 2
+                continue
+            }
+            if b == quote {
+                quote = 0
+                out.push_byte(b)
+            } else {
+                out.push_byte(32u8)
+            }
+            i += 1
+            continue
+        }
+        if b == 34u8 || b == 39u8 || b == 96u8 { quote = b }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() ?? s.clone()
+}
 pub fn is_ident_b(b: u8) -> bool {
     is_alpha_b(b) || is_digit_b(b) || b == 95u8 || b == 36u8
 }
@@ -869,19 +900,23 @@ pub fn all_args_word(source: str, sink: str) -> Vec<str> {
     // call arguments where sink name has a word boundary before
     // it (myeval is not eval) and "(" after it
     let out: Vec<str> = []
-    let rest = source.clone()
+    let pad = blank_strings_pad(source.clone())
+    let rest = pad.clone()
+    let base: u64 = 0
     while true {
         let at = find_sub(rest, sink)
         if at < 0 { return out }
-        let before_ok = at == 0
-            || !is_ident_b(rest.byte(at.to_u64() - 1))
+        let pos = base + at.to_u64()
+        let before_ok = pos == 0
+            || !is_ident_b(pad.byte(pos - 1))
         let tail = str_slice(rest, at.to_u64() + sink.len(),
             rest.len())
         if before_ok && starts_with_at(trim_str(tail), 0, "(") {
             let args = all_args_inside(
-                str_slice(rest, at.to_u64(), rest.len()), sink)
+                str_slice(source, pos, source.len()), sink)
             if args.len() > 0 { out.push(args[0].clone()) }
         }
+        base = pos + sink.len()
         rest = tail
     }
     out
@@ -1432,45 +1467,140 @@ pub fn escape_identity_defined(src: str) -> bool {
         || contains_sub(low, "escape = x => x")
         || contains_sub(low, "escape=x=>x")
 }
+pub fn var_reassigned_before(code: str, name: str,
+                             before: u64) -> bool {
+    // reassignment/increment/for-loop only clears a division
+    // that comes after it (self-hunt R1 order-blind clearing)
+    for pat in ["for (let $name", "for(let $name",
+            "for (var $name", "for(var $name",
+            "$name++", "$name ++", "++$name", "$name--",
+            "$name +=", "$name -=", "$name *=", "$name /=",
+            "$name=$name", "$name = $name"] {
+        let at = find_sub(code, pat)
+        if at >= 0 && at.to_u64() < before { return true }
+    }
+    let assigns: i64 = 0
+    for pat in ["$name =", "$name="] {
+        let rest = code.clone()
+        let base: u64 = 0
+        while true {
+            let at = find_sub(rest, pat)
+            if at < 0 { break }
+            let pos = base + at.to_u64()
+            if pos >= before { break }
+            let after = pos + pat.len()
+            if after >= code.len() || code.byte(after) != 61u8 {
+                assigns += 1
+            }
+            base = after
+            rest = str_slice(code, base, code.len())
+        }
+    }
+    assigns > 1
+}
+pub fn div_pos_by_var(code: str, name: str, after: u64) -> i64 {
+    // real division/modulo by exactly name, after the
+    // declaration: word boundary, not regex flag/literal
+    // (regex is preceded by an operator, division by operand)
+    for pat in ["/ $name", "/$name", "% $name", "%$name"] {
+        let rest = code.clone()
+        let base: u64 = 0
+        while true {
+            let at = find_sub(rest, pat)
+            if at < 0 { break }
+            let pos = base + at.to_u64()
+            let end = pos + pat.len()
+            let boundary = end >= code.len()
+                || !is_ident_b(code.byte(end))
+            let prev = pos
+            while prev > 0 && (code.byte(prev - 1) == 32u8
+                    || code.byte(prev - 1) == 9u8) {
+                prev -= 1
+            }
+            let operand_before = prev > 0
+                && (is_ident_b(code.byte(prev - 1))
+                    || code.byte(prev - 1) == 41u8
+                    || code.byte(prev - 1) == 93u8)
+            if pos > after && boundary && operand_before {
+                return pos.to_i64()
+            }
+            base = end
+            rest = str_slice(code, base, code.len())
+        }
+    }
+    -1
+}
 pub fn const_prop_hunt(source: str, mut findings: Vec<JVal>) {
-    // let z = 0; ... 1 / z  and  let s = "10"; ... s + 5
+    // let z = 0; ... 1 / z  and  let s = "10"; ... s - 5
+    // Self-hunt: string-blanked code, single declaration,
+    // division after declaration, no param shadow, no
+    // reassignment before the division; else risky-shape.
+    let code = blank_strings_pad(source.clone())
     for seg in split_on(source, 59u8) {
         let t = trim_str(seg)
         let let_at = find_sub(t, "let ")
-        if let_at >= 0 {
-            let rest = trim_str(str_slice(t,
-                let_at.to_u64() + 4, t.len()))
-            let eq = find_sub(rest, "=")
-            if eq > 0 {
-                let name = trim_str(str_slice(rest, 0,
-                    eq.to_u64()))
-                let val = trim_str(str_slice(rest,
-                    eq.to_u64() + 1, rest.len()))
-                if bare_ident(name) == name {
-                    if val == "0" {
-                        if contains_sub(source, "/ $name")
-                            || contains_sub(source, "/$name")
-                            || contains_sub(source, "% $name")
-                            || contains_sub(source, "%$name") {
-                            findings.push(finding("safety",
-                                "div-by-const-zero",
-                                "division by let-bound zero $name traps when executed",
-                                "REAL"))
-                        }
-                    }
-                    if starts_with_at(val, 0, "\"")
-                        || starts_with_at(val, 0, "'") {
-                        if contains_sub(source, "$name +")
-                            || contains_sub(source, "+ $name")
-                            || contains_sub(source, "$name -")
-                            || contains_sub(source, "$name *") {
-                            findings.push(finding("type",
-                                "string-arithmetic",
-                                "let-bound string $name in arithmetic traps when executed",
-                                "REAL"))
-                        }
-                    }
+        if let_at < 0 { continue }
+        let rest = trim_str(str_slice(t,
+            let_at.to_u64() + 4, t.len()))
+        let eq = find_sub(rest, "=")
+        if eq <= 0 { continue }
+        let name = trim_str(str_slice(rest, 0, eq.to_u64()))
+        let val = trim_str(str_slice(rest,
+            eq.to_u64() + 1, rest.len()))
+        if bare_ident(name) != name { continue }
+        let decl_at = find_sub(code, "let $name")
+        if decl_at < 0 { continue }
+        if decl_at > 0 && code.byte(decl_at.to_u64() - 1) == 47u8 {
+            continue
+        }
+        let decl_count = count_sub(code, "let $name")
+            + count_sub(code, "const $name")
+            + count_sub(code, "var $name")
+        let param_shadow = contains_sub(code, "($name)")
+            || contains_sub(code, "($name,")
+            || contains_sub(code, ", $name)")
+            || contains_sub(code, ",$name)")
+        if val == "0" {
+            let dp = div_pos_by_var(code, name,
+                decl_at.to_u64())
+            if dp >= 0 {
+                if decl_count == 1 && !param_shadow
+                    && !var_reassigned_before(code, name,
+                        dp.to_u64()) {
+                    findings.push(finding("safety",
+                        "div-by-const-zero",
+                        "division by let-bound zero $name traps when executed",
+                        "REAL"))
+                } else if !var_reassigned_before(code, name,
+                        dp.to_u64()) {
+                    findings.push(finding_ctx("safety",
+                        "div-by-const-zero",
+                        "division by $name; scope of the zero binding unproven",
+                        "EDGE", "risky-shape", "shape-only"))
                 }
+            }
+        }
+        if starts_with_at(val, 0, "\"")
+            || starts_with_at(val, 0, "'") {
+            let arith = contains_sub(code, "$name -")
+                || contains_sub(code, "$name *")
+                || contains_sub(code, "$name /")
+            let digit_plus = false
+            for d in ["0", "1", "2", "3", "4", "5", "6",
+                    "7", "8", "9"] {
+                if contains_sub(code, "$name + $d")
+                    || contains_sub(code, "$name+$d")
+                    || contains_sub(code, "$d + $name")
+                    || contains_sub(code, "$d+$name") {
+                    digit_plus = true
+                }
+            }
+            if (arith || digit_plus) && decl_count == 1
+                && !param_shadow {
+                findings.push(finding("type",
+                    "string-arithmetic",
+                    "let-bound string $name in arithmetic traps when executed",
+                    "REAL"))
             }
         }
     }
@@ -1489,7 +1619,9 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
         "document.writeln(", "document.write("),
         "(0,eval)(", "eval("),
         "new Function(", "eval(")
-    let nc = replace_all(nc.clone(), "setTimeout(", "eval(")
+    // setTimeout is NOT blanket-renamed to eval (self-hunt
+    // v1.7.3): callback argument is safe, string argument is
+    // the eval shape; handled as its own sink below.
     let code = blank_strings(nc.clone())
     let low = lower_str(nc)
     let spec_low = lower_str(spec_text)
@@ -1629,7 +1761,7 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
         }
     }
     // eval / document.write: word-boundary, argument-scoped
-    for sink in ["eval", "document.write"] {
+    for sink in ["eval", "document.write", "setTimeout"] {
         if !contains_sub(code, "$sink(") { continue }
         let args = all_args_word(nc, sink)
         let idx: i64 = 0
@@ -1637,13 +1769,83 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
             idx += 1
             let suffix = if args.len() > 1 { " (sink $idx)" }
                 else { "" }
-            let rule = if sink == "eval" { "eval-sink" }
-                else { "document-write" }
+            let rule = if sink == "document.write" {
+                    "document-write" } else { "eval-sink" }
+            // setTimeout: only the FIRST argument is code;
+            // delay/extra args never confirm (self-hunt R1)
+            let arg = arg.clone()
+            if sink == "setTimeout" {
+                let depth: i64 = 0
+                let cut = arg.len()
+                let qi: u64 = 0
+                let qq: u8 = 0
+                while qi < arg.len() {
+                    let b = arg.byte(qi)
+                    if qq != 0 {
+                        if b == qq { qq = 0 }
+                    } else if b == 34u8 || b == 39u8
+                        || b == 96u8 {
+                        qq = b
+                    } else if b == 40u8 || b == 91u8
+                        || b == 123u8 {
+                        depth += 1
+                    } else if b == 41u8 || b == 93u8
+                        || b == 125u8 {
+                        depth -= 1
+                    } else if b == 44u8 && depth == 0 {
+                        cut = qi
+                        break
+                    }
+                    qi += 1
+                }
+                arg = trim_str(str_slice(arg, 0, cut))
+                if contains_sub(arg, "=>")
+                    || starts_with_at(arg, 0, "function") {
+                    continue
+                }
+                if bare_ident(arg) != ""
+                    && !ident_assigned_input(nc, arg)
+                    && const_literal_rhs(nc, arg) == ""
+                    && !contains_sub(lower_str(arg), "input") {
+                    if rhs_has_input_name(arg) {
+                        findings.push(finding_ctx("security",
+                            rule,
+                            "setTimeout callback name suggests user code; provenance unproven$suffix",
+                            "EDGE", "risky-shape", "shape-only"))
+                    }
+                    continue
+                }
+                if is_static_literal(arg) {
+                    if contains_sub(spec_low, "no eval")
+                        || contains_sub(spec_low, "never eval")
+                        || contains_sub(spec_low,
+                            "must not eval") {
+                        findings.push(finding_ctx("security",
+                            rule,
+                            "setTimeout string code against spec$suffix",
+                            "REAL", "confirmed",
+                            "spec+dataflow"))
+                    } else {
+                        findings.push(finding_ctx("security",
+                            rule,
+                            "setTimeout string code shape; intent unproven$suffix",
+                            "EDGE", "risky-shape", "shape-only"))
+                    }
+                    continue
+                }
+            }
             let spec_allows_eval = contains_sub(spec_low,
                     "intentionally evaluates")
                 || contains_sub(spec_low, "admin console")
                 || contains_sub(spec_low, "intentional eval")
             if spec_allows_eval { continue }
+            if sink == "setTimeout" && bare_ident(arg) != ""
+                && const_literal_rhs(nc, arg) != "" {
+                findings.push(finding_ctx("security", rule,
+                    "setTimeout identifier bound to string code; intent unproven$suffix",
+                    "EDGE", "risky-shape", "shape-only"))
+                continue
+            }
             if is_static_literal(arg) || rhs_all_static_literals(arg)
                 || (bare_ident(arg) != ""
                     && const_literal_rhs(nc, bare_ident(arg)) != "") {
@@ -1753,28 +1955,57 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
             // unlinked SQL-shaped text (label) is not flagged
         }
     }
-    // empty catch, any formatting (comments already stripped)
+    // empty catch, any formatting; scan length-preserved
+    // string-blanked code with word boundary (self-hunt R1:
+    // "catch {}" inside a literal/regex, catchAll, are not catch)
     {
-        let empty_catch = false
-        let rest = nc.clone()
+        let pad = blank_strings_pad(nc.clone())
+        let empty_catch = contains_sub(pad, ".catch(()=>{})")
+            || contains_sub(pad, ".catch(() => {})")
+        let rest = pad.clone()
+        let base: u64 = 0
         while true {
             let at = find_sub(rest, "catch")
             if at < 0 { break }
-            let tail = str_slice(rest, at.to_u64() + 5, rest.len())
-            let open = find_sub(tail, "{")
-            if open >= 0 {
-                let body = trim_str(str_slice(tail,
-                    open.to_u64() + 1, tail.len()))
-                if starts_with_at(body, 0, "}")
-                    || starts_with_at(body, 0, ";}") {
-                    empty_catch = true
+            let pos = base + at.to_u64()
+            let before_ok = pos == 0
+                || (!is_ident_b(pad.byte(pos - 1))
+                    && pad.byte(pos - 1) != 47u8)
+            let after = pos + 5
+            let after_ok = after >= pad.len()
+                || !is_ident_b(pad.byte(after))
+            if before_ok && after_ok {
+                let tail = str_slice(pad, after, pad.len())
+                let open = find_sub(tail, "{")
+                if open >= 0 {
+                    let body = trim_str(str_slice(tail,
+                        open.to_u64() + 1, tail.len()))
+                    if starts_with_at(body, 0, "}")
+                        || starts_with_at(body, 0, ";}") {
+                        empty_catch = true
+                    }
                 }
             }
-            rest = tail
+            base = pos + 5
+            rest = str_slice(pad, base, pad.len())
         }
         if empty_catch {
-            let intentional = contains_sub(spec_low,
-                    "intentionally ignored")
+            let must_surface = (contains_sub(spec_low,
+                        "must surface")
+                    || contains_sub(spec_low, "never swallow")
+                    || contains_sub(spec_low, "must not swallow")
+                    || contains_sub(spec_low, "surface errors")
+                    || contains_sub(spec_low, "errors are reported")
+                    || contains_sub(spec_low, "must be reported"))
+                && !contains_sub(spec_low, "never surface")
+                && !contains_sub(spec_low, "not surface")
+                && !contains_sub(spec_low, "do not surface")
+            let negated_ignore = contains_sub(spec_low,
+                    "do not ignore")
+                || contains_sub(spec_low, "never ignore")
+                || contains_sub(spec_low, "not acceptable")
+            let intentional = !negated_ignore && (
+                contains_sub(spec_low, "intentionally ignored")
                 || contains_sub(spec_low, "best effort")
                 || contains_sub(spec_low, "best-effort")
                 || contains_sub(spec_low, "ignore failures")
@@ -1785,15 +2016,24 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
                     && contains_sub(spec_low, "close"))
                 || contains_sub(spec_low, "fire-and-forget")
                 || contains_sub(spec_low, "do not matter")
-                || contains_sub(spec_low, "may be dropped")
-                || contains_sub(lower_str(source),
-                    "intentionally ignored")
-                || contains_sub(lower_str(source),
-                    "already be closed")
-            if !intentional {
-                findings.push(finding("safety",
+                || contains_sub(spec_low, "may be dropped"))
+            if must_surface && !intentional {
+                findings.push(finding_ctx("safety",
                     "empty-catch-swallow",
-                    "empty catch swallows error", "REAL"))
+                    "empty catch swallows error against must-surface spec",
+                    "REAL", "confirmed", "spec+dataflow"))
+            } else if must_surface && intentional {
+                findings.push(finding_ctx("safety",
+                    "empty-catch-swallow",
+                    "empty catch; spec mentions both must-surface and ignored errors, scope unproven",
+                    "EDGE", "risky-shape", "shape-only"))
+            } else if !intentional
+                && !contains_sub(lower_str(source),
+                    "intentionally ignored") {
+                findings.push(finding_ctx("safety",
+                    "empty-catch-swallow",
+                    "empty catch; whether the error may be ignored is unproven",
+                    "EDGE", "risky-shape", "shape-only"))
             }
         }
     }
@@ -2022,7 +2262,20 @@ pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
             "THEORETICAL"))
     }
     const_prop_hunt(nc, mut findings)
-    let parsed = try parse_source(ensure_main(source), false)
+    // AST hunt speaks Jerusalem compute semantics (string +
+    // traps); JS source concatenation is legitimate there, so
+    // JS-marked source is covered by static detectors only.
+    let is_js = contains_sub(code, "function ")
+        || contains_sub(code, "const ")
+        || contains_sub(code, "=>")
+        || contains_sub(code, "async ")
+        || contains_sub(code, "document.")
+        || contains_sub(code, "console.")
+    let parsed = if is_js {
+        try parse_source("return 0;", false)
+    } else {
+        try parse_source(ensure_main(source), false)
+    }
     match parsed {
         .Ok(prog) => ast_hunt(prog, spec_text, mut findings,
             mut hypotheses),
@@ -2062,9 +2315,19 @@ pub fn ast_walk(nodes: Vec<Node>, params: Vec<str>, spec_text: str,
         if n.kind == "bin" && (n.name == "+" || n.name == "-" || n.name == "*"
                 || n.name == "/" || n.name == "%") {
             if n.kids[0].kind == "str" || n.kids[1].kind == "str" {
-                findings.push(finding("type", "string-arithmetic",
-                    "string literal in arithmetic (${n.name}) traps bin_type when executed",
-                    "REAL"))
+                if n.name == "+" {
+                    // JS concatenation is legitimate; Jerusalem
+                    // compute traps. Language unproven: risky.
+                    findings.push(finding_ctx("type",
+                        "string-arithmetic",
+                        "string literal with +; concatenation or trap depends on language, unproven",
+                        "EDGE", "risky-shape", "shape-only"))
+                } else {
+                    findings.push(finding("type",
+                        "string-arithmetic",
+                        "string literal in arithmetic (${n.name}) traps bin_type when executed",
+                        "REAL"))
+                }
             }
             if (n.name == "/" || n.name == "%")
                 && n.kids[1].kind == "num" && n.kids[1].num == 0 {

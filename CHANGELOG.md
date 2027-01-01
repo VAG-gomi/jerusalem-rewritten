@@ -1,3 +1,6 @@
+## v1.7.3 — self-hunt (2027-01-01)
+- Jerusalem hunted its own shipped code: 0 confirmed after fixing detector false-confirmed one by one — empty-catch spec context, const-prop scope/order/regex, setTimeout first-argument provenance, sink-in-literal skipping. Refuter R1 FAIL kept (10 REAL roots) ledger-fixed; Blood 81/81, node 265/265, controls pass. Bounds: bounded heuristics; outside/production/world UNKNOWN; npm owner-last.
+
 ## v1.7.2 — hunt flag honesty (2027-01-01)
 - Hunt findings tell confirmed vs risky-shape: confirmation/basis/message on every finding, headline split, spec/dataflow clearing for allowed mutation, local-only await, static innerHTML; argument/statement-scoped sinks. Refuter R1 FAIL kept (8 REAL), R2 FAIL kept (14 REAL + 5 EDGE), R3 FAIL kept (23 REAL roots), R4 FAIL kept (18 REAL + 3 EDGE roots), ledger-fixed; no refuter PASS claimed — adversarial text heuristics are bounded, further rounds are an owner ruling; Blood 81/81, node 258/258. Fresh labelled test (seed 20270102, 5,000 bad + 5,000 good, scored once, set burned): spec/oracle found 4,622/5,000 (92.4%, all confirmed), good flagged 0/5,000; static-only found 2,499/5,000 any (1,499 confirmed + 1,000 risky-only), good flagged 100/5,000 risky-only, confirmed false positives 0/5,000 in both arms. Bounds: bounded text dataflow; outside/production/world UNKNOWN; npm owner-last.
 

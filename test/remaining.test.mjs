@@ -162,7 +162,7 @@ test("browser playground protocol on built wasm", async () => {
     "jerusalem.wasm"));
   const engine = await createEngine(bytes);
   const v = await engine.version();
-  assert.equal(v.version, "1.7.2");
+  assert.equal(v.version, "1.7.3");
   const text = "ASL [creator: playground]\nGOAL [g]\n" +
     "HOLD [delete, spend, send]\nACT [echo: fate locked]\n" +
     "PRINT [6 * 7]\nVERIFY [last == 42]\nREPORT [ledger, proof]";
