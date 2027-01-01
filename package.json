@@ -45,7 +45,8 @@
     "CARD-SELF-HUNT.md",
     "CARD-SPEED-RUST.md",
     "CARD-PHASE1-MASSIVE-CAP.md",
-    "CARD-PHASE2-STRINGS-ARRAYS.md"
+    "CARD-PHASE2-STRINGS-ARRAYS.md",
+    "CARD-PHASE3-WINDOWS-PE.md"
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
   "keywords": [
@@ -85,6 +86,6 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "types": "host/host.d.ts"
 }

@@ -41,6 +41,12 @@ export declare function compile(
 export declare function buildElf(
   source: string,
   opts?: Record<string, unknown>): Promise<EngineResult>;
+export declare function buildPe(
+  source: string,
+  opts?: Record<string, unknown>): Promise<EngineResult>;
+export declare function buildNative(
+  source: string,
+  opts?: Record<string, unknown>): Promise<EngineResult>;
 export declare function compileRun(
   source: string,
   opts?: Record<string, unknown>): Promise<EngineResult>;

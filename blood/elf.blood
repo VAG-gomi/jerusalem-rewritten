@@ -10,6 +10,12 @@
 // (array tag 1 len/cap/elems+24, string tag 2 len/bytes+16).
 // Shared cg_infer kind tables: mixed/unknown kind refuses
 // type:<what>_on_<kind>, never pointer arithmetic.
+// Phase 3: Windows PE32+ x86-64 target. Internal calling
+// convention unchanged; only entry/print/exit boundary is
+// kernel32 (GetStdHandle/WriteFile/ExitProcess, shadow
+// space, 16-byte alignment). Heap VA is target-parameterized
+// (ELF 0x4000000; PE image base 0x400000 + heap RVA
+// 0x1100000 = 0x1500000, disp32-reachable).
 namespace jerusalem
 
 pub struct ElfFix { pos: u64, label: u64 }
@@ -34,6 +40,11 @@ pub struct Elf {
     defined_log: Vec<str>,
     cg: Cg,
     fname: str,
+    target: str,
+    heap: u64,
+    imp_getstd: u64,
+    imp_write: u64,
+    imp_exit: u64,
 }
 pub fn elf_new(code: std.bytes.Bytes, prog: Program,
                cg: Cg) -> Elf {
@@ -43,6 +54,8 @@ pub fn elf_new(code: std.bytes.Bytes, prog: Program,
         prog: prog.clone(), locals: [], fn_map: cg_map_new(),
         local_map: cg_map_new(), defined_map: cg_map_new(),
         defined_log: [], cg: cg.clone(), fname: "__main",
+        target: "linux", heap: 67108864,
+        imp_getstd: 0, imp_write: 0, imp_exit: 0,
     }
 }
 pub fn elf_b(mut e: Elf, b: u64) { e.code.push_byte(b.to_u8()) }
@@ -253,11 +266,14 @@ pub fn elf_check_tag(mut e: Elf, trap: u64, tag: u64) {
 // rcx = aligned size -> rax = ptr; clobbers rcx, rdx.
 // Heap ptr cell at 0x4000000, bump from +16, 4MiB budget.
 pub fn elf_alloc(mut e: Elf, trap: u64) {
-    elf_bs(mut e, [72, 139, 4, 37, 0, 0, 0, 4])
+    elf_bs(mut e, [72, 139, 4, 37])
+    elf_u32(mut e, e.heap.to_i64())
     elf_bs(mut e, [72, 141, 20, 8])
-    elf_bs(mut e, [72, 129, 250, 16, 0, 64, 4])
+    elf_bs(mut e, [72, 129, 250])
+    elf_u32(mut e, (e.heap + 4194320).to_i64())
     elf_jcc(mut e, 135, trap)
-    elf_bs(mut e, [72, 137, 20, 37, 0, 0, 0, 4])
+    elf_bs(mut e, [72, 137, 20, 37])
+    elf_u32(mut e, e.heap.to_i64())
 }
 pub fn elf_load_var(mut e: Elf, name: str) fails { Err } {
     if starts_with_at(name, 0, "__") {
@@ -731,10 +747,85 @@ pub fn elf_function(mut e: Elf, fname: str, params: Vec<str>,
     elf_block(mut e, body, trap, fn_labels)?
     elf_bs(mut e, [49, 192, 201, 195])
 }
+pub fn elf_call_import(mut e: Elf, label: u64) {
+    // call qword [rip+disp32] to an IAT slot; label pos is
+    // set post-layout to (IAT RVA - text RVA).
+    elf_bs(mut e, [255, 21])
+    elf_rel32(mut e, label)
+}
+pub fn pe_start(mut e: Elf, main_label: u64, trap: u64) {
+    // Entry: align stack, 112-byte frame (shadow 32, stack
+    // arg @32, written @40, buf ptr @48, len @56, digits
+    // buffer 64..112). Heap ptr = heap + 16; r12 = depth 0.
+    elf_bs(mut e, [72, 131, 228, 240])
+    elf_bs(mut e, [72, 129, 236, 112, 0, 0, 0])
+    elf_bs(mut e, [72, 199, 4, 37])
+    elf_u32(mut e, e.heap.to_i64())
+    elf_u32(mut e, (e.heap + 16).to_i64())
+    elf_bs(mut e, [77, 49, 228])
+    elf_call_label(mut e, main_label)
+    elf_bs(mut e, [72, 141, 116, 36, 112])
+    elf_bs(mut e, [72, 255, 206, 198, 6, 10])
+    elf_bs(mut e, [77, 49, 201])
+    elf_bs(mut e, [72, 133, 192])
+    let pos = elf_label(mut e)
+    elf_jcc(mut e, 137, pos)
+    elf_bs(mut e, [73, 199, 193, 1, 0, 0, 0, 72, 247, 216])
+    elf_mark(mut e, pos)
+    let loop_l = elf_label(mut e)
+    elf_mark(mut e, loop_l)
+    elf_bs(mut e, [49, 210, 72, 199, 193, 10, 0, 0, 0,
+        72, 247, 241, 128, 194, 48, 72, 255, 206, 136, 22,
+        72, 133, 192])
+    elf_jcc(mut e, 133, loop_l)
+    elf_bs(mut e, [77, 133, 201])
+    let write_l = elf_label(mut e)
+    elf_jcc(mut e, 132, write_l)
+    elf_bs(mut e, [72, 255, 206, 198, 6, 45])
+    elf_mark(mut e, write_l)
+    // rax = len, save buf/len across GetStdHandle
+    elf_bs(mut e, [72, 141, 68, 36, 112, 72, 41, 240])
+    elf_bs(mut e, [72, 137, 116, 36, 48])
+    elf_bs(mut e, [72, 137, 68, 36, 56])
+    elf_bs(mut e, [185, 245, 255, 255, 255])
+    elf_call_import(mut e, e.imp_getstd)
+    elf_bs(mut e, [72, 137, 193])
+    elf_bs(mut e, [72, 139, 84, 36, 48])
+    elf_bs(mut e, [76, 139, 68, 36, 56])
+    elf_bs(mut e, [76, 141, 76, 36, 40])
+    elf_bs(mut e, [72, 199, 68, 36, 32, 0, 0, 0, 0])
+    elf_call_import(mut e, e.imp_write)
+    elf_bs(mut e, [49, 201])
+    elf_call_import(mut e, e.imp_exit)
+    elf_b(mut e, 204)
+    // trap: realign (stack state arbitrary), write stderr
+    // "trap\n", ExitProcess(3).
+    elf_mark(mut e, trap)
+    elf_bs(mut e, [72, 131, 228, 240])
+    elf_bs(mut e, [72, 129, 236, 112, 0, 0, 0])
+    elf_bs(mut e, [199, 68, 36, 64, 116, 114, 97, 112])
+    elf_bs(mut e, [198, 68, 36, 68, 10])
+    elf_bs(mut e, [185, 244, 255, 255, 255])
+    elf_call_import(mut e, e.imp_getstd)
+    elf_bs(mut e, [72, 137, 193])
+    elf_bs(mut e, [72, 141, 84, 36, 64])
+    elf_bs(mut e, [65, 184, 5, 0, 0, 0])
+    elf_bs(mut e, [76, 141, 76, 36, 40])
+    elf_bs(mut e, [72, 199, 68, 36, 32, 0, 0, 0, 0])
+    elf_call_import(mut e, e.imp_write)
+    elf_bs(mut e, [185, 3, 0, 0, 0])
+    elf_call_import(mut e, e.imp_exit)
+    elf_b(mut e, 204)
+}
 pub fn elf_start(mut e: Elf, main_label: u64, trap: u64) {
+    if e.target == "windows" {
+        pe_start(mut e, main_label, trap)
+        return
+    }
     // _start: heap ptr = heap base + 16; r12 = depth 0
-    elf_bs(mut e, [72, 199, 4, 37, 0, 0, 0, 4,
-        16, 0, 0, 4])
+    elf_bs(mut e, [72, 199, 4, 37])
+    elf_u32(mut e, e.heap.to_i64())
+    elf_u32(mut e, (e.heap + 16).to_i64())
     elf_bs(mut e, [77, 49, 228])
     elf_call_label(mut e, main_label)
     elf_bs(mut e, [72, 131, 236, 32])
@@ -769,7 +860,7 @@ pub fn elf_start(mut e: Elf, main_label: u64, trap: u64) {
         15, 5, 72, 199, 199, 3, 0, 0, 0,
         72, 199, 192, 60, 0, 0, 0, 15, 5])
 }
-pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
+pub fn build_native(prog: Program, target: str) -> std.bytes.Bytes fails { Err } {
     for f in prog.funcs {
         if starts_with_at(f.name, 0, "__") {
             fail .Msg("reserved_fn_name:${f.name}")
@@ -777,11 +868,18 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     }
     let cg = cg_infer(prog.clone())?
     let e = elf_new(std.bytes.Bytes.new(), prog.clone(), cg)
+    e.target = target.clone()
+    if target == "windows" { e.heap = 22020096 }
     for i in 0..prog.funcs.len() {
         cg_map_put(mut e.fn_map, prog.funcs[i].name.clone(), i)
     }
     let trap = elf_label(mut e)
     let main_label = elf_label(mut e)
+    if target == "windows" {
+        e.imp_getstd = elf_label(mut e)
+        e.imp_write = elf_label(mut e)
+        e.imp_exit = elf_label(mut e)
+    }
     let fn_labels: Vec<u64> = []
     for _f in prog.funcs { fn_labels.push(elf_label(mut e)) }
     elf_start(mut e, main_label, trap)
@@ -798,6 +896,20 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     }
     if e.code.len() > 16777216 {
         fail .Msg("elf_unsupported:code_over_16mib")
+    }
+    // PE layout: .text RVA 0x1000, .rdata after text (IAT
+    // slots at rdata+72/80/88), heap .bss RVA 0x1100000.
+    // Import labels resolve in code-offset space.
+    let rdata_rva: u64 = 0
+    if target == "windows" {
+        rdata_rva = ((4096 + e.code.len() + 4095) / 4096) * 4096
+        let slots: Vec<u64> = [e.imp_getstd, e.imp_write,
+            e.imp_exit]
+        for si in 0..3 {
+            let lid = slots[si]
+            e.labels[lid].pos = rdata_rva + 72 + si * 8 - 4096
+            e.labels[lid].known = true
+        }
     }
     // patch rel32 fixups (recorded in emission order)
     let patched = std.bytes.Bytes.new()
@@ -828,6 +940,9 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
             patched.push_byte(view[i])
             i += 1
         }
+    }
+    if target == "windows" {
+        return pe_wrap(prog.clone(), e.cg, patched, rdata_rva)
     }
     // ELF64 header + PT_LOAD R+X at 0x400000 + PT_LOAD RW
     // heap BSS at 0x4000000 (4MiB + ptr cell). File padded
@@ -865,6 +980,150 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     while out.len() < total { out.push_byte(0u8) }
     out
 }
+pub fn pe_u16(mut e: Elf, v: u64) {
+    elf_b(mut e, v % 256)
+    elf_b(mut e, (v / 256) % 256)
+}
+pub fn pe_section(mut e: Elf, name: Vec<u64>, vsize: u64,
+                  rva: u64, raw_size: u64, raw_ptr: u64,
+                  chars: i64) {
+    for i in 0..8 {
+        if i < name.len() { elf_b(mut e, name[i]) }
+        else { elf_b(mut e, 0) }
+    }
+    elf_u32(mut e, vsize.to_i64())
+    elf_u32(mut e, rva.to_i64())
+    elf_u32(mut e, raw_size.to_i64())
+    elf_u32(mut e, raw_ptr.to_i64())
+    elf_u32(mut e, 0)
+    elf_u32(mut e, 0)
+    pe_u16(mut e, 0)
+    pe_u16(mut e, 0)
+    elf_u32(mut e, chars)
+}
+pub fn pe_str(mut e: Elf, t: str) {
+    for i in 0..t.len() { elf_b(mut e, t.byte(i).to_u64()) }
+}
+pub fn pe_wrap(prog: Program, cg: Cg,
+               patched: std.bytes.Bytes,
+               rdata_rva: u64) -> std.bytes.Bytes {
+    // PE32+ x86-64, image base 0x400000, no relocations
+    // (fixed base, named bound), console subsystem, NX.
+    // .text RVA 0x1000 raw 0x200; .rdata imports; .bss heap
+    // RVA 0x1100000 virtual 4194320, no raw data.
+    let text_raw = ((patched.len() + 511) / 512) * 512
+    let rdata_raw: u64 = 512
+    let heap_rva: u64 = 17825792
+    let size_image = ((heap_rva + 4194320 + 4095) / 4096)
+        * 4096
+    let out = std.bytes.Bytes.new()
+    let h = elf_new(out, prog.clone(), cg)
+    // DOS header: MZ, e_lfanew 0x40 at 0x3C
+    elf_bs(mut h, [77, 90])
+    for _i in 0..58 { elf_b(mut h, 0) }
+    elf_u32(mut h, 64)
+    // PE signature + COFF
+    elf_bs(mut h, [80, 69, 0, 0])
+    pe_u16(mut h, 34404)
+    pe_u16(mut h, 3)
+    elf_u32(mut h, 0)
+    elf_u32(mut h, 0)
+    elf_u32(mut h, 0)
+    pe_u16(mut h, 240)
+    pe_u16(mut h, 34)
+    // Optional header PE32+ (240 bytes)
+    pe_u16(mut h, 523)
+    elf_bs(mut h, [0, 0])
+    elf_u32(mut h, text_raw.to_i64())
+    elf_u32(mut h, rdata_raw.to_i64())
+    elf_u32(mut h, 4194816)
+    elf_u32(mut h, 4096)
+    elf_u32(mut h, 4096)
+    elf_u64(mut h, 4194304)
+    elf_u32(mut h, 4096)
+    elf_u32(mut h, 512)
+    pe_u16(mut h, 6)
+    pe_u16(mut h, 0)
+    pe_u16(mut h, 0)
+    pe_u16(mut h, 0)
+    pe_u16(mut h, 6)
+    pe_u16(mut h, 0)
+    elf_u32(mut h, 0)
+    elf_u32(mut h, size_image.to_i64())
+    elf_u32(mut h, 512)
+    elf_u32(mut h, 0)
+    pe_u16(mut h, 3)
+    pe_u16(mut h, 256)
+    elf_u64(mut h, 16777216)
+    elf_u64(mut h, 65536)
+    elf_u64(mut h, 1048576)
+    elf_u64(mut h, 4096)
+    elf_u32(mut h, 0)
+    elf_u32(mut h, 16)
+    // Data directories: 1 import, 12 IAT, rest zero
+    for di in 0..16 {
+        if di == 1 {
+            elf_u32(mut h, rdata_rva.to_i64())
+            elf_u32(mut h, 40)
+        } else if di == 12 {
+            elf_u32(mut h, (rdata_rva + 72).to_i64())
+            elf_u32(mut h, 32)
+        } else {
+            elf_u32(mut h, 0)
+            elf_u32(mut h, 0)
+        }
+    }
+    pe_section(mut h, [46, 116, 101, 120, 116],
+        patched.len(), 4096, text_raw, 512, 1610612768)
+    pe_section(mut h, [46, 114, 100, 97, 116, 97],
+        159, rdata_rva, rdata_raw, 512 + text_raw, 1073741888)
+    pe_section(mut h, [46, 98, 115, 115],
+        4194320, heap_rva, 0, 0, -1073741696)
+    out = h.code
+    while out.len() < 512 { out.push_byte(0u8) }
+    cg_push_all(mut out, patched)
+    while out.len() < 512 + text_raw { out.push_byte(0u8) }
+    // .rdata: import descriptor + null, ILT, IAT,
+    // hint/name entries, dll name. Offsets fixed (card).
+    let r = elf_new(std.bytes.Bytes.new(), prog.clone(), cg)
+    elf_u32(mut r, (rdata_rva + 40).to_i64())
+    elf_u32(mut r, 0)
+    elf_u32(mut r, 0)
+    elf_u32(mut r, (rdata_rva + 146).to_i64())
+    elf_u32(mut r, (rdata_rva + 72).to_i64())
+    for _i in 0..5 { elf_u32(mut r, 0) }
+    let names_off: Vec<u64> = [104, 120, 132]
+    for ni in 0..3 {
+        elf_u64(mut r, (rdata_rva + names_off[ni]).to_i64())
+    }
+    elf_u64(mut r, 0)
+    for ni in 0..3 {
+        elf_u64(mut r, (rdata_rva + names_off[ni]).to_i64())
+    }
+    elf_u64(mut r, 0)
+    pe_u16(mut r, 0)
+    pe_str(mut r, "GetStdHandle")
+    elf_bs(mut r, [0, 0])
+    pe_u16(mut r, 0)
+    pe_str(mut r, "WriteFile")
+    elf_b(mut r, 0)
+    pe_u16(mut r, 0)
+    pe_str(mut r, "ExitProcess")
+    elf_b(mut r, 0)
+    pe_str(mut r, "kernel32.dll")
+    elf_b(mut r, 0)
+    cg_push_all(mut out, r.code)
+    while out.len() < 512 + text_raw + rdata_raw {
+        out.push_byte(0u8)
+    }
+    out
+}
+pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
+    build_native(prog, "linux")?
+}
+pub fn build_pe(prog: Program) -> std.bytes.Bytes fails { Err } {
+    build_native(prog, "windows")?
+}
 pub fn build_cmd(arg: JVal) -> JVal {
     if jas_bool(jget(arg.clone(), "__parse_error")) {
         return err_json("build payload must be JSON {source, stdlib}")
@@ -880,6 +1139,16 @@ pub fn build_cmd(arg: JVal) -> JVal {
         && !jis_bool_v(jget(arg.clone(), "stdlib")) {
         return err_json("malformed_stdlib_not_bool")
     }
+    let target = "linux"
+    if jhas(arg.clone(), "target") {
+        if !jis_str(jget(arg.clone(), "target")) {
+            return err_json("malformed_target_not_string")
+        }
+        target = jas_str(jget(arg.clone(), "target"))
+        if target != "linux" && target != "windows" {
+            return err_json("malformed_target:$target")
+        }
+    }
     // Phase 1 massive cap: build route accepts 4MiB source /
     // 500k nodes (eval keeps oracle caps, fail-closed beyond).
     let parsed = try parse_source_caps(
@@ -892,15 +1161,20 @@ pub fn build_cmd(arg: JVal) -> JVal {
             .Msg(m) => return err_json(m),
         },
     }
-    let built = try build_elf(prog.clone())
+    let built = try build_native(prog.clone(), target)
     match built {
         .Ok(bytes) => jobj([
             jp("ok", jbool(true)),
-            jp("format", jstr("elf-x86_64-linux")),
+            jp("format", jstr(if target == "windows" {
+                "pe-x86_64-windows"
+            } else { "elf-x86_64-linux" })),
+            jp("target", jstr(target)),
             jp("bind", jstr(bind_token(prog))),
             jp("byteLength", jint(bytes.len().to_i64())),
             jp("sha256", jstr(sha256_hex(bytes.view_of()))),
-            jp("elfBase64", jstr(cg_base64(bytes))),
+            jp(if target == "windows" { "peBase64" }
+                else { "elfBase64" },
+                jstr(cg_base64(bytes))),
         ]),
         .Err(e) => match e {
             .Msg(m) => err_json(m),
@@ -921,6 +1195,14 @@ test "t_elf_string_array_builds" {
         false)?
     let bytes = build_elf(prog)?
     assert bytes.len() > 176
+}
+test "t_pe_magic" {
+    let prog = parse_source("return 6 * 7;", false)?
+    let bytes = build_pe(prog)?
+    let view = bytes.view_of()
+    assert view[0] == 77u8 && view[1] == 90u8
+    assert view[64] == 80u8 && view[65] == 69u8
+    assert bytes.len() > 1024
 }
 test "t_elf_mixed_kind_refused" {
     let prog = parse_source(

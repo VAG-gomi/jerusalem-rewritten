@@ -117,3 +117,19 @@ chain/fuel — same compiled-route bounds as wasm. Decode
 elfBase64, chmod +x, run: prints i64 result + newline.
 Measured fib(20): ELF run 0.58ms, Rust run 1.51ms,
 build 1.78ms (fresh process, 25 runs, shared VM).
+
+## Windows PE route (v1.8.3 phase 3)
+`build` payload {source, stdlib, target:"windows"} ->
+{ok, format:"pe-x86_64-windows", target, bind, byteLength,
+sha256, peBase64}; host `buildPe` / `buildNative`.
+PE32+ x86-64 .exe emitted directly in Blood: same codegen,
+kind inference, tagged 4MiB heap (.bss RVA 0x1100000), caps
+and trap semantics as ELF; only the entry/print/exit boundary
+is kernel32 GetStdHandle/WriteFile/ExitProcess (shadow space,
+16-byte alignment; trap writes "trap" to stderr, exit 3).
+Fixed image base 0x400000, no relocations — if that base is
+occupied the loader cannot place it (named bound). Decode
+peBase64 to a .exe and run on Windows: prints i64 result +
+newline. Emitted-.exe execution is proven on the Windows CI
+leg (test/pe.test.mjs runs there); structure is asserted on
+every OS.

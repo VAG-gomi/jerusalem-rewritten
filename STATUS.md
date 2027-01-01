@@ -1,3 +1,28 @@
+# STATUS — v1.8.3 phase 3 Windows PE (2027-01-01)
+Owner phases one by one; phase 3 Windows PE in build
+route. {target:"windows"} emits PE32+ x86-64 .exe directly
+in Blood: same codegen/inference/tagged 4MiB heap/caps/trap
+semantics as ELF, internal calling convention unchanged;
+only entry/print/exit boundary is kernel32
+GetStdHandle/WriteFile/ExitProcess (shadow space, 16-byte
+alignment, trap realigns stack, exit 3). Heap .bss RVA
+0x1100000, image base 0x400000 fixed, no relocations
+(occupied base = load failure, named bound). Host buildPe/
+buildNative, buildElf forces linux. Differential: PE
+structure asserted every OS, emitted .exe executed on
+Windows CI leg vs interpreter (test/pe.test.mjs; no Wine
+locally, execution proof is CI). Refuter PASS BOUNDED
+(controls pass, ~150 targeted + 42-build sweep + boundary/
+near-cap, 0 REAL, EDGE: extra payload fields lenient,
+unreachable arity>6 builds, WriteFile return ignored).
+Bounds: PE x86-64 only, no proof/fuel compiled route,
+defined-before-use over-refusal, arity<=6; outside/
+production/world UNKNOWN; eye UNJUDGED; npm owner publish
+after Latest. Phase 4 stranger/production next. Evidence:
+Blood 85/85, node 275 (273 pass + 2 win32-skip on Linux),
+embedded drift ok, wasm 2375808 bytes sha256
+c86096613d85b6fd7cfe92aff6ae3149aee620c38ba866a34d1e219c94632819.
+---
 # STATUS — v1.8.2 phase 2 strings/arrays ELF (2027-01-01)
 Owner phases one by one; phase 2 strings/arrays in ELF
 build route. Heap mirrors Wasm codegen: array tag 1
