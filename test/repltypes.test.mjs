@@ -349,7 +349,7 @@ test("blind R7 regression: playground boot resolves + CSP",
       "utf8");
     assert.ok(html.includes("wasm-unsafe-eval"));
     assert.ok(!html.includes('<script type="module">'));
-    assert.ok(html.includes('src="/browser/boot.mjs"'));
+    assert.ok(html.includes('src="./boot.mjs"'));
     const boot = readFileSync(join(root, "browser", "boot.mjs"),
       "utf8");
     assert.ok(boot.includes('from "./playground.mjs"'));
