@@ -1,3 +1,36 @@
+# STATUS — v1.7.2 hunt flag honesty (2027-01-01)
+Owner: "edit Jerusalem little that could tell" — after the
+20k test, 6% false positives were risky shapes flagged as
+bugs (spec-allowed mutation, local-only await, static
+innerHTML). Card CARD-HUNT-CONTEXT.md. Hunt findings now
+carry confirmation (confirmed | risky-shape | hypothesis),
+basis (oracle-execution | spec+dataflow | dataflow |
+structural | shape-only) and plain message: shape-only =
+"risky shape, context unproven — not a confirmed bug".
+Headline/counts split confirmed vs risky-shape; risky
+findings still count as findings, never labelled confirmed.
+Spec/dataflow clearing: mutation-allowed spec clears
+push-to-param (pure spec confirms, silent/conflicting spec
+risky); local-only await clears, shared assignment after
+await confirms only under latest/stale spec with a guard
+that must abort-before or equality-wrap (token never
+compared / log-only guard does not clear; locals/params
+are not shared; conditional shared assignment counts);
+static-literal / const-static / spec-named-sanitizer
+innerHTML clears, input RHS confirms, unknown provenance
+risky; eval/document.write/SQL/weak-random are
+argument/statement-scoped dataflow, not co-occurrence.
+Refuter R1 FAIL kept (8 REAL), R2 FAIL kept (14 REAL + 5 EDGE),
+R3 FAIL kept (23 REAL roots), R4 FAIL kept (18 REAL + 3 EDGE roots), ledger-fixed; no refuter PASS claimed — adversarial text heuristics are bounded, further rounds are an owner ruling; ledger-fixed only hunt section + regressions
+(test/hunt-context.test.mjs). Evidence: Blood 81/81,
+node 258/258, controls 10/10 bad 0/10 good, native hunt
+byte-equal sample. Fresh labelled test (seed 20270102, 5,000 bad + 5,000 good, scored once, set burned): spec/oracle found 4,622/5,000 (92.4%, all confirmed), good flagged 0/5,000; static-only found 2,499/5,000 any (1,499 confirmed + 1,000 risky-only), good flagged 100/5,000 risky-only, confirmed false positives 0/5,000 in both arms.
+Bounds: bounded text dataflow heuristics, not full program
+analysis; outside/production/world UNKNOWN; npm publish
+owner 2FA last after Latest.
+History below.
+
+---
 # STATUS — v1.7.1 Council hardening (2027-01-01)
 Owner yes: Council bug hunt hardening, then npm, then
 browser website. Card: REAL/EDGE/THEORETICAL gate, finder!=judge,

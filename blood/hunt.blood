@@ -9,11 +9,910 @@ pub fn hunt_kinds() -> Vec<str> {
     ["logic", "safety", "type", "effect", "concurrency", "security",
         "claims", "ui", "data", "performance"]
 }
-pub fn finding(kind: str, rule: str, evidence: str, cls: str) -> JVal {
+// Flag honesty (v1.7.2): a shape detector alone never claims a
+// confirmed bug. confirmation = confirmed (oracle execution, or
+// spec+dataflow, or structural proof in the supplied text) |
+// risky-shape (context unproven) | hypothesis (never counted).
+pub fn finding_ctx(kind: str, rule: str, evidence: str, cls: str,
+                   confirmation: str, basis: str) -> JVal {
+    let ev = trunc_str(trim_str(evidence), 200)
+    let message = if confirmation == "confirmed" {
+        "confirmed bug: $ev"
+    } else if confirmation == "risky-shape" {
+        "risky shape, context unproven — not a confirmed bug: $ev"
+    } else {
+        "hypothesis, unproven — not counted: $ev"
+    }
     jobj([jp("kind", jstr(kind)), jp("rule", jstr(rule)),
         jp("line", jint(0)),
-        jp("evidence", jstr(trunc_str(trim_str(evidence), 200))),
-        jp("class", jstr(cls)), jp("layer", jstr("blood"))])
+        jp("evidence", jstr(ev)),
+        jp("class", jstr(cls)), jp("layer", jstr("blood")),
+        jp("confirmation", jstr(confirmation)),
+        jp("basis", jstr(basis)),
+        jp("message", jstr(message))])
+}
+pub fn finding(kind: str, rule: str, evidence: str, cls: str) -> JVal {
+    if cls == "THEORETICAL" {
+        return finding_ctx(kind, rule, evidence, cls,
+            "hypothesis", "shape-only")
+    }
+    finding_ctx(kind, rule, evidence, cls, "confirmed", "structural")
+}
+pub fn ofinding(kind: str, rule: str, evidence: str, cls: str) -> JVal {
+    finding_ctx(kind, rule, evidence, cls,
+        "confirmed", "oracle-execution")
+}
+// --- bounded text dataflow helpers (named bound: heuristics over
+// supplied text, not full program analysis) ---
+pub fn spec_allows_mutation(spec_low: str) -> bool {
+    if contains_sub(spec_low, "appends are forbidden")
+        || contains_sub(spec_low, "append forbidden")
+        || contains_sub(spec_low, "mutation forbidden")
+        || contains_sub(spec_low, "not allowed to mutate")
+        || contains_sub(spec_low, "never appends")
+        || contains_sub(spec_low, "never append")
+        || contains_sub(spec_low, "forbidden")
+        || contains_sub(spec_low, "mutation is not allowed") {
+        return false
+    }
+    contains_sub(spec_low, "mutation allowed")
+        || contains_sub(spec_low, "mutate allowed")
+        || contains_sub(spec_low, "allowed to mutate")
+        || contains_sub(spec_low, "may mutate")
+        || contains_sub(spec_low, "appends")
+        || contains_sub(spec_low, "append allowed")
+        || contains_sub(spec_low, "in-place")
+        || contains_sub(spec_low, "in place")
+}
+pub fn spec_forbids_mutation(spec_low: str) -> bool {
+    (contains_sub(spec_low, " pure") || starts_with_at(spec_low, 0, "pure")
+        || contains_sub(spec_low, "pure,")
+        || contains_sub(spec_low, "pure;"))
+        || contains_sub(spec_low, "must not mutate")
+        || contains_sub(spec_low, "no mutation")
+        || contains_sub(spec_low, "does not mutate")
+        || contains_sub(spec_low, "not mutate")
+        || contains_sub(spec_low, "never mutate")
+        || contains_sub(spec_low, "never appends")
+        || contains_sub(spec_low, "mutation is not allowed")
+        || contains_sub(spec_low, "appends are forbidden")
+        || contains_sub(spec_low, "leave its input unchanged")
+        || contains_sub(spec_low, "input unchanged")
+        || contains_sub(spec_low, "must not change")
+        || contains_sub(spec_low, "forbidden")
+}
+pub fn rhs_after_assign(source: str, marker: str) -> str {
+    let at = find_sub(source, marker)
+    if at < 0 { return "" }
+    let rest = str_slice(source, at.to_u64() + marker.len(),
+        source.len())
+    let eq = find_sub(rest, "=")
+    if eq < 0 { return "" }
+    // skip == comparison: not an assignment sink
+    if starts_with_at(rest, eq.to_u64() + 1, "=") { return "" }
+    let rhs = str_slice(rest, eq.to_u64() + 1, rest.len())
+    let stop = rhs.len()
+    for sep in [";", "\n"] {
+        let e = find_sub(rhs, sep)
+        if e >= 0 && e.to_u64() < stop { stop = e.to_u64() }
+    }
+    trim_str(str_slice(rhs, 0, stop))
+}
+pub fn is_static_literal(rhs: str) -> bool {
+    let t = trim_str(rhs)
+    if t.len() < 2 { return false }
+    let q = t.byte(0)
+    if !(q == 34u8 || q == 39u8 || q == 96u8) { return false }
+    if t.byte(t.len() - 1) != q { return false }
+    if q == 96u8 && has_template_open(t) { return false }
+    // no unescaped same quote inside: a single literal, not a
+    // concatenation like "a" + "b" (handled by all-static check)
+    let i: u64 = 1
+    while i + 1 < t.len() {
+        if t.byte(i) == q && t.byte(i - 1) != 92u8 { return false }
+        i += 1
+    }
+    true
+}
+pub fn has_template_open(s: str) -> bool {
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == 36u8 && s.byte(i + 1) == 123u8 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+pub fn rhs_has_input_name(rhs: str) -> bool {
+    let low = lower_str(rhs)
+    contains_sub(low, "input") || contains_sub(low, "user")
+        || contains_sub(low, "query") || contains_sub(low, "param")
+        || contains_sub(low, "request")
+        || contains_sub(low, "location")
+        || contains_sub(low, "cookie")
+}
+pub fn rhs_concat_var(rhs: str) -> bool {
+    // "+" followed by an identifier start: variable concatenated in
+    let i: u64 = 0
+    while i < rhs.len() {
+        if rhs.byte(i) == 43u8 {
+            let j = i + 1
+            while j < rhs.len()
+                && (rhs.byte(j) == 32u8 || rhs.byte(j) == 9u8) {
+                j += 1
+            }
+            if j < rhs.len() && (is_alpha_b(rhs.byte(j))
+                || rhs.byte(j) == 95u8 || rhs.byte(j) == 36u8) {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}
+pub fn shared_assign_after(source: str, marker: str) -> bool {
+    // Assignment to a non-local name in a later statement:
+    // `result = v` counts; `const v = ...`, `return v`,
+    // comparisons do not.
+    let at = find_sub(source, marker)
+    if at < 0 { return false }
+    let tail = str_slice(source, at.to_u64() + marker.len(),
+        source.len())
+    for seg in split_on(tail, 59u8) {
+        let t = trim_str(seg)
+        if t == "" || starts_with_at(t, 0, "const ")
+            || starts_with_at(t, 0, "let ")
+            || starts_with_at(t, 0, "var ")
+            || starts_with_at(t, 0, "return")
+            || starts_with_at(t, 0, "if")
+            || starts_with_at(t, 0, "for")
+            || starts_with_at(t, 0, "while") {
+            continue
+        }
+        let eq = find_sub(t, "=")
+        if eq <= 0 { continue }
+        let before = t.byte(eq.to_u64() - 1)
+        let after_ok = eq.to_u64() + 1 >= t.len()
+            || (t.byte(eq.to_u64() + 1) != 61u8
+                && t.byte(eq.to_u64() + 1) != 62u8)
+        if after_ok && before != 61u8 && before != 33u8
+            && before != 60u8 && before != 62u8 {
+            return true
+        }
+    }
+    false
+}
+pub fn count_sub(s: str, pat: str) -> i64 {
+    let n: i64 = 0
+    let rest = s.clone()
+    while true {
+        let at = find_sub(rest, pat)
+        if at < 0 { return n }
+        n += 1
+        rest = str_slice(rest, at.to_u64() + pat.len(), rest.len())
+    }
+    n
+}
+pub fn all_rhs_after_assign(source: str, marker: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = source.clone()
+    while true {
+        let at = find_sub(rest, marker)
+        if at < 0 { return out }
+        let tail = str_slice(rest, at.to_u64() + marker.len(),
+            rest.len())
+        let eq = find_sub(tail, "=")
+        if eq >= 0 && !starts_with_at(tail, eq.to_u64() + 1, "=") {
+            let rhs = str_slice(tail, eq.to_u64() + 1, tail.len())
+            let stop = rhs.len()
+            for sep in [";", "\n"] {
+                let e = find_sub(rhs, sep)
+                if e >= 0 && e.to_u64() < stop { stop = e.to_u64() }
+            }
+            out.push(trim_str(str_slice(rhs, 0, stop)))
+        }
+        rest = tail
+    }
+    out
+}
+pub fn all_args_inside(source: str, marker: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = source.clone()
+    while true {
+        let at = find_sub(rest, marker)
+        if at < 0 { return out }
+        let tail = str_slice(rest, at.to_u64() + marker.len(),
+            rest.len())
+        let open = find_sub(tail, "(")
+        if open < 0 { return out }
+        let inner = str_slice(tail, open.to_u64() + 1, tail.len())
+        let depth: i64 = 1
+        let i: u64 = 0
+        let quote: u8 = 0
+        while i < inner.len() && depth > 0 {
+            let b = inner.byte(i)
+            if quote != 0 {
+                if b == quote { quote = 0 }
+            } else if b == 34u8 || b == 39u8 || b == 96u8 {
+                quote = b
+            } else if b == 40u8 {
+                depth += 1
+            } else if b == 41u8 {
+                depth -= 1
+            }
+            i += 1
+        }
+        let end = if depth == 0 && i > 0 { i - 1 } else { inner.len() }
+        out.push(trim_str(str_slice(inner, 0, end)))
+        rest = str_slice(inner, end, inner.len())
+    }
+    out
+}
+pub fn bare_ident(rhs: str) -> str {
+    let t = trim_str(rhs)
+    if t.len() == 0 { return "" }
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if !(is_alpha_b(b) || is_digit_b(b) || b == 95u8
+            || b == 36u8) {
+            return ""
+        }
+    }
+    t
+}
+pub fn const_static_rhs(source: str, name: str) -> str {
+    // RHS if `const name = <static literal>`, else ""
+    for kw in ["const ", "let ", "var "] {
+        let pat = "$kw$name"
+        let at = find_sub(source, pat)
+        if at >= 0 {
+            let rhs = rhs_after_assign(
+                str_slice(source, at.to_u64(), source.len()), name)
+            if is_static_literal(rhs) { return rhs }
+        }
+    }
+    ""
+}
+pub fn concat_var_names(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == 43u8 {
+            let j = i + 1
+            while j < s.len()
+                && (s.byte(j) == 32u8 || s.byte(j) == 9u8) {
+                j += 1
+            }
+            let start = j
+            while j < s.len() && (is_alpha_b(s.byte(j))
+                || is_digit_b(s.byte(j)) || s.byte(j) == 95u8
+                || s.byte(j) == 36u8) {
+                j += 1
+            }
+            if j > start {
+                out.push(str_slice(s, start, j))
+            }
+            i = j
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+pub fn segment_assign_name(seg: str) -> str {
+    let t = trim_str(seg)
+    while starts_with_at(t, 0, "{") || starts_with_at(t, 0, "}") {
+        t = trim_str(str_slice(t, 1, t.len()))
+    }
+    if starts_with_at(t, 0, "else") {
+        t = trim_str(str_slice(t, 4, t.len()))
+        while starts_with_at(t, 0, "{") || starts_with_at(t, 0, "}") {
+            t = trim_str(str_slice(t, 1, t.len()))
+        }
+    }
+    if starts_with_at(t, 0, "if") {
+        let close = find_sub(t, ")")
+        if close < 0 { return "" }
+        t = trim_str(str_slice(t, close.to_u64() + 1, t.len()))
+        while starts_with_at(t, 0, "{") || starts_with_at(t, 0, "}") {
+            t = trim_str(str_slice(t, 1, t.len()))
+        }
+    }
+    if contains_sub(t, "&&") {
+        let parts = split_on(t, 38u8)
+        // last non-empty part after &&
+        let last = ""
+        for part in parts {
+            if trim_str(part) != "" { last = trim_str(part) }
+        }
+        t = last
+        while starts_with_at(t, 0, "(") || starts_with_at(t, 0, "{") {
+            t = trim_str(str_slice(t, 1, t.len()))
+        }
+    }
+    if starts_with_at(t, 0, "const ") || starts_with_at(t, 0, "let ")
+        || starts_with_at(t, 0, "var ")
+        || starts_with_at(t, 0, "return")
+        || starts_with_at(t, 0, "for")
+        || starts_with_at(t, 0, "while") {
+        return ""
+    }
+    let i: u64 = 0
+    while i < t.len() {
+        if t.byte(i) == 61u8 {
+            let before_ok = i == 0 || (t.byte(i - 1) != 61u8
+                && t.byte(i - 1) != 33u8 && t.byte(i - 1) != 60u8
+                && t.byte(i - 1) != 62u8)
+            let after_ok = i + 1 >= t.len()
+                || (t.byte(i + 1) != 61u8 && t.byte(i + 1) != 62u8)
+            if before_ok && after_ok {
+                let lhs = trim_str(str_slice(t, 0, i))
+                if lhs == "" { return "" }
+                // compound assign lhs ends with + - * / ?? || &&
+                let last = lhs.byte(lhs.len() - 1)
+                let lhs = if last == 43u8 || last == 45u8
+                    || last == 42u8 || last == 47u8 {
+                    trim_str(str_slice(lhs, 0, lhs.len() - 1))
+                } else if (last == 63u8 || last == 124u8
+                    || last == 38u8) && lhs.len() >= 2 {
+                    trim_str(str_slice(lhs, 0, lhs.len() - 2))
+                } else { lhs.clone() }
+                if lhs == "" || contains_sub(lhs, "(")
+                    || contains_sub(lhs, " ") {
+                    return ""
+                }
+                return lhs
+            }
+        }
+        i += 1
+    }
+    ""
+}
+pub fn is_local_name(source: str, name: str, await_pos: i64) -> bool {
+    if contains_sub(name, ".") { return false }
+    // function containing the await: last "function" before it
+    let fpos: i64 = -1
+    let rest = source.clone()
+    let base: i64 = 0
+    while true {
+        let at = find_sub(rest, "function")
+        if at < 0 || base + at > await_pos { break }
+        fpos = base + at
+        let step = at.to_u64() + 8
+        base += step.to_i64()
+        rest = str_slice(rest, step, rest.len())
+    }
+    if fpos < 0 { return false }
+    let after_fn = str_slice(source, fpos.to_u64(), source.len())
+    let open = find_sub(after_fn, "(")
+    let close = find_sub(after_fn, ")")
+    if open >= 0 && close > open {
+        let params = str_slice(after_fn, open.to_u64() + 1,
+            close.to_u64())
+        for p in split_on(params, 44u8) {
+            if trim_str(p) == name { return true }
+        }
+    }
+    for kw in ["let ", "var ", "const "] {
+        let at = find_sub(after_fn, "$kw$name")
+        if at >= 0 {
+            let after = at.to_u64() + kw.len() + name.len()
+            if after >= after_fn.len()
+                || !is_ident_b(after_fn.byte(after)) {
+                return true
+            }
+        }
+    }
+    false
+}
+pub fn guard_named_text(t: str) -> bool {
+    let low = lower_str(t)
+    contains_sub(low, "token") || contains_sub(low, "generation")
+        || contains_sub(low, "sequence")
+}
+// 0 = no shared assignment after await, 1 = shared assignment
+// without a dominating checked guard, 2 = shared assignment
+// only under a checked guard (abort-before or equality-wrap)
+pub fn helper_shared_names(source: str) -> Vec<str> {
+    // functions defined in supplied text whose body assigns a
+    // non-local name: calling one after await is shared assign
+    let out: Vec<str> = []
+    let rest = source.clone()
+    while true {
+        let at = find_sub(rest, "function ")
+        if at < 0 { return out }
+        let after_fn = str_slice(rest, at.to_u64() + 9, rest.len())
+        let open = find_sub(after_fn, "(")
+        if open <= 0 { rest = after_fn; continue }
+        let fname = trim_str(str_slice(after_fn, 0, open.to_u64()))
+        let close = find_sub(after_fn, ")")
+        let brace = find_sub(after_fn, "{")
+        if close < 0 || brace < 0 {
+            rest = after_fn
+            continue
+        }
+        // body up to matching brace (bounded scan)
+        let body_start = brace.to_u64() + 1
+        let depth: i64 = 1
+        let i = body_start
+        while i < after_fn.len() && depth > 0 {
+            if after_fn.byte(i) == 123u8 { depth += 1 }
+            if after_fn.byte(i) == 125u8 { depth -= 1 }
+            i += 1
+        }
+        let body = str_slice(after_fn, body_start, i)
+        for seg in split_on(body, 59u8) {
+            let name = segment_assign_name(trim_str(seg))
+            if name != "" && !is_local_name(source, name,
+                at + 9) {
+                if bare_ident(fname) != "" {
+                    out.push(fname.clone())
+                }
+            }
+        }
+        rest = str_slice(after_fn, i, after_fn.len())
+    }
+    out
+}
+pub fn shared_push_name(seg: str) -> str {
+    let at = find_sub(seg, ".push(")
+    if at < 0 { return "" }
+    let before = trim_str(str_slice(seg, 0, at.to_u64()))
+    last_word(before)
+}
+pub fn contains_word(text: str, word: str) -> bool {
+    let words = split_words(text)
+    let i: i64 = 0
+    while i < words.len().to_i64() {
+        if words[i.to_u64()] == word { return true }
+        i += 1
+    }
+    false
+}
+pub fn await_one_code(source: str, at: i64) -> i64 {
+    let before = str_slice(source, 0, at.to_u64())
+    // guard token must be incremented before await AND declared
+    // outside the function containing the await (per-call local
+    // token can never detect stale)
+    let fpos: i64 = -1
+    {
+        let rest = before.clone()
+        let base: i64 = 0
+        while true {
+            let a2 = find_sub(rest, "function")
+            if a2 < 0 { break }
+            fpos = base + a2
+            let step = a2.to_u64() + 8
+            base += step.to_i64()
+            rest = str_slice(rest, step, rest.len())
+        }
+    }
+    let token_param = fpos >= 0 && {
+        let after_fn2 = str_slice(source, fpos.to_u64(), at.to_u64())
+        let paren = find_sub(after_fn2, "(")
+        let close2 = find_sub(after_fn2, ")")
+        paren >= 0 && close2 > paren
+            && contains_word(str_slice(after_fn2,
+                paren.to_u64() + 1, close2.to_u64()), "token")
+    }
+    let mint_region = if fpos >= 0 {
+        str_slice(before, fpos.to_u64(), before.len())
+    } else {
+        before.clone()
+    }
+    let token_local = token_param || (fpos >= 0 && {
+        let after_fn = str_slice(source, fpos.to_u64(), at.to_u64())
+        contains_sub(after_fn, "let token")
+            || contains_sub(after_fn, "var token")
+            || contains_sub(after_fn, "const token")
+            || contains_sub(after_fn, "let generation")
+            || contains_sub(after_fn, "let sequence")
+    })
+    let guard_minted = !token_local
+        && (contains_sub(mint_region, "++token")
+        || contains_sub(mint_region, "token++")
+        || contains_sub(mint_region, "token +=")
+        || contains_sub(mint_region, "token+=")
+        || contains_sub(mint_region, "++generation")
+        || contains_sub(mint_region, "generation++")
+        || contains_sub(mint_region, "generation +=")
+        || contains_sub(mint_region, "++sequence")
+        || contains_sub(mint_region, "sequence++")
+        || contains_sub(mint_region, "sequence +="))
+    let helpers = helper_shared_names(source)
+    // tail stops at the end of the function containing await
+    let fn_end = source.len()
+    if fpos >= 0 {
+        let after_fn = str_slice(source, fpos.to_u64(), source.len())
+        let brace = find_sub(after_fn, "{")
+        if brace >= 0 {
+            let depth: i64 = 0
+            let i = brace.to_u64()
+            while i < after_fn.len() {
+                if after_fn.byte(i) == 123u8 { depth += 1 }
+                if after_fn.byte(i) == 125u8 {
+                    depth -= 1
+                    if depth == 0 {
+                        fn_end = fpos.to_u64() + i + 1
+                        i = after_fn.len()
+                    }
+                }
+                i += 1
+            }
+        }
+    }
+    let tail = str_slice(source, at.to_u64() + 5, fn_end)
+    let guard_abort = false
+    let shared_seen = false
+    let unguarded = false
+    let prev_guard_cond = false
+    for seg in split_on(tail, 59u8) {
+        let t = trim_str(seg)
+        let is_guard_cond = (guard_named_text(t)
+            && (contains_sub(t, "!==") || contains_sub(t, "!=")
+                || contains_sub(t, "===") || contains_sub(t, "==")
+                || contains_sub(t, "mine<token")
+                || contains_sub(t, "mine < token")))
+            || contains_sub(t, "isStale(")
+            || contains_sub(t, "isstale(")
+        if guard_minted && is_guard_cond
+            && (contains_sub(t, "return")
+                || contains_sub(t, "throw"))
+            && count_sub(t, "if") == 1
+            && (contains_sub(t, "!==") || contains_sub(t, "!=")
+                || contains_sub(t, "!(")
+                || contains_sub(t, "mine<token")
+                || contains_sub(t, "mine < token")
+                || contains_sub(t, "isStale(")
+                || contains_sub(t, "isstale(")) {
+            guard_abort = true
+            prev_guard_cond = false
+            continue
+        }
+        if guard_minted && prev_guard_cond
+            && starts_with_at(t, 0, "else")
+            && (contains_sub(t, "return")
+                || contains_sub(t, "throw")) {
+            guard_abort = true
+            prev_guard_cond = false
+            continue
+        }
+        prev_guard_cond = is_guard_cond
+        if contains_sub(t, "Object.assign") {
+            shared_seen = true
+            if !guard_abort { unguarded = true }
+            continue
+        }
+        if contains_sub(t, "finally") {
+            guard_abort = false
+        }
+        if contains_sub(t, ".push(") {
+            let pn = shared_push_name(t)
+            if pn != "" && !is_local_name(source, pn, at) {
+                shared_seen = true
+                if !guard_abort { unguarded = true }
+                continue
+            }
+        }
+        let helper_call = false
+        for h in helpers {
+            if contains_sub(t, "$h(") { helper_call = true }
+        }
+        if helper_call {
+            shared_seen = true
+            if !guard_abort { unguarded = true }
+            continue
+        }
+        let name = segment_assign_name(t)
+        if name == "" { continue }
+        if is_local_name(source, name, at) { continue }
+        shared_seen = true
+        let wrap = guard_minted && starts_with_at(t, 0, "if")
+            && guard_named_text(t)
+            && (contains_sub(t, "===") || contains_sub(t, "=="))
+            && !contains_sub(t, "!==")
+        if !guard_abort && !wrap { unguarded = true }
+    }
+    if unguarded { return 1 }
+    if shared_seen { return 2 }
+    0
+}
+pub fn await_shared_code(source: str) -> i64 {
+    // every await occurrence (cross-function guards do not
+    // clear another function's unguarded assignment)
+    let worst: i64 = 0
+    let rest = source.clone()
+    let base: i64 = 0
+    while true {
+        let at = find_sub(rest, "await")
+        if at < 0 { return worst }
+        let code = await_one_code(source, base + at)
+        if code == 1 { return 1 }
+        if code > worst { worst = code }
+        let step = at.to_u64() + 5
+        base += step.to_i64()
+        rest = str_slice(rest, step, rest.len())
+    }
+    worst
+}
+pub fn strip_comments(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let quote: u8 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if quote != 0 {
+            out.push_byte(b)
+            if b == 92u8 && i + 1 < s.len() {
+                out.push_byte(s.byte(i + 1))
+                i += 2
+                continue
+            }
+            if b == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if b == 34u8 || b == 39u8 || b == 96u8 {
+            quote = b
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        if b == 47u8 && i + 1 < s.len() && s.byte(i + 1) == 42u8 {
+            i += 2
+            while i + 1 < s.len()
+                && !(s.byte(i) == 42u8 && s.byte(i + 1) == 47u8) {
+                i += 1
+            }
+            i += 2
+            out.push_byte(32u8)
+            continue
+        }
+        if b == 47u8 && i + 1 < s.len() && s.byte(i + 1) == 47u8 {
+            while i < s.len() && s.byte(i) != 10u8 { i += 1 }
+            continue
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() ?? s.clone()
+}
+pub fn blank_strings(s: str) -> str {
+    // string literal contents blanked, quotes kept: sink markers
+    // inside literals disappear, code markers remain
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let quote: u8 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if quote != 0 {
+            if b == 92u8 && i + 1 < s.len() {
+                i += 2
+                continue
+            }
+            if b == quote {
+                quote = 0
+                out.push_byte(b)
+            }
+            i += 1
+            continue
+        }
+        if b == 34u8 || b == 39u8 || b == 96u8 { quote = b }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() ?? s.clone()
+}
+pub fn is_ident_b(b: u8) -> bool {
+    is_alpha_b(b) || is_digit_b(b) || b == 95u8 || b == 36u8
+}
+pub fn find_word(s: str, word: str) -> i64 {
+    let rest = s.clone()
+    let base: i64 = 0
+    while true {
+        let at = find_sub(rest, word)
+        if at < 0 { return -1 }
+        let before_ok = at == 0
+            || !is_ident_b(rest.byte(at.to_u64() - 1))
+        let after = at.to_u64() + word.len()
+        let after_ok = after >= rest.len()
+            || !is_ident_b(rest.byte(after))
+        if before_ok && after_ok { return base + at }
+        let step = at.to_u64() + 1
+        base += step.to_i64()
+        rest = str_slice(rest, step, rest.len())
+    }
+    -1
+}
+pub fn rhs_all_static_literals(rhs: str) -> bool {
+    let parts = split_on(rhs, 43u8)
+    if parts.len() == 0 { return false }
+    for p in parts {
+        if !is_static_literal(trim_str(p)) { return false }
+    }
+    true
+}
+pub fn const_literal_rhs(source: str, name: str) -> str {
+    // Sound const provenance: single const declaration with
+    // word-boundary name, static/numeric literal RHS, no
+    // reassignment, name not a parameter anywhere.
+    let decl_count = count_sub(source, "const $name")
+        + count_sub(source, "let $name")
+        + count_sub(source, "var $name")
+    if decl_count != 1 { return "" }
+    {
+        let found_decl = false
+        for kw in ["const ", "let ", "var "] {
+            let at = find_sub(source, "$kw$name")
+            if at >= 0 {
+                let after = at.to_u64() + kw.len() + name.len()
+                if after >= source.len()
+                    || !is_ident_b(source.byte(after)) {
+                    found_decl = true
+                }
+            }
+        }
+        if !found_decl { return "" }
+    }
+    // parameter shadow: name in any function parameter list
+    // means another scope binds the same name
+    {
+        let rest = source.clone()
+        while true {
+            let at = find_sub(rest, "function")
+            if at < 0 { break }
+            let after_fn = str_slice(rest, at.to_u64(), rest.len())
+            let open = find_sub(after_fn, "(")
+            let close = find_sub(after_fn, ")")
+            if open >= 0 && close > open {
+                let params = str_slice(after_fn, open.to_u64() + 1,
+                    close.to_u64())
+                for pp in split_on(params, 44u8) {
+                    if trim_str(pp) == name { return "" }
+                }
+            }
+            rest = str_slice(after_fn, 8, after_fn.len())
+        }
+    }
+    // reassignment: name = (not ==, not declaration)
+    for seg in split_on(source, 59u8) {
+        let t = trim_str(seg)
+        if decl_name_in(t) == name
+            && (contains_sub(t, "const $name")
+                || contains_sub(t, "let $name")
+                || contains_sub(t, "var $name")) {
+            continue
+        }
+        if segment_assign_name(t) == name { return "" }
+        if contains_sub(t, "$name +=") || contains_sub(t, "$name+=")
+            || contains_sub(t, "$name ++")
+            || contains_sub(t, "$name++") {
+            return ""
+        }
+    }
+    let at: i64 = -1
+    for kw in ["const ", "let ", "var "] {
+        let a2 = find_sub(source, "$kw$name")
+        if a2 >= 0 { at = a2 }
+    }
+    if at < 0 { return "" }
+    let rhs = rhs_after_assign(
+        str_slice(source, at.to_u64(), source.len()), name)
+    if is_static_literal(rhs) || rhs_all_static_literals(rhs) {
+        return rhs
+    }
+    // numeric literal
+    let t = trim_str(rhs)
+    if t.len() > 0 {
+        let numeric = true
+        for i in 0..t.len() {
+            let b = t.byte(i)
+            if !(is_digit_b(b) || b == 46u8 || b == 45u8) {
+                numeric = false
+            }
+        }
+        if numeric { return rhs }
+    }
+    ""
+}
+pub fn last_word(t: str) -> str {
+    let words = split_words(t)
+    if words.len() == 0 { return "" }
+    words[words.len() - 1].clone()
+}
+pub fn weak_overwritten_by_crypto(src: str, seg: str) -> bool {
+    // let token = Math.random()...; token = crypto... before use
+    let low = lower_str(src)
+    let eq = find_sub(seg, "=")
+    if eq < 0 { return false }
+    let lhs = trim_str(str_slice(seg, 0, eq.to_u64()))
+    let name = last_word(lhs)
+    if name == "" { return false }
+    contains_sub(low, "$name = crypto.")
+        || contains_sub(low, "$name=crypto.")
+        || contains_sub(low, "$name = randombytes")
+}
+pub fn secret_named_seg(seg: str) -> bool {
+    if contains_sub(seg, "jitter") || contains_sub(seg, "delay") {
+        return false
+    }
+    let low = lower_str(seg)
+    if contains_sub(low, "delay") || contains_sub(low, "jitter")
+        || contains_sub(low, "timeout") {
+        // timing use, unless a real secret name also present
+        if !contains_sub(low, "token") && !contains_sub(low, "secret")
+            && !contains_sub(low, "password")
+            && !contains_sub(low, "session")
+            && !contains_sub(low, "otp") {
+            return false
+        }
+    }
+    contains_sub(low, "token") || contains_sub(low, "secret")
+        || contains_sub(low, "password")
+        || contains_sub(low, "session")
+        || contains_sub(low, "otp")
+        || (contains_sub(low, "auth")
+            && !contains_sub(low, "authdelay"))
+}
+pub fn spec_secret_words(spec_low: str) -> bool {
+    contains_sub(spec_low, "secret") || contains_sub(spec_low, "token")
+        || contains_sub(spec_low, "password")
+        || contains_sub(spec_low, "secure")
+        || contains_sub(spec_low, "unguessable")
+        || contains_sub(spec_low, "unpredictable")
+        || contains_sub(spec_low, "session")
+        || contains_sub(spec_low, "one-time")
+        || contains_sub(spec_low, "one time")
+}
+pub fn all_args_word(source: str, sink: str) -> Vec<str> {
+    // call arguments where sink name has a word boundary before
+    // it (myeval is not eval) and "(" after it
+    let out: Vec<str> = []
+    let rest = source.clone()
+    while true {
+        let at = find_sub(rest, sink)
+        if at < 0 { return out }
+        let before_ok = at == 0
+            || !is_ident_b(rest.byte(at.to_u64() - 1))
+        let tail = str_slice(rest, at.to_u64() + sink.len(),
+            rest.len())
+        if before_ok && starts_with_at(trim_str(tail), 0, "(") {
+            let args = all_args_inside(
+                str_slice(rest, at.to_u64(), rest.len()), sink)
+            if args.len() > 0 { out.push(args[0].clone()) }
+        }
+        rest = tail
+    }
+    out
+}
+pub fn ident_assigned_input(source: str, name: str) -> bool {
+    for seg in split_on(source, 59u8) {
+        let t = trim_str(seg)
+        let target = segment_assign_name(t)
+        let target = if target != "" { target }
+            else { decl_name_in(t) }
+        if target == name {
+            let rhs = rhs_after_assign(seg, name)
+            if rhs_has_input_name(rhs) { return true }
+        }
+    }
+    false
+}
+pub fn decl_name_in(seg: str) -> str {
+    for kw in ["const ", "let ", "var "] {
+        let at = find_sub(seg, kw)
+        if at >= 0 {
+            let rest = trim_str(str_slice(seg,
+                at.to_u64() + kw.len(), seg.len()))
+            let eq = find_sub(rest, "=")
+            if eq > 0 {
+                let name = trim_str(str_slice(rest, 0, eq.to_u64()))
+                if bare_ident(name) != "" { return name }
+            }
+        }
+    }
+    ""
 }
 pub fn hunt_abstain(why: str, next: str) -> JVal {
     let next_s = if next == "" {
@@ -23,6 +922,7 @@ pub fn hunt_abstain(why: str, next: str) -> JVal {
         jp("verdict", jstr("UNKNOWN")), jp("abstain", jbool(true)),
         jp("detained", jbool(true)), jp("why", jstr(why.clone())),
         jp("findings", jarr([])), jp("hypotheses", jarr([])),
+        jp("confirmedCount", jint(0)), jp("riskyShapeCount", jint(0)),
         jp("byKind", jobj([])),
         jp("headline", jstr("UNKNOWN — not hunted, not clean")),
         jp("unknowns", jarr([jobj([
@@ -100,24 +1000,39 @@ pub fn call_jerusalem(source: str, fname: str, args: Vec<JVal>,
         entries: [], fuel: 0 }
     let env: Vec<Binding> = []
     let result = try exec_block(mut it, run_prog.main, mut env, false)
+    // mutation checked even when the call traps afterwards:
+    // arg array length OR element values differ from input
+    let mutated = false
+    let cell_idx: u64 = 0
+    for ai in 0..args.len() {
+        if jis_arr(args[ai].clone()) {
+            if cell_idx < it.heap.len() {
+                let before = jas_arr(args[ai].clone())
+                let after = it.heap[cell_idx].items.clone()
+                if after.len() != before.len() {
+                    mutated = true
+                } else {
+                    let ei: u64 = 0
+                    while ei < before.len() {
+                        if stringify_json(
+                                value_to_json(mut it,
+                                    after[ei].clone()), true)
+                            != stringify_json(before[ei].clone(),
+                                true) {
+                            mutated = true
+                        }
+                        ei += 1
+                    }
+                }
+            }
+            cell_idx += 1
+        }
+    }
     match result {
         .Ok(r) => {
             let value = match r {
                 .Some(v) => value_to_json(mut it, v),
                 .None => jint(0),
-            }
-            // mutation: any arg array cell grew/shrank vs input
-            let mutated = false
-            let cell_idx: u64 = 0
-            for ai in 0..args.len() {
-                if jis_arr(args[ai].clone()) {
-                    if cell_idx < it.heap.len()
-                        && it.heap[cell_idx].items.len()
-                            != jas_arr(args[ai].clone()).len() {
-                        mutated = true
-                    }
-                    cell_idx += 1
-                }
             }
             jobj([jp("ok", jbool(true)), jp("value", value),
                 jp("steps", jint(it.steps.to_i64())),
@@ -125,7 +1040,9 @@ pub fn call_jerusalem(source: str, fname: str, args: Vec<JVal>,
         }
         .Err(e) => match e {
             .Msg(m) => jobj([jp("ok", jbool(false)),
-                jp("error", jstr(m)), jp("steps", jint(it.steps.to_i64()))]),
+                jp("error", jstr(m)),
+                jp("steps", jint(it.steps.to_i64())),
+                jp("mutated", jbool(mutated))]),
         },
     }
 }
@@ -190,6 +1107,18 @@ pub fn hunt_all(input: JVal) -> JVal {
     let claims = jas_arr(jget(input.clone(), "claims"))
     let oracle = jget(input.clone(), "oracle")
     let has_oracle = jis_obj(oracle.clone())
+    if has_oracle
+        && ((jhas(oracle.clone(), "fn")
+            && !jis_str(jget(oracle.clone(), "fn")))
+        || (jhas(oracle.clone(), "cases")
+            && !jis_arr(jget(oracle.clone(), "cases")))
+        || (jhas(oracle.clone(), "roundtrip")
+            && !jis_obj(jget(oracle.clone(), "roundtrip")))
+        || (jhas(oracle.clone(), "scaling")
+            && !jis_obj(jget(oracle.clone(), "scaling")))) {
+        return hunt_abstain(
+            "malformed oracle (fn string, cases array, roundtrip/scaling objects required)", "")
+    }
     if (jhas(input.clone(), "source") && !jis_str(jget(input.clone(), "source")))
         || (jhas(input.clone(), "html") && !jis_str(jget(input.clone(), "html")))
         || (jhas(input.clone(), "specText") && !jis_str(jget(input.clone(), "specText")))
@@ -221,18 +1150,35 @@ pub fn hunt_all(input: JVal) -> JVal {
             oracle_bound = "oracle coverage is finite by construction"
             for ci in 0..cases.len() {
                 let c = cases[ci].clone()
+                if !jis_obj(c.clone())
+                    || (jhas(c.clone(), "input")
+                        && !jis_arr(jget(c.clone(), "input"))) {
+                    return hunt_abstain(
+                        "malformed oracle case: input must be an array of arguments",
+                        "fix the oracle case shape, then re-run")
+                }
                 let args = jas_arr(jget(c.clone(), "input"))
                 let category = jas_str(jget(c.clone(), "category"))
                 let kind = kind_of_category(
                     if category == "" { "value" } else { category })
                 let r = call_jerusalem(source, fname, args.clone(), stdlib)
                 if jas_bool(jget(r.clone(), "missing")) {
-                    findings.push(finding("logic", "oracle-fn-missing",
-                        "$fname not defined by target", "EDGE"))
+                    findings.push(finding_ctx("logic",
+                        "oracle-fn-missing",
+                        "$fname not defined by target; nothing executed",
+                        "EDGE", "risky-shape", "structural"))
+                    oracle_ran = false
+                    oracle_bound = "oracle fn missing: execution UNKNOWN"
                     break
                 }
+                if jas_bool(jget(oracle.clone(), "pure"))
+                    && jas_bool(jget(r.clone(), "mutated")) {
+                    findings.push(ofinding("effect",
+                        "pure-mutates-input",
+                        "case $ci mutated its input array", "REAL"))
+                }
                 if jas_bool(jget(r.clone(), "loadFailed")) {
-                    findings.push(finding("safety", "oracle-load-failed",
+                    findings.push(ofinding("safety", "oracle-load-failed",
                         jas_str(jget(r.clone(), "error")), "EDGE"))
                     oracle_ran = false
                     oracle_bound = "target did not load under oracle: execution UNKNOWN"
@@ -240,7 +1186,7 @@ pub fn hunt_all(input: JVal) -> JVal {
                 }
                 if jas_bool(jget(c.clone(), "expectThrow")) {
                     if jas_bool(jget(r.clone(), "ok")) {
-                        findings.push(finding("safety",
+                        findings.push(ofinding("safety",
                             "expected-trap-missing",
                             "case $ci did not throw (got ${stringify_json(jget(r.clone(), "value"), false)})",
                             "REAL"))
@@ -249,21 +1195,16 @@ pub fn hunt_all(input: JVal) -> JVal {
                 }
                 if !jas_bool(jget(r.clone(), "ok")) {
                     let k = if kind == "logic" { "safety" } else { kind.clone() }
-                    findings.push(finding(k, "oracle-trap",
+                    findings.push(ofinding(k, "oracle-trap",
                         "case $ci trapped: ${jas_str(jget(r.clone(), "error"))}",
                         "REAL"))
                     continue
-                }
-                if jas_bool(jget(oracle.clone(), "pure"))
-                    && jas_bool(jget(r.clone(), "mutated")) {
-                    findings.push(finding("effect", "pure-mutates-input",
-                        "case $ci mutated its input array", "REAL"))
                 }
                 if jhas(c.clone(), "expectType") {
                     let want = jas_str(jget(c.clone(), "expectType"))
                     let got_t = json_type(jget(r.clone(), "value"))
                     if want != got_t {
-                        findings.push(finding("type", "expect-type",
+                        findings.push(ofinding("type", "expect-type",
                             "case $ci expected type $want got $got_t (${stringify_json(jget(r.clone(), "value"), false)})",
                             "REAL"))
                         continue
@@ -272,7 +1213,7 @@ pub fn hunt_all(input: JVal) -> JVal {
                 if jhas(c.clone(), "expect")
                     && !json_eq(jget(r.clone(), "value"),
                         jget(c.clone(), "expect")) {
-                    findings.push(finding(kind, "oracle-mismatch",
+                    findings.push(ofinding(kind, "oracle-mismatch",
                         "case $ci expected ${stringify_json(jget(c.clone(), "expect"), false)} got ${stringify_json(jget(r.clone(), "value"), false)}",
                         "REAL"))
                 }
@@ -289,17 +1230,17 @@ pub fn hunt_all(input: JVal) -> JVal {
                 let enc = call_jerusalem(source, encode, [sample.clone()],
                     stdlib)
                 if !jas_bool(jget(enc.clone(), "ok")) {
-                    findings.push(finding("data", "roundtrip-encode-trap",
+                    findings.push(ofinding("data", "roundtrip-encode-trap",
                         jas_str(jget(enc.clone(), "error")), "REAL"))
                     continue
                 }
                 let dec = call_jerusalem(source, decode,
                     [jget(enc.clone(), "value")], stdlib)
                 if !jas_bool(jget(dec.clone(), "ok")) {
-                    findings.push(finding("data", "roundtrip-decode-trap",
+                    findings.push(ofinding("data", "roundtrip-decode-trap",
                         jas_str(jget(dec.clone(), "error")), "REAL"))
                 } else if !json_eq(jget(dec.clone(), "value"), sample.clone()) {
-                    findings.push(finding("data", "roundtrip-loss",
+                    findings.push(ofinding("data", "roundtrip-loss",
                         "sample ${stringify_json(sample, false)} roundtripped to ${stringify_json(jget(dec.clone(), "value"), false)}",
                         "REAL"))
                 }
@@ -320,12 +1261,22 @@ pub fn hunt_all(input: JVal) -> JVal {
                     let arr: Vec<JVal> = []
                     for i in 0..n.to_u64() { arr.push(jint(i.to_i64())) }
                     let r = call_jerusalem(source, sfn, [jarr(arr)], stdlib)
-                    steps.push(jas_int(jget(r.clone(), "steps")))
+                    if jas_bool(jget(r.clone(), "missing")) {
+                        findings.push(finding_ctx("performance",
+                            "oracle-fn-missing",
+                            "scaling fn $sfn not defined; nothing executed",
+                            "EDGE", "risky-shape", "structural"))
+                        oracle_ran = false
+                        oracle_bound = "scaling oracle fn missing: execution UNKNOWN"
+                        steps.push(0)
+                    } else {
+                        steps.push(jas_int(jget(r.clone(), "steps")))
+                    }
                 }
                 let first = steps[0]
                 let last = steps[steps.len() - 1]
                 if first > 0 && max_ratio > 0 && last > first * max_ratio {
-                    findings.push(finding("performance", "scaling-steps",
+                    findings.push(ofinding("performance", "scaling-steps",
                         "steps $first -> $last exceeds ratio $max_ratio",
                         "EDGE"))
                 }
@@ -336,7 +1287,7 @@ pub fn hunt_all(input: JVal) -> JVal {
     // --- static detectors over source text / AST ---
     static_hunt(source, spec_text, mut findings, mut hypotheses)
     // --- html detectors ---
-    html_hunt(html, mut findings)
+    html_hunt(html, spec_text, mut findings)
     // --- claims detectors ---
     for claim in claims {
         claims_hunt(claim, mut findings)
@@ -366,9 +1317,17 @@ pub fn hunt_all(input: JVal) -> JVal {
     }
     let real_n: i64 = 0
     let edge_n: i64 = 0
+    let confirmed_n: i64 = 0
+    let risky_n: i64 = 0
     for f in deduped {
         if jas_str(jget(f.clone(), "class")) == "REAL" { real_n += 1 }
         else if jas_str(jget(f.clone(), "class")) == "EDGE" { edge_n += 1 }
+        if jas_str(jget(f.clone(), "confirmation")) == "confirmed" {
+            confirmed_n += 1
+        } else if jas_str(jget(f.clone(), "confirmation"))
+            == "risky-shape" {
+            risky_n += 1
+        }
     }
     let unknowns: Vec<JVal> = []
     if !oracle_ran {
@@ -381,9 +1340,17 @@ pub fn hunt_all(input: JVal) -> JVal {
             jp("reason", jstr("oracle coverage is finite by construction")),
             jp("next", jstr("widen oracle coverage or accept the bound in writing; never claim unprobed behaviour"))]))
     }
+    if risky_n > 0 {
+        unknowns.push(jobj([
+            jp("question", jstr("$risky_n risky-shape finding(s): context unproven, not confirmed bug(s)")),
+            jp("reason", jstr("shape detector fired without spec/dataflow proof in supplied text")),
+            jp("next", jstr("supply spec/oracle or dataflow context to confirm or clear each risky shape"))]))
+    }
     let verdict = if deduped.len() > 0 { "FINDINGS" }
         else { "NO_FINDINGS_BOUNDED" }
-    let next_prompt = if !oracle_ran {
+    let next_prompt = if confirmed_n > 0 {
+        "Fix + re-verify $confirmed_n confirmed finding(s) first (finder != judge), then resolve UNKNOWNs; burned sets never re-scored"
+    } else if !oracle_ran {
         "Resolve UNKNOWN: $oracle_bound — next: supply oracle cases/property/scenarios per target so logic/claims become decidable"
     } else if deduped.len() > 0 {
         "Fix + re-verify ${deduped.len()} finding(s) (finder != judge), then fresh blind cycle — burned sets never re-scored"
@@ -396,144 +1363,796 @@ pub fn hunt_all(input: JVal) -> JVal {
         jp("verdict", jstr(verdict)), jp("abstain", jbool(false)),
         jp("findings", jarr(deduped)), jp("hypotheses", jarr(hypotheses)),
         jp("byKind", jobj(by_kind_pairs)),
-        jp("headline", jstr("$real_n REAL + $edge_n EDGE + ${hypotheses.len()} hypotheses")),
+        jp("headline", jstr("$real_n REAL + $edge_n EDGE + ${hypotheses.len()} hypotheses ($confirmed_n confirmed, $risky_n risky-shape context-unproven)")),
+        jp("confirmedCount", jint(confirmed_n)),
+        jp("riskyShapeCount", jint(risky_n)),
         jp("parseBound", jstr(parse_bound)),
         jp("oracleBound", jstr(oracle_bound)),
         jp("oracleRan", jbool(oracle_ran)),
         jp("unknowns", jarr(unknowns)),
         jp("nextPrompt", jstr(next_prompt)),
-        jp("bound", jstr("oracle proves only supplied spec coverage; unprobed = UNKNOWN")),
+        jp("bound", jstr("confirmed = oracle/spec/dataflow/structural proof in supplied text; risky-shape = context unproven, not a confirmed bug; oracle proves only supplied spec coverage; unprobed = UNKNOWN")),
     ])
+}
+pub fn sanitizer_identity_assign(src: str) -> bool {
+    let low = lower_str(src)
+    contains_sub(low, "sanitize=x=>x")
+        || contains_sub(low, "sanitize = x => x")
+        || contains_sub(low, "sanitize=function(x){return x")
+        || contains_sub(low, "sanitize = function(x) { return x")
+}
+pub fn sanitizer_plus_var(rhs_low: str) -> bool {
+    let at = find_sub(rhs_low, ") +")
+    if at < 0 { return false }
+    let rest = trim_str(str_slice(rhs_low, at.to_u64() + 3,
+        rhs_low.len()))
+    if rest.len() == 0 { return false }
+    let b = rest.byte(0)
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)
+        || b == 95u8 || b == 36u8
+}
+pub fn sanitizer_body_escapes(src: str, rhs_low: str) -> bool {
+    let low = lower_str(src)
+    (contains_sub(rhs_low, "sanitize(")
+        || contains_sub(rhs_low, "escapehtml("))
+        && contains_sub(low, "&amp;")
+        && contains_sub(low, "&lt;")
+}
+pub fn assigned_from_sanitizer(src: str, rhs: str) -> bool {
+    let name = lower_str(trim_str(rhs))
+    if bare_ident(name) != name { return false }
+    let low = lower_str(src)
+    contains_sub(low, "$name = dompurify.sanitize(")
+        || contains_sub(low, "$name=dompurify.sanitize(")
+        || contains_sub(low, "$name = sanitize(")
+        || contains_sub(low, "$name=sanitize(")
+}
+pub fn sql_allowlist_guarded(src: str, seg: str) -> bool {
+    let low = lower_str(src)
+    contains_sub(low, ".includes(") && contains_sub(low, "throw")
+}
+pub fn vars_all_coerced(src: str, vars: Vec<str>) -> bool {
+    if vars.len() == 0 { return false }
+    let low = lower_str(src)
+    for v0 in vars {
+        let v = lower_str(v0)
+        if !(contains_sub(low, "$v = number(")
+            || contains_sub(low, "$v=number(")
+            || contains_sub(low, "$v = parseint(")
+            || contains_sub(low, "$v=parseint(")) {
+            return false
+        }
+    }
+    true
+}
+pub fn escape_identity_defined(src: str) -> bool {
+    let low = lower_str(src)
+    contains_sub(low, "escape(x){return x")
+        || contains_sub(low, "escape(x) { return x")
+        || contains_sub(low, "escape = x => x")
+        || contains_sub(low, "escape=x=>x")
+}
+pub fn const_prop_hunt(source: str, mut findings: Vec<JVal>) {
+    // let z = 0; ... 1 / z  and  let s = "10"; ... s + 5
+    for seg in split_on(source, 59u8) {
+        let t = trim_str(seg)
+        let let_at = find_sub(t, "let ")
+        if let_at >= 0 {
+            let rest = trim_str(str_slice(t,
+                let_at.to_u64() + 4, t.len()))
+            let eq = find_sub(rest, "=")
+            if eq > 0 {
+                let name = trim_str(str_slice(rest, 0,
+                    eq.to_u64()))
+                let val = trim_str(str_slice(rest,
+                    eq.to_u64() + 1, rest.len()))
+                if bare_ident(name) == name {
+                    if val == "0" {
+                        if contains_sub(source, "/ $name")
+                            || contains_sub(source, "/$name")
+                            || contains_sub(source, "% $name")
+                            || contains_sub(source, "%$name") {
+                            findings.push(finding("safety",
+                                "div-by-const-zero",
+                                "division by let-bound zero $name traps when executed",
+                                "REAL"))
+                        }
+                    }
+                    if starts_with_at(val, 0, "\"")
+                        || starts_with_at(val, 0, "'") {
+                        if contains_sub(source, "$name +")
+                            || contains_sub(source, "+ $name")
+                            || contains_sub(source, "$name -")
+                            || contains_sub(source, "$name *") {
+                            findings.push(finding("type",
+                                "string-arithmetic",
+                                "let-bound string $name in arithmetic traps when executed",
+                                "REAL"))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 pub fn static_hunt(source: str, spec_text: str, mut findings: Vec<JVal>,
                    mut hypotheses: Vec<JVal>) {
     if trim_str(source) == "" { return }
-    let low = lower_str(source)
-    // security sinks (generic source text)
-    if contains_sub(source, ".innerHTML") && contains_sub(source, "=")
-        && !contains_sub(source, "textContent") {
-        findings.push(finding("security", "innerhtml-sink",
-            "innerHTML assigned from input (XSS sink)", "REAL"))
+    // comments stripped; sink presence checked on string-blanked
+    // code so markers inside literals/comments are not code
+    let nc0 = strip_comments(source)
+    let nc = replace_all(replace_all(replace_all(replace_all(
+        replace_all(replace_all(nc0.clone(),
+        "[\"innerHTML\"]", ".innerHTML"),
+        "['innerHTML']", ".innerHTML"),
+        ".html(", ".innerHTML = ("),
+        "document.writeln(", "document.write("),
+        "(0,eval)(", "eval("),
+        "new Function(", "eval(")
+    let nc = replace_all(nc.clone(), "setTimeout(", "eval(")
+    let code = blank_strings(nc.clone())
+    let low = lower_str(nc)
+    let spec_low = lower_str(spec_text)
+    let plain_text_spec = (contains_sub(spec_low, "plain text")
+        && !contains_sub(spec_low, "not plain text"))
+        || contains_sub(spec_low, "never innerhtml")
+        || contains_sub(spec_low, "never insert as html")
+    let sanitizer_rejected = contains_sub(spec_low, "not sufficient")
+        || contains_sub(spec_low, "plain text only")
+        || contains_sub(spec_low, "do not sanitize")
+        || contains_sub(spec_low, "never innerhtml")
+    // innerHTML / outerHTML assignment sinks, every occurrence
+    for marker in [".innerHTML", ".outerHTML"] {
+        if !contains_sub(code, marker) { continue }
+        let rhss = all_rhs_after_assign(nc, marker)
+        let idx: i64 = 0
+        for rhs in rhss {
+            idx += 1
+            let suffix = if rhss.len() > 1 { " (sink $idx)" }
+                else { "" }
+            let rlow = lower_str(rhs)
+            let is_sanitizer_call = contains_sub(rlow, "sanitize")
+                || contains_sub(rlow, "dompurify")
+                || contains_sub(rlow, "escapehtml")
+                || contains_sub(rlow, "escape_html")
+            let local_sanitizer = (contains_sub(nc, "function sanitize")
+                || contains_sub(nc, "function escapeHtml")
+                || contains_sub(nc, "function escape_html")
+                || contains_sub(nc, "const sanitize")
+                || contains_sub(nc, "let sanitize")
+                || contains_sub(nc, "DOMPurify={")
+                || contains_sub(nc, "DOMPurify = {")
+                || contains_sub(nc, "sanitize:x=>")
+                || contains_sub(nc, "sanitize: x =>"))
+                && !(contains_sub(rlow, "dompurify")
+                    && !contains_sub(nc, "DOMPurify={")
+                    && !contains_sub(nc, "DOMPurify = {"))
+            let sanitizer_plus_input = is_sanitizer_call
+                && contains_sub(rhs, "+")
+                && (rhs_has_input_name(rhs)
+                    || sanitizer_plus_var(lower_str(rhs)))
+            let trusted_spec = contains_sub(spec_low,
+                    "intentionally rendered")
+                || contains_sub(spec_low, "trusted html")
+            if trusted_spec { continue }
+            if sanitizer_body_escapes(nc, rlow)
+                && !sanitizer_plus_input { continue }
+            if sanitizer_identity_assign(nc) && is_sanitizer_call {
+                findings.push(finding_ctx("security",
+                    "innerhtml-sink",
+                    "(sink $idx) innerHTML sanitizer is identity function in supplied text (XSS sink)",
+                    "REAL", "confirmed", "dataflow"))
+                continue
+            }
+            if bare_ident(rhs) != ""
+                && assigned_from_sanitizer(nc, bare_ident(rhs)) {
+                continue
+            }
+            if sanitizer_plus_input {
+                findings.push(finding_ctx("security",
+                    "innerhtml-sink",
+                    "(sink $idx) innerHTML sanitizer output concatenated with unsanitized value (XSS sink)",
+                    "REAL", "confirmed", "dataflow"))
+                continue
+            }
+            if is_sanitizer_call && !local_sanitizer
+                && !sanitizer_rejected && !sanitizer_plus_input {
+                if contains_sub(spec_low, "sanitiz")
+                    || contains_sub(spec_low, "dompurify")
+                    || contains_sub(spec_low, "escape") {
+                    continue
+                }
+                findings.push(finding_ctx("security", "innerhtml-sink",
+                    "innerHTML sanitizer shape; sanitizer correctness unproven$suffix",
+                    "EDGE", "risky-shape", "shape-only"))
+                continue
+            }
+            if is_static_literal(rhs) || rhs_all_static_literals(rhs) {
+                if plain_text_spec && contains_sub(rhs, "<") {
+                    findings.push(finding_ctx("security",
+                        "innerhtml-sink",
+                        "innerHTML static markup against plain-text spec$suffix",
+                        "REAL", "confirmed", "spec+dataflow"))
+                }
+                continue
+            }
+            if bare_ident(rhs) != ""
+                && const_literal_rhs(nc, bare_ident(rhs)) != "" {
+                if plain_text_spec
+                    && contains_sub(
+                        const_literal_rhs(nc, bare_ident(rhs)), "<") {
+                    findings.push(finding_ctx("security",
+                        "innerhtml-sink",
+                        "innerHTML const-static markup against plain-text spec$suffix",
+                        "REAL", "confirmed", "spec+dataflow"))
+                }
+                continue
+            }
+            if rhs_has_input_name(rhs) || sanitizer_rejected
+                || (bare_ident(rhs) != ""
+                    && ident_assigned_input(nc, bare_ident(rhs))) {
+                findings.push(finding_ctx("security", "innerhtml-sink",
+                    "innerHTML assigned from input (XSS sink)$suffix",
+                    "REAL", "confirmed", "dataflow"))
+            } else {
+                findings.push(finding_ctx("security", "innerhtml-sink",
+                    "(sink $idx) innerHTML assigned from unproven-provenance value $rhs",
+                    "EDGE", "risky-shape", "shape-only"))
+            }
+        }
     }
-    if contains_sub(source, "eval(") {
-        findings.push(finding("security", "eval-sink",
-            "eval() on dynamic input", "REAL"))
+    // insertAdjacentHTML(position, html): second argument sink
+    if contains_sub(code, "insertAdjacentHTML") {
+        for arg in all_args_inside(nc, "insertAdjacentHTML") {
+            let parts = split_on(arg, 44u8)
+            if parts.len() < 2 { continue }
+            let rhs = trim_str(parts[1].clone())
+            if is_static_literal(rhs)
+                || rhs_all_static_literals(rhs) { continue }
+            let rlow2 = lower_str(rhs)
+            if (contains_sub(rlow2, "sanitize")
+                || contains_sub(rlow2, "dompurify"))
+                && !contains_sub(rhs, "+")
+                && (contains_sub(spec_low, "sanitiz")
+                    || contains_sub(spec_low, "dompurify")) {
+                continue
+            }
+            if rhs_has_input_name(rhs) {
+                findings.push(finding_ctx("security", "innerhtml-sink",
+                    "insertAdjacentHTML assigned from input (XSS sink)",
+                    "REAL", "confirmed", "dataflow"))
+            } else {
+                findings.push(finding_ctx("security", "innerhtml-sink",
+                    "insertAdjacentHTML unproven-provenance value $rhs",
+                    "EDGE", "risky-shape", "shape-only"))
+            }
+        }
     }
-    if contains_sub(source, "document.write") {
-        findings.push(finding("security", "document-write",
-            "document.write sink", "REAL"))
+    // eval / document.write: word-boundary, argument-scoped
+    for sink in ["eval", "document.write"] {
+        if !contains_sub(code, "$sink(") { continue }
+        let args = all_args_word(nc, sink)
+        let idx: i64 = 0
+        for arg in args {
+            idx += 1
+            let suffix = if args.len() > 1 { " (sink $idx)" }
+                else { "" }
+            let rule = if sink == "eval" { "eval-sink" }
+                else { "document-write" }
+            let spec_allows_eval = contains_sub(spec_low,
+                    "intentionally evaluates")
+                || contains_sub(spec_low, "admin console")
+                || contains_sub(spec_low, "intentional eval")
+            if spec_allows_eval { continue }
+            if is_static_literal(arg) || rhs_all_static_literals(arg)
+                || (bare_ident(arg) != ""
+                    && const_literal_rhs(nc, bare_ident(arg)) != "") {
+                if contains_sub(spec_low, "no eval")
+                    || contains_sub(spec_low, "never eval")
+                    || contains_sub(spec_low, "must not eval")
+                    || (sink == "document.write"
+                        && (contains_sub(spec_low,
+                                "never document.write")
+                            || contains_sub(spec_low,
+                                "no document.write"))) {
+                    findings.push(finding_ctx("security", rule,
+                        "$sink used against spec$suffix",
+                        "REAL", "confirmed", "spec+dataflow"))
+                }
+                continue
+            }
+            if rhs_has_input_name(arg)
+                || (bare_ident(arg) != ""
+                    && ident_assigned_input(nc, bare_ident(arg))) {
+                findings.push(finding_ctx("security", rule,
+                    "$sink on dynamic input$suffix",
+                    "REAL", "confirmed", "dataflow"))
+            } else {
+                findings.push(finding_ctx("security", rule,
+                    "$sink shape; argument provenance unproven$suffix",
+                    "EDGE", "risky-shape", "shape-only"))
+            }
+        }
     }
-    if (contains_sub(low, "select ") || contains_sub(low, "insert ")
-            || contains_sub(low, "update ") || contains_sub(low, "delete "))
-        && (contains_sub(source, "+") || contains_sub(source, "$")) {
-        findings.push(finding("security", "sql-concat",
-            "SQL string concatenation", "REAL"))
+    // SQL: statement-scoped, per-instance; confirmed only when
+    // the concatenated query reaches a query sink in supplied
+    // text; coercion/escape is risky; const-literal clears
+    {
+        let sql_vars: Vec<str> = []
+        let sql_idx: i64 = 0
+        for seg in split_on(nc, 59u8) {
+            let slow = lower_str(seg)
+            let is_sql_seg = contains_sub(slow, "select ")
+                || contains_sub(slow, "insert into")
+                || contains_sub(slow, "update ")
+                || contains_sub(slow, "delete from")
+            let assign_name = segment_assign_name(trim_str(seg))
+            let assign_name = if assign_name != "" { assign_name }
+                else { decl_name_in(seg) }
+            if is_sql_seg && assign_name != "" {
+                sql_vars.push(assign_name.clone())
+            }
+            let plus_assign_sql = assign_name != ""
+                && contains_str(sql_vars, assign_name)
+                && (contains_sub(seg, "+=") || rhs_concat_var(seg)
+                    || contains_sub(seg, ".concat("))
+            let join_sql = is_sql_seg
+                && (contains_sub(seg, ".join(")
+                    || contains_sub(seg, ".concat("))
+            if !is_sql_seg && !plus_assign_sql { continue }
+            let vars = concat_var_names(seg)
+            let template = has_template_open(seg)
+            let replace_sql = is_sql_seg
+                && contains_sub(seg, ".replace(")
+                && rhs_has_input_name(seg)
+            if vars.len() == 0 && !template && !plus_assign_sql
+                && !join_sql && !replace_sql {
+                continue
+            }
+            if sql_allowlist_guarded(nc, seg) { continue }
+            let all_static = vars.len() > 0
+            for v in vars {
+                if const_literal_rhs(nc, v) == "" {
+                    all_static = false
+                }
+            }
+            if all_static && !template && !join_sql { continue }
+            sql_idx += 1
+            let suffix = " (sql $sql_idx)"
+            let coercion = (contains_sub(seg, "Number(")
+                || contains_sub(seg, "parseInt(")
+                || contains_sub(seg, "parseFloat(")
+                || contains_sub(seg, ".escape(")
+                || contains_sub(seg, "escape(")
+                || vars_all_coerced(nc, vars))
+                && !escape_identity_defined(nc)
+            let linked = contains_sub(seg, ".query(")
+                || contains_sub(seg, "execute(")
+                || contains_sub(seg, "prepare(")
+                || (assign_name != ""
+                    && (contains_sub(nc, ".query($assign_name")
+                        || contains_sub(nc, ".query( $assign_name")
+                        || contains_sub(nc, "execute($assign_name")
+                        || contains_sub(nc, "prepare($assign_name")))
+            let input_here = rhs_has_input_name(seg)
+                || contains_sub(spec_low, "untrusted")
+                || contains_sub(spec_low, "parameterized")
+                || contains_sub(spec_low, "parameterised")
+            if linked && (input_here || replace_sql)
+                && !coercion {
+                findings.push(finding_ctx("security", "sql-concat",
+                    "SQL string concatenation with variable$suffix",
+                    "REAL", "confirmed", "dataflow"))
+            } else if linked || assign_name == "q"
+                || assign_name == "query" || assign_name == "sql"
+                || plus_assign_sql || join_sql {
+                findings.push(finding_ctx("security", "sql-concat",
+                    "SQL concatenation shape; linkage/coercion context unproven$suffix",
+                    "EDGE", "risky-shape", "shape-only"))
+            }
+            // unlinked SQL-shaped text (label) is not flagged
+        }
     }
-    if contains_sub(source, "catch {}") || contains_sub(source, "catch{}")
-        || contains_sub(source, "catch (e) {}")
-        || contains_sub(source, "catch(e){}") {
-        findings.push(finding("safety", "empty-catch-swallow",
-            "empty catch swallows error", "REAL"))
-        findings.push(finding("effect", "swallowed-error",
-            "empty catch swallows error", "REAL"))
+    // empty catch, any formatting (comments already stripped)
+    {
+        let empty_catch = false
+        let rest = nc.clone()
+        while true {
+            let at = find_sub(rest, "catch")
+            if at < 0 { break }
+            let tail = str_slice(rest, at.to_u64() + 5, rest.len())
+            let open = find_sub(tail, "{")
+            if open >= 0 {
+                let body = trim_str(str_slice(tail,
+                    open.to_u64() + 1, tail.len()))
+                if starts_with_at(body, 0, "}")
+                    || starts_with_at(body, 0, ";}") {
+                    empty_catch = true
+                }
+            }
+            rest = tail
+        }
+        if empty_catch {
+            let intentional = contains_sub(spec_low,
+                    "intentionally ignored")
+                || contains_sub(spec_low, "best effort")
+                || contains_sub(spec_low, "best-effort")
+                || contains_sub(spec_low, "ignore failures")
+                || contains_sub(spec_low, "ignore errors")
+                || (contains_sub(spec_low, "ignore")
+                    && contains_sub(spec_low, "error"))
+                || (contains_sub(spec_low, "ignore")
+                    && contains_sub(spec_low, "close"))
+                || contains_sub(spec_low, "fire-and-forget")
+                || contains_sub(spec_low, "do not matter")
+                || contains_sub(spec_low, "may be dropped")
+                || contains_sub(lower_str(source),
+                    "intentionally ignored")
+                || contains_sub(lower_str(source),
+                    "already be closed")
+            if !intentional {
+                findings.push(finding("safety",
+                    "empty-catch-swallow",
+                    "empty catch swallows error", "REAL"))
+            }
+        }
     }
-    if contains_sub(source, "Math.random()")
-        && (contains_sub(low, "token") || contains_sub(low, "secret")
-            || contains_sub(low, "password") || contains_sub(low, "session")
-            || contains_sub(low, "otp") || contains_sub(low, "auth")) {
-        findings.push(finding("security", "weak-random-secret",
-            "Math.random for secret", "REAL"))
+    // weak random: per-instance; strong entropy in the same
+    // statement clears; reassignment to crypto clears two-step
+    if contains_sub(code, "Math.random()") {
+        let random_vars: Vec<str> = []
+        let cleared_vars: Vec<str> = []
+        let rnd_idx: i64 = 0
+        for seg in split_on(nc, 59u8) {
+            let t = trim_str(seg)
+            let strong = contains_sub(seg, "crypto.")
+                || contains_sub(seg, "randomUUID")
+                || contains_sub(seg, "getRandomValues")
+            if contains_sub(seg, "Math.random()") {
+                let an = segment_assign_name(t)
+                let decl_name = if an != "" { an }
+                    else { decl_name_in(t) }
+                if decl_name != "" && !strong {
+                    random_vars.push(decl_name.clone())
+                }
+                if strong {
+                    continue
+                }
+                rnd_idx += 1
+                let spec_public = contains_sub(spec_low,
+                        "non-secret")
+                    || contains_sub(spec_low,
+                        "unpredictability not required")
+                    || (contains_sub(spec_low, "public")
+                        && contains_sub(spec_low, "not required"))
+                if spec_public {
+                    continue
+                }
+                if decl_name != ""
+                    && weak_overwritten_by_crypto(nc, seg) {
+                    continue
+                }
+                if secret_named_seg(seg) {
+                    if spec_secret_words(spec_low) {
+                        findings.push(finding_ctx("security",
+                            "weak-random-secret",
+                            "Math.random feeds secret against spec (random $rnd_idx)",
+                            "REAL", "confirmed", "spec+dataflow"))
+                    } else {
+                        findings.push(finding_ctx("security",
+                            "weak-random-secret",
+                            "Math.random feeds secret-named value; spec unproven (random $rnd_idx)",
+                            "EDGE", "risky-shape", "shape-only"))
+                    }
+                } else if starts_with_at(t, 0, "return")
+                    && spec_secret_words(spec_low) {
+                    findings.push(finding_ctx("security",
+                        "weak-random-secret",
+                        "Math.random returned as secret against spec (random $rnd_idx)",
+                        "REAL", "confirmed", "spec+dataflow"))
+                }
+                continue
+            }
+            // reassignment to strong entropy clears the var
+            let target = segment_assign_name(t)
+            let target = if target != "" { target }
+                else { decl_name_in(t) }
+            if strong && target != "" {
+                cleared_vars.push(target.clone())
+                continue
+            }
+            if target != "" {
+                for rv in random_vars.clone() {
+                    if trim_str(str_slice(t,
+                            find_sub(t, "=").to_u64() + 1,
+                            t.len())) == rv
+                        || contains_sub(t, "$rv.toString(") {
+                        if !contains_str(random_vars, target) {
+                            random_vars.push(target.clone())
+                        }
+                    }
+                }
+            }
+            if target != "" && secret_named_seg(target) {
+                for rv in random_vars {
+                    if find_word(seg, rv) >= 0
+                        && !contains_str(cleared_vars, rv) {
+                        rnd_idx += 1
+                        if spec_secret_words(spec_low) {
+                            findings.push(finding_ctx("security",
+                                "weak-random-secret",
+                                "Math.random feeds secret against spec (random $rnd_idx)",
+                                "REAL", "confirmed",
+                                "spec+dataflow"))
+                        } else {
+                            findings.push(finding_ctx("security",
+                                "weak-random-secret",
+                                "Math.random feeds secret-named value; spec unproven (random $rnd_idx)",
+                                "EDGE", "risky-shape",
+                                "shape-only"))
+                        }
+                    }
+                }
+            }
+        }
     }
-    // concurrency: await + shared assignment without guard token
-    if contains_sub(source, "await")
-        && !contains_sub(low, "token") && !contains_sub(low, "generation")
-        && !contains_sub(low, "sequence") {
-        findings.push(finding("concurrency", "stale-await-unguarded",
-            "awaited result assigned without staleness guard", "EDGE"))
+    // concurrency dataflow (see await_shared_code)
+    if contains_sub(code, "await") || contains_sub(code, ".then(") {
+        let nc2 = replace_all(nc.clone(), ".then(", "await then(")
+        let code2 = await_shared_code(nc2)
+        let stale_allowed = (contains_sub(spec_low, "not latest")
+            || contains_sub(spec_low, "stale may overwrite")
+            || contains_sub(spec_low, "overwrite is allowed")
+            || contains_sub(spec_low, "first request wins")
+            || contains_sub(spec_low, "stale overwrite is acceptable")
+            || contains_sub(spec_low, "stale is acceptable")
+            || contains_sub(spec_low, "last to finish wins"))
+            && !contains_sub(spec_low, "not allowed")
+            && !contains_sub(spec_low, "never overwrite")
+            && !contains_sub(spec_low, "must not overwrite")
+        if code2 == 1 && !stale_allowed {
+            if contains_sub(spec_low, "latest")
+                || contains_sub(spec_low, "stale")
+                || contains_sub(spec_low, "overwrite") {
+                findings.push(finding_ctx("concurrency",
+                    "stale-await-unguarded",
+                    "awaited result assigned to shared state without a checked staleness guard, against latest-wins spec",
+                    "REAL", "confirmed", "spec+dataflow"))
+            } else {
+                findings.push(finding_ctx("concurrency",
+                    "stale-await-unguarded",
+                    "awaited result assigned to shared state; concurrency spec unproven",
+                    "EDGE", "risky-shape", "dataflow"))
+            }
+        } else if code2 == 0 && !contains_sub(nc, "return") {
+            findings.push(finding_ctx("concurrency",
+                "stale-await-unguarded",
+                "await shape; shared-state context unproven",
+                "EDGE", "risky-shape", "shape-only"))
+        }
     }
-    // performance: includes/indexOf inside loop text
-    if (contains_sub(source, ".includes(") || contains_sub(source, ".indexOf("))
-        && (contains_sub(source, "for ") || contains_sub(source, "for(")
-            || contains_sub(source, "while")) {
-        findings.push(finding("performance", "linear-scan-in-loop",
-            "linear scan inside loop (quadratic shape)", "EDGE"))
+    // performance: spec size/scaling context decides
+    if (contains_sub(code, ".includes(") || contains_sub(code, ".indexOf("))
+        && (contains_sub(nc, "for ") || contains_sub(nc, "for(")
+            || contains_sub(nc, "while")
+            || contains_sub(nc, ".forEach("))
+        && !contains_sub(nc, "of [") {
+        if contains_sub(spec_low, "at most 3")
+            || contains_sub(spec_low, "small input")
+            || contains_sub(spec_low, "tiny input") {
+            // bounded small input: cleared by spec
+        } else if contains_sub(spec_low, "near-linear")
+            || contains_sub(spec_low, "linear required")
+            || contains_sub(spec_low, "scales linearly") {
+            findings.push(finding_ctx("performance",
+                "linear-scan-in-loop",
+                "linear scan inside loop against near-linear spec",
+                "REAL", "confirmed", "spec+dataflow"))
+        } else {
+            findings.push(finding_ctx("performance",
+                "linear-scan-in-loop",
+                "linear scan inside loop (quadratic shape); input sizes unproven",
+                "EDGE", "risky-shape", "shape-only"))
+        }
     }
-    // data: JSON roundtrip dropping fields shape
-    if contains_sub(source, "JSON.stringify({")
-        && contains_sub(source, "JSON.parse") {
+    // nested loops in generic source: second loop at greater
+    // brace depth than first
+    {
+        let loop_positions: Vec<i64> = []
+        for kw in ["for ", "for(", "while ", "while("] {
+            let rest = code.clone()
+            let base: i64 = 0
+            while true {
+                let at = find_sub(rest, kw)
+                if at < 0 { break }
+                loop_positions.push(base + at)
+                let step = at.to_u64() + kw.len()
+                base += step.to_i64()
+                rest = str_slice(rest, step, rest.len())
+            }
+        }
+        if loop_positions.len() >= 2 {
+            // depth at each loop position
+            let depths: Vec<i64> = []
+            for pos in loop_positions {
+                let d: i64 = 0
+                let i: u64 = 0
+                while i < pos.to_u64() && i < code.len() {
+                    if code.byte(i) == 123u8 { d += 1 }
+                    if code.byte(i) == 125u8 { d -= 1 }
+                    i += 1
+                }
+                depths.push(d)
+            }
+            let nested = false
+            for a in 0..depths.len() {
+                for b in 0..depths.len() {
+                    if depths[b] > depths[a] { nested = true }
+                }
+            }
+            // Jerusalem AST nested while is a hypothesis there;
+            // generic source nested loop is a finding
+            let parsed_js = try parse_source(ensure_main(source),
+                false)
+            let is_jerusalem = match parsed_js {
+                .Ok(_) => true,
+                .Err(_) => false,
+            }
+            if nested && !is_jerusalem {
+                if contains_sub(spec_low, "near-linear")
+                    || contains_sub(spec_low, "linear required")
+                    || contains_sub(spec_low, "scales linearly") {
+                    findings.push(finding_ctx("performance",
+                        "nested-loop",
+                        "nested loops against near-linear spec",
+                        "REAL", "confirmed", "spec+dataflow"))
+                } else {
+                    findings.push(finding_ctx("performance",
+                        "nested-loop",
+                        "nested loops (quadratic shape); input sizes unproven",
+                        "EDGE", "risky-shape", "shape-only"))
+                }
+            }
+        }
+    }
+    if contains_sub(nc, "JSON.stringify({")
+        && contains_sub(nc, "JSON.parse") {
         hypotheses.push(finding("data", "partial-serialize",
             "serialize picks subset of fields; roundtrip may drop data",
             "THEORETICAL"))
     }
-    // Jerusalem AST shapes
+    const_prop_hunt(nc, mut findings)
     let parsed = try parse_source(ensure_main(source), false)
     match parsed {
-        .Ok(prog) => ast_hunt(prog, mut findings, mut hypotheses),
+        .Ok(prog) => ast_hunt(prog, spec_text, mut findings,
+            mut hypotheses),
         .Err(_) => {
-            // generic source: type coercion shape '10' + 5
-            if contains_sub(source, "' + ") || contains_sub(source, "\" + ")
-                || contains_sub(source, "+ '") {
+            if contains_sub(nc, "' + ") || contains_sub(nc, "\" + ")
+                || contains_sub(nc, "+ '") {
                 hypotheses.push(finding("type", "string-number-concat",
                     "string + number concatenation shape", "THEORETICAL"))
             }
         }
     }
-    let _ = spec_text
+    let _ = low
 }
-pub fn ast_hunt(prog: Program, mut findings: Vec<JVal>,
+pub fn ast_hunt(prog: Program, spec_text: str, mut findings: Vec<JVal>,
                 mut hypotheses: Vec<JVal>) {
     for f in prog.funcs {
-        ast_walk(f.body.clone(), f.params.clone(), mut findings,
-            mut hypotheses, 0)
+        ast_walk(f.body.clone(), f.params.clone(), spec_text,
+            mut findings, mut hypotheses, 0)
     }
-    ast_walk(prog.main.clone(), [], mut findings, mut hypotheses, 0)
+    ast_walk(prog.main.clone(), [], spec_text, mut findings,
+        mut hypotheses, 0)
 }
-pub fn ast_walk(nodes: Vec<Node>, params: Vec<str>,
+pub fn ast_walk(nodes: Vec<Node>, params: Vec<str>, spec_text: str,
                 mut findings: Vec<JVal>, mut hypotheses: Vec<JVal>,
                 loop_depth: u64) {
+    let spec_low = lower_str(spec_text)
     for n in nodes {
+        if n.kind == "return" {
+            // statements after return in this block are dead;
+            // the return expression itself is still hunted
+            if n.kids.len() > 0 {
+                ast_walk(n.kids.clone(), params.clone(), spec_text,
+                    mut findings, mut hypotheses, loop_depth)
+            }
+            return
+        }
         if n.kind == "bin" && (n.name == "+" || n.name == "-" || n.name == "*"
                 || n.name == "/" || n.name == "%") {
             if n.kids[0].kind == "str" || n.kids[1].kind == "str" {
                 findings.push(finding("type", "string-arithmetic",
-                    "string literal in arithmetic (${n.name}) traps bin_type",
+                    "string literal in arithmetic (${n.name}) traps bin_type when executed",
                     "REAL"))
             }
             if (n.name == "/" || n.name == "%")
                 && n.kids[1].kind == "num" && n.kids[1].num == 0 {
                 findings.push(finding("safety", "div-by-literal-zero",
-                    "division by literal zero traps", "REAL"))
+                    "division by literal zero traps when executed", "REAL"))
             }
         }
-        if n.kind == "push" && contains_str(params, n.name) {
-            findings.push(finding("effect", "push-to-param",
-                "push mutates caller array ${n.name}", "EDGE"))
+        if (n.kind == "push" || n.kind == "setat")
+            && contains_str(params, n.name) {
+            // Mutation context: spec decides. Allowed clears,
+            // pure spec confirms, silent/conflicting spec is
+            // risky-shape only — never a confirmed bug.
+            let allows = spec_allows_mutation(spec_low)
+            let forbids = spec_forbids_mutation(spec_low)
+            if allows && !forbids {
+                // cleared by spec
+            } else if allows && forbids {
+                findings.push(finding_ctx("effect", "push-to-param",
+                    "mutation of caller array ${n.name}; spec mentions both allowed and forbidden mutation, scope unproven",
+                    "EDGE", "risky-shape", "shape-only"))
+            } else if forbids && !allows {
+                findings.push(finding_ctx("effect", "push-to-param",
+                    "mutation of caller array ${n.name} against pure spec",
+                    "REAL", "confirmed", "spec+dataflow"))
+            } else {
+                findings.push(finding_ctx("effect", "push-to-param",
+                    "mutation of caller array ${n.name}; spec does not say whether mutation is allowed",
+                    "EDGE", "risky-shape", "shape-only"))
+            }
         }
         if n.kind == "while" {
+            if n.kids[0].kind == "num" && n.kids[0].num == 0 {
+                continue
+            }
             // nested while = quadratic shape hypothesis
             if loop_depth >= 1 {
-                hypotheses.push(finding("performance", "nested-loop",
-                    "nested while loops (quadratic shape)", "THEORETICAL"))
+                if contains_sub(spec_low, "near-linear")
+                    || contains_sub(spec_low, "linear required") {
+                    findings.push(finding_ctx("performance",
+                        "nested-loop",
+                        "nested while loops against near-linear spec",
+                        "REAL", "confirmed", "spec+dataflow"))
+                } else {
+                    hypotheses.push(finding("performance",
+                        "nested-loop",
+                        "nested while loops (quadratic shape)",
+                        "THEORETICAL"))
+                }
             }
-            ast_walk(n.kids[1].kids.clone(), params.clone(), mut findings,
-                mut hypotheses, loop_depth + 1)
+            ast_walk(n.kids[1].kids.clone(), params.clone(), spec_text,
+                mut findings, mut hypotheses, loop_depth + 1)
             continue
         }
         if n.kind == "if" {
-            ast_walk(n.kids[1].kids.clone(), params.clone(), mut findings,
-                mut hypotheses, loop_depth)
-            ast_walk(n.kids[2].kids.clone(), params.clone(), mut findings,
-                mut hypotheses, loop_depth)
+            // dead branch by literal condition: not hunted
+            if n.kids[0].kind == "num" && n.kids[0].num == 0 {
+                ast_walk(n.kids[2].kids.clone(), params.clone(),
+                    spec_text, mut findings, mut hypotheses,
+                    loop_depth)
+            } else if n.kids[0].kind == "num" {
+                ast_walk(n.kids[1].kids.clone(), params.clone(),
+                    spec_text, mut findings, mut hypotheses,
+                    loop_depth)
+            } else {
+                ast_walk(n.kids[1].kids.clone(), params.clone(),
+                    spec_text, mut findings, mut hypotheses,
+                    loop_depth)
+                ast_walk(n.kids[2].kids.clone(), params.clone(),
+                    spec_text, mut findings, mut hypotheses,
+                    loop_depth)
+            }
             continue
         }
         if n.kids.len() > 0 {
-            ast_walk(n.kids.clone(), params.clone(), mut findings,
-                mut hypotheses, loop_depth)
+            ast_walk(n.kids.clone(), params.clone(), spec_text,
+                mut findings, mut hypotheses, loop_depth)
         }
     }
 }
 pub fn norm_color(v: str) -> str {
     let t = trim_str(v)
+    if t == "rgb(255,255,255)" || t == "rgb(255, 255, 255)"
+        || t == "white" {
+        return "#ffffff"
+    }
+    if t == "rgb(0,0,0)" || t == "rgb(0, 0, 0)" || t == "black" {
+        return "#000000"
+    }
     if t.len() == 4 && t.byte(0) == 35u8 {
         // #rgb -> #rrggbb
         return "#${str_slice(t,1,2)}${str_slice(t,1,2)}${str_slice(t,2,3)}${str_slice(t,2,3)}${str_slice(t,3,4)}${str_slice(t,3,4)}"
@@ -555,93 +2174,150 @@ pub fn style_value_spaced(line: str, prop: str) -> str {
     }
     norm_color(str_slice(rest, 0, stop))
 }
-pub fn html_hunt(html: str, mut findings: Vec<JVal>) {
+pub fn strip_html_comments(s: str) -> str {
+    let out = s.clone()
+    while true {
+        let at = find_sub(out, "<!--")
+        if at < 0 { return out }
+        let rest = str_slice(out, at.to_u64() + 4, out.len())
+        let end = find_sub(rest, "-->")
+        if end < 0 {
+            return str_slice(out, 0, at.to_u64())
+        }
+        out = "${str_slice(out, 0, at.to_u64())} ${str_slice(rest, end.to_u64() + 3, rest.len())}"
+    }
+    out
+}
+pub fn html_hunt(html: str, spec_text: str, mut findings: Vec<JVal>) {
     if trim_str(html) == "" { return }
-    let low = lower_str(html)
-    if contains_sub(low, "<img") && !contains_sub(low, "alt=") {
-        findings.push(finding("ui", "img-no-alt",
-            "img without alt text", "EDGE"))
-    }
-    if contains_sub(low, "<input") && !contains_sub(low, "<label")
-        && !contains_sub(low, "aria-label") {
-        findings.push(finding("ui", "input-no-label",
-            "input without label", "EDGE"))
-    }
-    if (contains_sub(low, "<script>") || contains_sub(low, "<script "))
-        && !contains_sub(low, "<script src") {
-        findings.push(finding("security", "inline-script",
-            "inline script in html", "EDGE"))
-    }
-    let lines = split_lines(low)
-    for line in lines {
-        // invisible text: color == background on same element
-        let segs = split_on(line, 60u8)
-        for seg in segs {
-            let color = style_value_spaced(seg, "color")
-            let bg = style_value_spaced(seg, "background-color")
-            let bg2 = if bg != "" { bg }
-                else { style_value_spaced(seg, "background") }
-            if color != "" && bg2 != "" && color == bg2 {
-                findings.push(finding("ui", "invisible-text-contrast",
-                    "text color equals background ($color)", "REAL"))
+    let low = lower_str(strip_html_comments(html))
+    let spec_low = lower_str(spec_text)
+    // element-scoped: split on '<', each segment is one tag
+    // (attrs may span lines) plus following text
+    let segs = split_on(low, 60u8)
+    let img_n: i64 = 0
+    let input_n: i64 = 0
+    let script_n: i64 = 0
+    let a_n: i64 = 0
+    let div_n: i64 = 0
+    for seg in segs {
+        let gt = find_sub(seg, ">")
+        if gt < 0 { continue }
+        let tag = trim_str(str_slice(seg, 0, gt.to_u64()))
+        let text = trim_str(str_slice(seg, gt.to_u64() + 1,
+            seg.len()))
+        // invisible text: color == background and text present
+        let color = style_value_spaced(tag, "color")
+        let bg = style_value_spaced(tag, "background-color")
+        let bg2 = if bg != "" { bg }
+            else { style_value_spaced(tag, "background") }
+        if color != "" && bg2 != "" && color == bg2 && text != ""
+            && !contains_sub(tag, "aria-hidden") {
+            findings.push(finding("ui", "invisible-text-contrast",
+                "text color equals background ($color)", "REAL"))
+        }
+        if starts_with_at(tag, 0, "img") {
+            img_n += 1
+            if !contains_sub(tag, "alt=")
+                && !contains_sub(tag, "aria-label")
+                && !contains_sub(tag, "role=\"presentation\"")
+                && !contains_sub(tag, "aria-hidden") {
+                findings.push(finding("ui", "img-no-alt",
+                    "img without alt text (img $img_n)", "EDGE"))
             }
         }
-        if contains_sub(line, "<a") && contains_sub(line, "href") {
-            let at = find_sub(line, "href")
-            let rest = trim_str(str_slice(line, at.to_u64() + 4, line.len()))
-            if starts_with_at(rest, 0, "=") {
-                let rest = trim_str(str_slice(rest, 1, rest.len()))
-                if starts_with_at(rest, 0, "\"")
-                    || starts_with_at(rest, 0, "'") {
+        if starts_with_at(tag, 0, "input") {
+            input_n += 1
+            let labelled = contains_sub(tag, "aria-label")
+                || (contains_sub(low, "<label")
+                    && contains_sub(tag, "id=")
+                    && label_for_id(low, tag))
+                || label_wraps_input(low, input_n)
+            if !contains_sub(tag, "hidden")
+                && !labelled {
+                findings.push(finding("ui", "input-no-label",
+                    "input without label (input $input_n)", "EDGE"))
+            }
+        }
+        if starts_with_at(tag, 0, "script") {
+            script_n += 1
+            if !contains_sub(tag, "src=")
+                && !contains_sub(tag, "application/ld+json")
+                && !contains_sub(tag, "application/json")
+                && !contains_sub(tag, "importmap")
+                && !contains_sub(tag, "text/plain")
+                && !contains_sub(tag, "text/html")
+                && !contains_sub(tag, "text/template") {
+                findings.push(finding("security", "inline-script",
+                    "inline script in html (script $script_n)",
+                    "EDGE"))
+            }
+        }
+        if starts_with_at(tag, 0, "a ") || tag == "a" {
+            a_n += 1
+            if contains_sub(tag, "href") {
+                let at = find_sub(tag, "href")
+                let rest = trim_str(str_slice(tag, at.to_u64() + 4,
+                    tag.len()))
+                if starts_with_at(rest, 0, "=") {
                     let rest = trim_str(str_slice(rest, 1, rest.len()))
-                    if starts_with_at(rest, 0, "javascript:") {
+                    let rest = if starts_with_at(rest, 0, "\"")
+                        || starts_with_at(rest, 0, "'") {
+                        trim_str(str_slice(rest, 1, rest.len()))
+                    } else { rest.clone() }
+                    if (starts_with_at(rest, 0, "javascript:")
+                        || starts_with_at(rest, 0, "&#106;avascript:")
+                        || starts_with_at(rest, 0, "&#x6a;avascript:"))
+                        && !contains_sub(spec_low, "bookmarklet") {
                         findings.push(finding("security",
                             "javascript-href",
-                            "javascript: href in html", "REAL"))
+                            "javascript: href in html (link $a_n)",
+                            "REAL"))
                     }
                     if starts_with_at(rest, 0, "#\"")
-                        || starts_with_at(rest, 0, "#'") {
+                        || starts_with_at(rest, 0, "#'")
+                        || rest == "#" {
                         findings.push(finding("ui", "dead-link",
-                            "dead # link", "EDGE"))
+                            "dead # link (link $a_n)", "EDGE"))
                     }
                 }
             }
-            if contains_sub(line, "target=")
-                && contains_sub(line, "_blank")
-                && !contains_sub(line, "noopener") {
+            if contains_sub(tag, "target=")
+                && contains_sub(tag, "_blank")
+                && !contains_sub(tag, "noopener")
+                && !contains_sub(tag, "noreferrer") {
                 findings.push(finding("security",
                     "target-blank-no-noopener",
-                    "target _blank without noopener", "EDGE"))
+                    "target _blank without noopener (link $a_n)",
+                    "EDGE"))
             }
         }
-        if contains_sub(line, "<div") && contains_sub(line, "onclick")
-            && !contains_sub(line, "role=") && !contains_sub(line, "role =") {
-            findings.push(finding("ui", "click-div-no-role",
-                "clickable div without role", "REAL"))
+        if starts_with_at(tag, 0, "div") {
+            div_n += 1
+            if contains_sub(tag, "onclick")
+                && !contains_sub(tag, "role=") {
+                findings.push(finding("ui", "click-div-no-role",
+                    "clickable div without role (div $div_n)",
+                    "REAL"))
+            }
         }
-        if (contains_sub(line, "role=\"button\"")
-                || contains_sub(line, "role='button'")
-                || contains_sub(line, "role = \"button\""))
-            && !contains_sub(line, "tabindex") {
+        if (contains_sub(tag, "role=\"button\"")
+                || contains_sub(tag, "role='button'"))
+            && !contains_sub(tag, "tabindex") {
             findings.push(finding("ui", "role-button-no-keyboard",
                 "role=button without tabindex", "EDGE"))
         }
-        if contains_sub(line, "<button") && contains_sub(line, "</button>")
-            && !contains_sub(line, "aria-label") {
-            let at = find_sub(line, ">")
-            let end = find_sub(line, "</button>")
-            if at >= 0 && end > at + 1 {
-                let inner = trim_str(str_slice(line, at.to_u64() + 1,
-                    end.to_u64()))
-                if inner == "" {
-                    findings.push(finding("ui", "button-no-label",
-                        "button without label", "REAL"))
-                }
-            }
+        if starts_with_at(tag, 0, "button")
+            && !contains_sub(tag, "aria-label")
+            && (text == "" || text == "&nbsp;")
+            && !button_has_img_alt(low, seg) {
+            findings.push(finding("ui", "button-no-label",
+                "button without label", "REAL"))
         }
-        if contains_sub(line, "tabindex") {
-            let at = find_sub(line, "tabindex")
-            let rest = trim_str(str_slice(line, at.to_u64() + 8, line.len()))
+        if contains_sub(tag, "tabindex") {
+            let at = find_sub(tag, "tabindex")
+            let rest = trim_str(str_slice(tag, at.to_u64() + 8,
+                tag.len()))
             if starts_with_at(rest, 0, "=") {
                 let rest = trim_str(str_slice(rest, 1, rest.len()))
                 let rest = if starts_with_at(rest, 0, "\"")
@@ -656,6 +2332,70 @@ pub fn html_hunt(html: str, mut findings: Vec<JVal>) {
             }
         }
     }
+}
+pub fn label_wraps_input(low_html: str, input_n: i64) -> bool {
+    // nth input inside a <label>...</label> span
+    let seen: i64 = 0
+    let rest = low_html.clone()
+    while true {
+        let at = find_sub(rest, "<input")
+        if at < 0 { return false }
+        seen += 1
+        if seen == input_n {
+            let before = str_slice(low_html, 0,
+                low_html.len() - rest.len() + at.to_u64())
+            let last_label = -1
+            let r2 = before.clone()
+            let base: i64 = 0
+            while true {
+                let a2 = find_sub(r2, "<label")
+                if a2 < 0 { break }
+                last_label = base + a2
+                let step = a2.to_u64() + 6
+                base += step.to_i64()
+                r2 = str_slice(r2, step, r2.len())
+            }
+            if last_label < 0 { return false }
+            let between = str_slice(before, last_label.to_u64(),
+                before.len())
+            return !contains_sub(between, "</label>")
+        }
+        rest = str_slice(rest, at.to_u64() + 6, rest.len())
+    }
+    false
+}
+pub fn button_has_img_alt(low_html: str, seg: str) -> bool {
+    // button segment text may contain nested img in later segs;
+    // check the html after this button tag for img alt before
+    // the closing button tag (bounded: whole doc fallback if
+    // an img alt exists inside any button)
+    contains_sub(low_html, "<button")
+        && contains_sub(low_html, "<img")
+        && contains_sub(low_html, "alt=")
+        && find_sub(low_html, "<img") > find_sub(low_html, "<button")
+        && (find_sub(low_html, "</button>") < 0
+            || find_sub(low_html, "<img")
+                < find_sub(low_html, "</button>"))
+}
+pub fn label_for_id(low_html: str, input_tag: str) -> bool {
+    let at = find_sub(input_tag, "id=")
+    if at < 0 { return false }
+    let rest = trim_str(str_slice(input_tag, at.to_u64() + 3,
+        input_tag.len()))
+    let rest = if starts_with_at(rest, 0, "\"")
+        || starts_with_at(rest, 0, "'") {
+        str_slice(rest, 1, rest.len())
+    } else { rest.clone() }
+    let id = ""
+    let i: u64 = 0
+    while i < rest.len() && is_ident_b(rest.byte(i)) {
+        id.push(str_slice(rest, i, i + 1))
+        i += 1
+    }
+    if id == "" { return false }
+    contains_sub(low_html, "for=\"$id\"")
+        || contains_sub(low_html, "for='$id'")
+        || contains_sub(low_html, "for=$id")
 }
 pub fn split_on(s: str, sep: u8) -> Vec<str> {
     let out: Vec<str> = []
@@ -707,24 +2447,48 @@ pub fn claims_hunt(claim: JVal, mut findings: Vec<JVal>) {
         return
     }
     let verdict = upper_str(jas_str(jget(claim.clone(), "verdict")))
-    if verdict == "PASS" {
+    if starts_with_at(verdict, 0, "PASS")
+        || verdict == "SUCCESS" || verdict == "OK"
+        || verdict == "GREEN" {
         let ev = jget(claim.clone(), "evidence")
-        let structured = jis_arr(ev.clone())
-            || (jis_str(jget(claim.clone(), "evidenceKind"))
-                && jas_str(jget(claim.clone(), "evidenceKind")) != "")
+        let ev_kind = lower_str(
+            jas_str(jget(claim.clone(), "evidenceKind")))
+        let structured = (jis_arr(ev.clone())
+            && jas_arr(ev.clone()).len() > 0)
+            || ev_kind == "test" || ev_kind == "proof"
+            || ev_kind == "ci" || ev_kind == "run"
+            || ev_kind == "oracle"
         if !structured {
             findings.push(finding("claims", "pass-prose-evidence",
                 "PASS claim with prose-only evidence", "REAL"))
+        }
+        if jis_arr(ev.clone()) {
+            for item in jas_arr(ev.clone()) {
+                if jis_obj(item.clone())
+                    && jhas(item.clone(), "ok")
+                    && !jas_bool(jget(item.clone(), "ok")) {
+                    findings.push(finding("claims",
+                        "pass-failed-evidence",
+                        "PASS claim evidence item ok=false", "REAL"))
+                }
+            }
         }
         let finder = normalize_identity(jas_str(jget(claim.clone(), "finder")))
         let judge = normalize_identity(jas_str(jget(claim.clone(), "judge")))
         if finder != "" && finder == judge {
             findings.push(finding("claims", "finder-equals-judge",
                 "PASS claim finder == judge", "REAL"))
+        } else if finder == "" || judge == "" {
+            findings.push(finding_ctx("claims",
+                "finder-judge-unproven",
+                "PASS claim finder/judge not both named",
+                "EDGE", "risky-shape", "shape-only"))
         }
     }
     if upper_str(jas_str(jget(claim.clone(), "claimClass"))) == "THEORETICAL"
-        && upper_str(jas_str(jget(claim.clone(), "countedAs"))) == "REAL" {
+        && (upper_str(jas_str(jget(claim.clone(), "countedAs"))) == "REAL"
+            || lower_str(jas_str(jget(claim.clone(), "countedAs")))
+                == "confirmed") {
         findings.push(finding("claims", "theoretical-counted-real",
             "THEORETICAL counted as REAL", "REAL"))
     }
@@ -794,4 +2558,30 @@ test "t_hunt_controls" {
 test "t_hunt_abstain_empty" {
     let r = hunt_all(jobj([]))
     assert jas_str(jget(r, "verdict")) == "UNKNOWN"
+}
+test "t_hunt_flag_honesty" {
+    // tricky-good shapes clear by spec/dataflow context
+    let g1 = hunt_all(parse_json("{\"source\":\"fn f(a, v) { push(a, v); return len(a); } return 0;\",\"specText\":\"f appends v (mutation allowed)\"}") ?? jobj([]))
+    assert jas_arr(jget(g1.clone(), "findings")).len() == 0
+    let g2 = hunt_all(parse_json("{\"source\":\"async function load(id, fetchIt){ const v=await fetchIt(id); return v; }\",\"specText\":\"latest request wins\"}") ?? jobj([]))
+    assert jas_arr(jget(g2.clone(), "findings")).len() == 0
+    let g3 = hunt_all(parse_json("{\"source\":\"function show(el){ el.innerHTML = \\\"<b>static</b>\\\"; }\",\"specText\":\"static trusted markup only\"}") ?? jobj([]))
+    assert jas_arr(jget(g3.clone(), "findings")).len() == 0
+    // bad twins confirm
+    let b1 = hunt_all(parse_json("{\"source\":\"fn f(a, v) { push(a, v); return len(a); } return 0;\",\"specText\":\"f is pure, must not mutate input\"}") ?? jobj([]))
+    assert jas_int(jget(b1.clone(), "confirmedCount")) >= 1
+    let b2 = hunt_all(parse_json("{\"source\":\"let result=null; async function load(id, fetchIt){ const v=await fetchIt(id); result=v; return result; }\",\"specText\":\"latest request wins; stale must not overwrite\"}") ?? jobj([]))
+    assert jas_int(jget(b2.clone(), "confirmedCount")) >= 1
+    let b3 = hunt_all(parse_json("{\"source\":\"function show(el, userInput){ el.innerHTML = userInput; }\",\"specText\":\"plain text\"}") ?? jobj([]))
+    assert jas_int(jget(b3.clone(), "confirmedCount")) >= 1
+    // unknown context: risky-shape, never confirmed
+    let u1 = hunt_all(parse_json("{\"source\":\"fn f(a, v) { push(a, v); return len(a); } return 0;\"}") ?? jobj([]))
+    assert jas_int(jget(u1.clone(), "confirmedCount")) == 0
+    assert jas_int(jget(u1.clone(), "riskyShapeCount")) >= 1
+    let u2 = hunt_all(parse_json("{\"source\":\"function show(el, html){ el.innerHTML = html; }\"}") ?? jobj([]))
+    assert jas_int(jget(u2.clone(), "confirmedCount")) == 0
+    assert jas_int(jget(u2.clone(), "riskyShapeCount")) >= 1
+    let f0 = jas_arr(jget(u2.clone(), "findings"))[0].clone()
+    assert contains_sub(jas_str(jget(f0, "message")),
+        "not a confirmed bug")
 }

@@ -230,7 +230,13 @@ Speed claim: none beyond tasks run.
 Complete = complete against candidate organ inventory (CARD-PURE.md),
 not all of Jerusalem 0.52.0 (JEPA/MCP/ecosystem/packages absent).
 Oracle-as-data for hunt (candidate executed JS closures via node:vm —
-host-only surface). Stateful Plus objects are plain-data state in/out.
+host-only surface). Hunt flag honesty (v1.7.2): every finding carries
+`confirmation` (confirmed | risky-shape | hypothesis), `basis`, and a
+plain `message` — shape-only findings say "risky shape, context
+unproven — not a confirmed bug"; confirmed requires oracle execution
+or spec+dataflow/structural proof in the supplied text, and
+spec-allowed mutation, local-only await, and static-literal innerHTML
+clear by context (CARD-HUNT-CONTEXT.md). Stateful Plus objects are plain-data state in/out.
 Normalize = NFKC compatibility fold for letter/digit forms
 (math alphanumeric, circled, parenthesized, fullwidth, ligatures,
 long-s, super/subscripts, roman numerals) + zero-width strip + case
