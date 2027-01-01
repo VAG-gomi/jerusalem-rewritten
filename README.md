@@ -8,8 +8,8 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** v1.8.1 phase 1 massive cap: `build` accepts 4MiB source / 500k nodes / 16MiB ELF (massive 753KB program builds, ELF runs ~2.3ms to 834807). v1.8.0 adds `build`: standalone Linux x86-64 ELF
-native codegen from Blood (numeric subset, checked traps);
+claimed.** v1.8.2 phase 2 strings/arrays ELF: `build` compiles strings/arrays (tagged 4MiB heap, shared kind inference, traps exit 3). v1.8.1 phase 1 massive cap: `build` accepts 4MiB source / 500k nodes / 16MiB ELF (massive 753KB program builds, ELF runs ~2.3ms to 834807). v1.8.0 adds `build`: standalone Linux x86-64 ELF
+native codegen from Blood (checked traps);
 fib(20) ELF run 0.58ms vs Rust run 1.51ms measured. v1.7.0 adds REPL (`repl` command + `createRepl`,
 REPORT-head submit decided in Blood), the bounded static
 type checker (`types` command + `checkTypes`, oracle-exact,

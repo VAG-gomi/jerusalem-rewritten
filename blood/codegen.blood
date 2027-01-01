@@ -338,6 +338,7 @@ pub fn cg_expr_kind(cg: Cg, fname: str, e: Node) -> str {
         "sget" => "num",
         "seq" => "num",
         "len" => "num",
+        "trap" => "num",
         "var" => cg_var_kind(cg, fname, e.name),
         "get" => cg.elem_kind.clone(),
         "call" => cg_ret_kind(cg, e.name),
@@ -1339,7 +1340,10 @@ pub fn cg_worklist(mut cg: Cg, items: Vec<CgItem>,
     }
 }
 
-pub fn compile_program(prog: Program) -> std.bytes.Bytes fails { Err } {
+// Shared kind inference (phase 2): ELF build reuses the
+// exact Wasm-compile kind tables/guards, so mixed/unknown
+// kinds refuse identically on both compiled routes.
+pub fn cg_infer(prog: Program) -> Cg fails { Err } {
     for fd in prog.funcs {
         if starts_with_at(fd.name, 0, "__") {
             fail .Msg("reserved_fn_name:${fd.name}")
@@ -1526,6 +1530,11 @@ pub fn compile_program(prog: Program) -> std.bytes.Bytes fails { Err } {
         cg_worklist(mut cg, items, dep_start, dep_items,
             n_var, n_ret, false)
     }
+    cg
+}
+pub fn compile_program(prog: Program) -> std.bytes.Bytes fails { Err } {
+    let cg = cg_infer(prog.clone())?
+    let fn_names = cg.fn_names.clone()
     // types: unique arities sorted
     let types: Vec<u64> = []
     for fname in fn_names {

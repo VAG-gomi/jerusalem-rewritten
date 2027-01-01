@@ -5,8 +5,11 @@
 // result printed as decimal + newline. No proof chain and no
 // fuel cap on this route — eval/run remain proof/detention
 // paths; bind token ties the executable to the exact program.
-// Strings/arrays/heap kinds refuse elf_unsupported:<kind>;
-// wasm compile + interpreter still run those programs.
+// Phase 2: strings/arrays on a 4MiB bump heap (second RW
+// PT_LOAD BSS at 0x4000000), tagged like Wasm codegen
+// (array tag 1 len/cap/elems+24, string tag 2 len/bytes+16).
+// Shared cg_infer kind tables: mixed/unknown kind refuses
+// type:<what>_on_<kind>, never pointer arithmetic.
 namespace jerusalem
 
 pub struct ElfFix { pos: u64, label: u64 }
@@ -29,14 +32,17 @@ pub struct Elf {
     local_map: CgMap,
     defined_map: CgMap,
     defined_log: Vec<str>,
+    cg: Cg,
+    fname: str,
 }
-pub fn elf_new(code: std.bytes.Bytes, prog: Program) -> Elf {
+pub fn elf_new(code: std.bytes.Bytes, prog: Program,
+               cg: Cg) -> Elf {
     Elf {
         code: code.clone(), fixes: [], fixes_len: 0, labels: [],
         next_label: 0,
         prog: prog.clone(), locals: [], fn_map: cg_map_new(),
         local_map: cg_map_new(), defined_map: cg_map_new(),
-        defined_log: [],
+        defined_log: [], cg: cg.clone(), fname: "__main",
     }
 }
 pub fn elf_b(mut e: Elf, b: u64) { e.code.push_byte(b.to_u8()) }
@@ -142,7 +148,8 @@ pub fn elf_defined_rollback(mut e: Elf, saved: u64) {
 pub fn elf_collect(mut e: Elf, mut names: Vec<str>,
                    body: Vec<Node>) {
     for s in body {
-        if s.kind == "let" || s.kind == "set" {
+        if s.kind == "let" || s.kind == "set"
+            || s.kind == "letarr" {
             if !cg_map_has(e.local_map, s.name) {
                 cg_map_put(mut e.local_map, s.name.clone(),
                     names.len())
@@ -209,6 +216,58 @@ pub fn elf_reachable(e: Elf, main: Vec<Node>) -> Vec<bool> {
     }
     reach
 }
+
+pub fn elf_guard(e: Elf, n: Node, want: str,
+                 what: str) fails { Err } {
+    if n.kind == "var" && !elf_is_defined(e, n.name) {
+        fail .Msg("elf_unbound_or_undefined:${n.name}")
+    }
+    if n.kind == "call" && elf_fn_index(e, n.name) < 0 {
+        fail .Msg("unknown_fn:${n.name}")
+    }
+    let k = cg_expr_kind(e.cg, e.fname, n)
+    if k != want {
+        let shown = if k == "" { "unknown" } else { k }
+        fail .Msg("type:${what}_on_$shown")
+    }
+}
+pub fn elf_guard_array(e: Elf, name: str,
+                       what: str) fails { Err } {
+    let k = cg_var_kind(e.cg, e.fname, name)
+    if k != "array" {
+        let shown = if k == "" { "unknown" } else { k }
+        fail .Msg("type:${what}_on_$shown")
+    }
+    if !elf_is_defined(e, name) {
+        fail .Msg("elf_unbound_or_undefined:$name")
+    }
+}
+// rax = heap ptr; null or wrong tag traps (defined-flag
+// parity: branch-not-taken slots are zero-initialized).
+pub fn elf_check_tag(mut e: Elf, trap: u64, tag: u64) {
+    elf_bs(mut e, [72, 133, 192])
+    elf_jcc(mut e, 132, trap)
+    elf_bs(mut e, [72, 131, 56, tag])
+    elf_jcc(mut e, 133, trap)
+}
+// rcx = aligned size -> rax = ptr; clobbers rcx, rdx.
+// Heap ptr cell at 0x4000000, bump from +16, 4MiB budget.
+pub fn elf_alloc(mut e: Elf, trap: u64) {
+    elf_bs(mut e, [72, 139, 4, 37, 0, 0, 0, 4])
+    elf_bs(mut e, [72, 141, 20, 8])
+    elf_bs(mut e, [72, 129, 250, 16, 0, 64, 4])
+    elf_jcc(mut e, 135, trap)
+    elf_bs(mut e, [72, 137, 20, 37, 0, 0, 0, 4])
+}
+pub fn elf_load_var(mut e: Elf, name: str) fails { Err } {
+    if starts_with_at(name, 0, "__") {
+        fail .Msg("reserved_name:$name")
+    }
+    if !elf_is_defined(e, name) {
+        fail .Msg("elf_unbound_or_undefined:$name")
+    }
+    elf_mem(mut e, 139, 0, elf_slot(e, name))
+}
 pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
                 fn_labels: Vec<u64>) fails { Err } {
     match n.kind {
@@ -234,6 +293,8 @@ pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
             elf_mem(mut e, 139, 0, elf_slot(e, n.name))
         }
         "bin" => {
+            elf_guard(e, n.kids[0], "num", "bin")?
+            elf_guard(e, n.kids[1], "num", "bin")?
             elf_expr(mut e, n.kids[0], trap, fn_labels)?
             elf_b(mut e, 80)
             elf_expr(mut e, n.kids[1], trap, fn_labels)?
@@ -295,6 +356,153 @@ pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
             }
             elf_call_label(mut e, fn_labels[fi.to_u64()])
             elf_bs(mut e, [73, 255, 204])
+        }
+
+        "str" => {
+            let len = n.sval.len()
+            if len > 262144 {
+                fail .Msg("str_capacity:$len")
+            }
+            let alloc = 16 + ((len + 7) / 8) * 8
+            elf_b(mut e, 185)
+            elf_u32(mut e, alloc.to_i64())
+            elf_alloc(mut e, trap)
+            elf_bs(mut e, [72, 199, 0, 2, 0, 0, 0])
+            elf_bs(mut e, [72, 199, 64, 8])
+            elf_u32(mut e, len.to_i64())
+            let o: u64 = 0
+            while o < len {
+                let lower: i64 = 0
+                for j in 0..7 {
+                    if o + j < len {
+                        lower += n.sval.byte(o + j).to_i64()
+                            << (8 * j.to_i64())
+                    }
+                }
+                let top: i64 = 0
+                if o + 7 < len {
+                    top = n.sval.byte(o + 7).to_i64()
+                }
+                let packed = if top < 128 {
+                    lower + (top << 56)
+                } else {
+                    -1 - ((255 - top) << 56)
+                        - (72057594037927935 - lower)
+                }
+                elf_bs(mut e, [72, 185])
+                elf_u64(mut e, packed)
+                let d = 16 + o
+                if d <= 127 {
+                    elf_bs(mut e, [72, 137, 72, d])
+                } else {
+                    elf_bs(mut e, [72, 137, 136])
+                    elf_u32(mut e, d.to_i64())
+                }
+                o += 8
+            }
+        }
+        "slen" => {
+            elf_guard(e, n.kids[0], "string", "slen")?
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [72, 139, 64, 8])
+        }
+        "sget" => {
+            elf_guard(e, n.kids[0], "string", "sget")?
+            elf_guard(e, n.kids[1], "num", "index")?
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
+            elf_b(mut e, 80)
+            elf_expr(mut e, n.kids[1], trap, fn_labels)?
+            elf_bs(mut e, [72, 137, 193, 88])
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [72, 131, 249, 0])
+            elf_jcc(mut e, 140, trap)
+            elf_bs(mut e, [72, 59, 72, 8])
+            elf_jcc(mut e, 131, trap)
+            elf_bs(mut e, [15, 182, 68, 8, 16])
+        }
+        "scat" => {
+            elf_guard(e, n.kids[0], "string", "scat")?
+            elf_guard(e, n.kids[1], "string", "scat")?
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
+            elf_b(mut e, 80)
+            elf_expr(mut e, n.kids[1], trap, fn_labels)?
+            elf_b(mut e, 80)
+            // [rsp]=b [rsp+8]=a; r8=lenA r9=lenB
+            elf_bs(mut e, [72, 139, 68, 36, 8])
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [76, 139, 64, 8])
+            elf_bs(mut e, [72, 139, 4, 36])
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [76, 139, 72, 8])
+            elf_bs(mut e, [75, 141, 12, 8])
+            elf_bs(mut e, [72, 129, 249, 0, 0, 4, 0])
+            elf_jcc(mut e, 135, trap)
+            elf_bs(mut e, [72, 141, 73, 23, 72, 131, 225, 248])
+            elf_alloc(mut e, trap)
+            elf_b(mut e, 80)
+            // [rsp]=base [rsp+8]=b [rsp+16]=a
+            elf_bs(mut e, [72, 199, 0, 2, 0, 0, 0])
+            elf_bs(mut e, [75, 141, 12, 8, 72, 137, 72, 8])
+            elf_bs(mut e, [72, 139, 116, 36, 16, 72, 131, 198, 16])
+            elf_bs(mut e, [72, 139, 60, 36, 72, 131, 199, 16])
+            elf_bs(mut e, [76, 137, 193, 243, 164])
+            elf_bs(mut e, [72, 139, 116, 36, 8, 72, 131, 198, 16])
+            elf_bs(mut e, [72, 139, 60, 36, 74, 141, 124, 7, 16])
+            elf_bs(mut e, [76, 137, 201, 243, 164])
+            elf_bs(mut e, [88, 72, 131, 196, 16])
+        }
+        "seq" => {
+            elf_guard(e, n.kids[0], "string", "seq")?
+            elf_guard(e, n.kids[1], "string", "seq")?
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
+            elf_b(mut e, 80)
+            elf_expr(mut e, n.kids[1], trap, fn_labels)?
+            elf_b(mut e, 80)
+            elf_bs(mut e, [72, 139, 68, 36, 8])
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [76, 139, 64, 8])
+            elf_bs(mut e, [72, 139, 4, 36])
+            elf_check_tag(mut e, trap, 2)
+            elf_bs(mut e, [76, 139, 72, 8])
+            elf_bs(mut e, [77, 57, 200])
+            let noteq = elf_label(mut e)
+            let equal = elf_label(mut e)
+            let done = elf_label(mut e)
+            elf_jcc(mut e, 133, noteq)
+            elf_bs(mut e, [72, 139, 116, 36, 8, 72, 131, 198, 16])
+            elf_bs(mut e, [72, 139, 60, 36, 72, 131, 199, 16])
+            elf_bs(mut e, [76, 137, 193, 72, 131, 196, 16])
+            elf_bs(mut e, [72, 133, 201])
+            elf_jcc(mut e, 132, equal)
+            elf_bs(mut e, [243, 166, 15, 148, 192, 15, 182, 192])
+            elf_jmp(mut e, done)
+            elf_mark(mut e, noteq)
+            elf_bs(mut e, [72, 131, 196, 16, 49, 192])
+            elf_jmp(mut e, done)
+            elf_mark(mut e, equal)
+            elf_bs(mut e, [184, 1, 0, 0, 0])
+            elf_mark(mut e, done)
+        }
+        "len" => {
+            elf_guard_array(e, n.name, "len")?
+            elf_load_var(mut e, n.name)?
+            elf_check_tag(mut e, trap, 1)
+            elf_bs(mut e, [72, 139, 64, 8])
+        }
+        "get" => {
+            elf_guard_array(e, n.name, "get")?
+            elf_guard(e, n.kids[0], "num", "index")?
+            elf_load_var(mut e, n.name)?
+            elf_b(mut e, 80)
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
+            elf_bs(mut e, [72, 137, 193, 88])
+            elf_check_tag(mut e, trap, 1)
+            elf_bs(mut e, [72, 131, 249, 0])
+            elf_jcc(mut e, 140, trap)
+            elf_bs(mut e, [72, 59, 72, 8])
+            elf_jcc(mut e, 131, trap)
+            elf_bs(mut e, [72, 139, 68, 200, 24])
         }
         "trap" => elf_jmp(mut e, trap),
         _ => fail .Msg("elf_unsupported:${n.kind}"),
@@ -367,6 +575,9 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                 elf_define(mut e, s.name)
             }
             "return" => {
+                if e.fname == "__main" {
+                    elf_guard(e, s.kids[0], "num", "return")?
+                }
                 elf_expr(mut e, s.kids[0], trap,
                     fn_labels)?
                 elf_bs(mut e, [201, 195])
@@ -376,6 +587,7 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                     fn_labels)?
             }
             "if" => {
+                elf_guard(e, s.kids[0], "num", "cond")?
                 elf_expr(mut e, s.kids[0], trap,
                     fn_labels)?
                 elf_bs(mut e, [72, 133, 192])
@@ -397,6 +609,7 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                 let start = elf_label(mut e)
                 let end = elf_label(mut e)
                 elf_mark(mut e, start)
+                elf_guard(e, s.kids[0], "num", "cond")?
                 elf_expr(mut e, s.kids[0], trap,
                     fn_labels)?
                 elf_bs(mut e, [72, 133, 192])
@@ -408,16 +621,67 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                 elf_jmp(mut e, start)
                 elf_mark(mut e, end)
             }
+
+            "letarr" => {
+                if starts_with_at(s.name, 0, "__") {
+                    fail .Msg("reserved_name:${s.name}")
+                }
+                if s.num < 0 || s.num > 400000 {
+                    fail .Msg("array_cap_out_of_range:${s.num}")
+                }
+                elf_b(mut e, 185)
+                elf_u32(mut e, 24 + s.num * 8)
+                elf_alloc(mut e, trap)
+                elf_bs(mut e, [72, 199, 0, 1, 0, 0, 0])
+                elf_bs(mut e, [72, 199, 64, 8, 0, 0, 0, 0])
+                elf_bs(mut e, [72, 199, 64, 16])
+                elf_u32(mut e, s.num)
+                elf_mem(mut e, 137, 0, elf_slot(e, s.name))
+                elf_define(mut e, s.name)
+            }
+            "push" => {
+                elf_guard_array(e, s.name, "push")?
+                elf_load_var(mut e, s.name)?
+                elf_b(mut e, 80)
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
+                elf_bs(mut e, [72, 137, 193, 88])
+                elf_check_tag(mut e, trap, 1)
+                elf_bs(mut e, [72, 139, 80, 8])
+                elf_bs(mut e, [72, 59, 80, 16])
+                elf_jcc(mut e, 131, trap)
+                elf_bs(mut e, [72, 137, 76, 208, 24])
+                elf_bs(mut e, [72, 131, 194, 1, 72, 137, 80, 8])
+            }
+            "setat" => {
+                elf_guard_array(e, s.name, "setat")?
+                elf_guard(e, s.kids[0], "num", "index")?
+                elf_load_var(mut e, s.name)?
+                elf_b(mut e, 80)
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
+                elf_b(mut e, 80)
+                elf_expr(mut e, s.kids[1], trap,
+                    fn_labels)?
+                elf_bs(mut e, [72, 137, 193, 90, 88])
+                elf_check_tag(mut e, trap, 1)
+                elf_bs(mut e, [72, 131, 250, 0])
+                elf_jcc(mut e, 140, trap)
+                elf_bs(mut e, [72, 59, 80, 8])
+                elf_jcc(mut e, 131, trap)
+                elf_bs(mut e, [72, 137, 76, 208, 24])
+            }
             _ => fail .Msg("elf_unsupported:${s.kind}"),
         }
     }
 }
-pub fn elf_function(mut e: Elf, params: Vec<str>,
+pub fn elf_function(mut e: Elf, fname: str, params: Vec<str>,
                     body: Vec<Node>, trap: u64,
                     fn_labels: Vec<u64>) fails { Err } {
     if params.len() > 6 {
         fail .Msg("elf_unsupported:arity_over_6")
     }
+    e.fname = fname.clone()
     let names: Vec<str> = []
     e.local_map = cg_map_new()
     for p in params {
@@ -468,7 +732,9 @@ pub fn elf_function(mut e: Elf, params: Vec<str>,
     elf_bs(mut e, [49, 192, 201, 195])
 }
 pub fn elf_start(mut e: Elf, main_label: u64, trap: u64) {
-    // _start: r12 = depth 0; call main; print rax decimal
+    // _start: heap ptr = heap base + 16; r12 = depth 0
+    elf_bs(mut e, [72, 199, 4, 37, 0, 0, 0, 4,
+        16, 0, 0, 4])
     elf_bs(mut e, [77, 49, 228])
     elf_call_label(mut e, main_label)
     elf_bs(mut e, [72, 131, 236, 32])
@@ -509,7 +775,8 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
             fail .Msg("reserved_fn_name:${f.name}")
         }
     }
-    let e = elf_new(std.bytes.Bytes.new(), prog.clone())
+    let cg = cg_infer(prog.clone())?
+    let e = elf_new(std.bytes.Bytes.new(), prog.clone(), cg)
     for i in 0..prog.funcs.len() {
         cg_map_put(mut e.fn_map, prog.funcs[i].name.clone(), i)
     }
@@ -519,13 +786,14 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     for _f in prog.funcs { fn_labels.push(elf_label(mut e)) }
     elf_start(mut e, main_label, trap)
     elf_mark(mut e, main_label)
-    elf_function(mut e, [], prog.main, trap,
+    elf_function(mut e, "__main", [], prog.main, trap,
         fn_labels)?
     let reach = elf_reachable(e, prog.main)
     for i in 0..prog.funcs.len() {
         if !reach[i] { continue }
         elf_mark(mut e, fn_labels[i])
-        elf_function(mut e, prog.funcs[i].params,
+        elf_function(mut e, prog.funcs[i].name.clone(),
+            prog.funcs[i].params,
             prog.funcs[i].body, trap, fn_labels)?
     }
     if e.code.len() > 16777216 {
@@ -561,19 +829,21 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
             i += 1
         }
     }
-    // ELF64 header + one PT_LOAD (R+X) at 0x400000
-    let total = 120 + patched.len()
+    // ELF64 header + PT_LOAD R+X at 0x400000 + PT_LOAD RW
+    // heap BSS at 0x4000000 (4MiB + ptr cell). File padded
+    // to page boundary so heap offset is congruent.
+    let total = ((176 + patched.len() + 4095) / 4096) * 4096
     let out = std.bytes.Bytes.new()
-    let h = elf_new(out, prog.clone())
+    let h = elf_new(out, prog.clone(), e.cg)
     elf_bs(mut h, [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0,
         0, 0, 0, 0])
     elf_bs(mut h, [2, 0, 62, 0])
     elf_u32(mut h, 1)
-    elf_u64(mut h, 4194304 + 120)
+    elf_u64(mut h, 4194304 + 176)
     elf_u64(mut h, 64)
     elf_u64(mut h, 0)
     elf_u32(mut h, 0)
-    elf_bs(mut h, [64, 0, 56, 0, 1, 0, 64, 0, 0, 0, 0, 0])
+    elf_bs(mut h, [64, 0, 56, 0, 2, 0, 64, 0, 0, 0, 0, 0])
     elf_u32(mut h, 1)
     elf_u32(mut h, 5)
     elf_u64(mut h, 0)
@@ -582,8 +852,17 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     elf_u64(mut h, total.to_i64())
     elf_u64(mut h, total.to_i64())
     elf_u64(mut h, 4096)
+    elf_u32(mut h, 1)
+    elf_u32(mut h, 6)
+    elf_u64(mut h, total.to_i64())
+    elf_u64(mut h, 67108864)
+    elf_u64(mut h, 67108864)
+    elf_u64(mut h, 0)
+    elf_u64(mut h, 4194320)
+    elf_u64(mut h, 4096)
     out = h.code
     cg_push_all(mut out, patched)
+    while out.len() < total { out.push_byte(0u8) }
     out
 }
 pub fn build_cmd(arg: JVal) -> JVal {
@@ -636,11 +915,17 @@ test "t_elf_magic" {
     let view = bytes.view_of()
     assert view[0] == 127u8 && view[1] == 69u8
 }
-test "t_elf_refuses_string" {
-    let prog = parse_source("let s = \"x\"; return slen(s);", false)?
+test "t_elf_string_array_builds" {
+    let prog = parse_source(
+        "array a(2); push(a, \"hi\"); return slen(a[0]);",
+        false)?
+    let bytes = build_elf(prog)?
+    assert bytes.len() > 176
+}
+test "t_elf_mixed_kind_refused" {
+    let prog = parse_source(
+        "let x = 1; if (x) { x = \"a\"; } return x + 1;",
+        false)?
     let r = try build_elf(prog)
-    match r {
-        .Ok(_) => assert false,
-        .Err(_) => assert true,
-    }
+    assert r.is_err()
 }

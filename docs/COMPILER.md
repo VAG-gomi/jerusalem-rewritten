@@ -107,8 +107,10 @@ exact vs the interpreter, mixed elements still refuse.
 ## Native ELF route (v1.8.0)
 `build` payload {source, stdlib} -> {ok, format:
 "elf-x86_64-linux", bind, byteLength, sha256, elfBase64}.
-Numeric compute subset only; strings/arrays refuse
-`elf_unsupported:<kind>`. Checked i64 traps exit 3 with
+Numeric + strings/arrays (phase 2): tagged heap objects
+(array tag 1, string tag 2) on a 4MiB bump heap in a
+second RW segment; mixed/unknown kind refuses
+`type:<what>_on_<kind>` via shared `cg_infer`. Checked i64 traps exit 3 with
 "trap" on stderr; recursion cap 500; arity <= 6;
 defined-before-use over-refusal; v1.8.1 phase 1 massive cap: build route source cap 4MiB, parser nodes 500k, code cap 16MiB (eval/compile keep oracle caps). No proof
 chain/fuel — same compiled-route bounds as wasm. Decode

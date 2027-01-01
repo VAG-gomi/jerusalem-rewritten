@@ -1,3 +1,29 @@
+# STATUS — v1.8.2 phase 2 strings/arrays ELF (2027-01-01)
+Owner phases one by one; phase 2 strings/arrays in ELF
+build route. Heap mirrors Wasm codegen: array tag 1
+(len/cap/elems+24), string tag 2 (len/bytes+16), 4MiB
+bump heap in second RW PT_LOAD BSS at 0x4000000, heap
+exhaustion traps exit 3. Shared cg_infer kind inference
+extracted from compile_program: mixed/unknown kind
+refuses type:<what>_on_<kind> on both compiled routes,
+never pointer arithmetic. Emission: string literals,
+slen/sget/scat/seq, letarr/push/setat/len/get with
+null+tag+bounds+capacity checks; caps string/scat
+262144, array 400000. Differential vs interpreter incl
+array-of-strings, string/array fn params+returns, stdlib
+array fns, OOB/capacity/heap traps, mixed refusal
+(test/elf.test.mjs). Bounds: ELF Linux x86-64 only, no
+proof/fuel compiled route, defined-before-use
+over-refusal, arity<=6, single global element kind
+(codegen parity: inner-element read/mutate of nested
+arrays over-refuses; no-push elem=num fiat over-refuses
+slen(a[0]) shapes; fallthrough string return traps
+null-tag exit 3, fail-closed); refuter PASS BOUNDED
+(controls pass, ~620 probes incl 300 fuzz, 0 REAL,
+EDGE over-refusals named); outside/production/world UNKNOWN; eye
+UNJUDGED; npm owner publish after Latest. Phase 3
+Windows ELF next. Evidence: Blood 84/84, node 271/271, embedded drift ok, wasm 2315681 bytes sha256 f249c5a9f849ec7400b331701f2e99ef4598bb869a6aba3109869020fb755843.
+---
 # STATUS — v1.8.1 phase 1 massive cap ELF (2027-01-01)
 Owner phases one by one; phase 1 massive cap only.
 Diagnosis: massive compute source (753,026 bytes, 19,913
