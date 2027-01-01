@@ -79,3 +79,18 @@ echo '{"source":"return 6*7;"}' | node host/cli.mjs eval
 node host/cli.mjs program examples/stdlib.jerusalem
 node host/cli.mjs controls
 ```
+
+## REPL, types, hosting (v1.7.0)
+
+- `repl` — stdin lines in, one JSON object per line out
+  (`{"waiting":true}` until a real REPORT head submits, then
+  the run result; demo tools). See [REPL.md](REPL.md).
+- `types <file.jerusalem>` — bounded static type checker,
+  oracle `checkTypes` shape; exit 1 when errors. Raw program
+  text from file or stdin. See [TYPES.md](TYPES.md).
+- `serve [port]` — static playground hosting (allowlist:
+  page + protocol module + wasm). `registry-serve <dir>
+  [port]` — GET-only signed-package registry hosting. Both
+  bind 127.0.0.1 unless `JERUSALEM_HOST` is set; Node-host
+  surface, not in the native binary. See
+  [HOSTING.md](HOSTING.md).

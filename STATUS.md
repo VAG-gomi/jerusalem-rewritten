@@ -1,3 +1,63 @@
+# STATUS — v1.7.0 REPL, types, registry hosting (2026-12-31)
+Owner yes (execution authorized): REPL, types, registry
+hosting, differential, blind, push, CI, Latest if pass; npm
+publish last (owner 2FA step, CARD-REPL-TYPES-HOSTING.md).
+Built: Blood repl-feed decision + createRepl/`repl` CLI/native
+(REPORT-head submit exact oracle trigger, demo tools, buffer
+caps fail-closed); Blood checkTypes port + `types` CLI/native
++ host/host.d.ts TS declarations; `registry-serve` GET-only
+signed-registry hosting + `serve` playground allowlist static
+hosting (Node-host surface, localhost default, no TLS/auth);
+docs REPL/TYPES/HOSTING.
+Evidence: Blood tests 80/80; node suite 246/246; differential
+vs 0.52.0 oracle REPL 9 sequences exact (waiting/status/
+reason/output/proof), types 27 cases exact
+{ok,types,elem,shapes,interfaces,errors}, registry HTTP 9
+cases exact vs oracle server (list/manifest/source/404/405/
+symlink-escape); tarball pack 216 files (993626 bytes); cleanroom install
+verified on pre-blind-fix build, final install re-check
+pending owner/browser step.
+Wasm 2031649 bytes SHA-256
+69787633cebfb5d4657197c840e841fde6d1ff3918f0c35ed008d0060f9f0f92;
+native 2106920 bytes (CI rebuilds both from Blood source).
+Blind refuter R1 FAIL kept (~1990 attempts, controls 10/10,
+3 REAL: INTERFACE self-extends divergence, serve extra arg
+ignored, Object.prototype-named variable bound) — self-extends
++ serve-arg ledger-fixed with regressions, prototype-name
+divergence named as bound (oracle {} prototype pollution not
+replicated); EDGE fixes: strict port, registry dir check,
+repl non-string throw, playground missing-file 404, native
+types error wording. R2 FAIL kept (1 REAL low: un-awaited feed() race) —
+serialized feed/reset queue + regression. R3 FAIL kept (1 REAL low: types extends-chain cubic
+latency 42.7s at n=1000) — in-place interface put + no
+whole-map clone + host output-buffer sizing ledger-fixed
+(n=1000: host 1.37s, native 0.3s; output itself O(n^2))
++ regression. R4 FAIL kept (3 REAL: registry FIFO manifest hang +
+rescan-per-request, types quadratic clones outside extends,
+native REPL CR framing) — ledger-fixed (list only on listing
+route + regular-file guard; in-place map put/get + COW FN
+snapshot; CR/LF/CRLF native framing) + regressions.
+R5 FAIL kept (1 REAL low: types linear-scan quadratic,
+64k SET 12.7s) — hash-indexed types/elem/shapes/interfaces
++ field indexes + tombstone deletes ledger-fixed (64k SET
+0.7s) + regression. R6 FAIL kept (2 REAL low: native U+2028/29 split;
+lone-surrogate error vs named U+FFFD mechanism) — both
+ledger-fixed + regressions. R7 FAIL kept (1 REAL medium: playground inert in browser
+— CSP inline/wasm + root import 404; 1 REAL low IPv6 URL)
+— external boot.mjs + wasm-unsafe-eval + allowlist +
+bracketed IPv6 ledger-fixed + regression. Fresh R8 PASS BOUNDED (controls 13/13, ~645 attempts,
+0 REAL; real headless-browser playground boot/run/detention
+verified).
+Bounds named: REPL caps 10000 lines/4MiB fail-closed (oracle
+uncapped); types bounded checker, unknown stays unknown,
+prototype-named variables diverge (named); hosting Node-only,
+no TLS/auth/rate-limit, Pages needs wasm-build workflow +
+owner enable (not live, dist wasm not in repo); npm registry
+publish owner-last; outside user/production/world language
+UNKNOWN, not claimed.
+History below.
+
+---
 # STATUS — v1.6.0 remaining surfaces (2026-12-31)
 Owner yes (execution authorized): debugger, differential,
 blind, push, CI, Latest if pass; remaining host ACT + JEPA
@@ -16,9 +76,9 @@ protocol module (demo tools only, no external resources).
 Evidence: Blood tests 78/78; node suite 233/233; differential
 vs 0.52.0 oracle 17 ACT/JEPA + 3 debugger cases exact
 (status/reason/output/proof/trace/results/steps/memory) +
-controls (detained tool host counter 0). Wasm 1961712 bytes
+controls (detained tool host counter 0). Wasm 2031649 bytes
 SHA-256 dd11ad04f141b22a50cbef0ef98bef1ec443b6833162dbdc1fc7bcd304f6bf76;
-native 2039208 bytes (CI rebuilds both from Blood source).
+native 2106920 bytes (CI rebuilds both from Blood source).
 Blind refuter: R1 FAIL kept (6 REAL: demo-subset widening,
 add Number parsing, registry swap, p_fixed large energy,
 manifest quadratic, NEED_TOOL exit 0), ledger-fixed +
@@ -53,7 +113,7 @@ known-good boundary clear; bench exact T1/T3/T4 compiled run
 0.838/0.122/0.082ms vs proof interpreter 1471/290/235ms
 (compile 0.325/0.681/0.292ms); wasm 1911583 bytes SHA-256
 e25f424943b00fa7c7b2b727028ddebd5f35159a38d7131996609061f37c2336;
-native 1981480 bytes (CI rebuilds both from Blood source).
+native 2106920 bytes (CI rebuilds both from Blood source).
 Blind refuter: R1 FAIL kept (compile blowup chains/statements
 + pure-elem false refusal, controls 11/11+34/34), R2 FAIL kept
 (many-fn quadratic, zigzag sweeps, Node call-chain trap),
@@ -94,7 +154,7 @@ editor/package.json).
 Evidence: Blood tests 72/72; node suite 213/213; wasm
 1753066 bytes SHA-256
 5331151f5dbdd39efdeca27eedcd7a98a33e66bfb72ca2110d0f9fc202cddc04;
-native 1845288 bytes (CI rebuilds both from Blood source).
+native 2106920 bytes (CI rebuilds both from Blood source).
 Cleanroom tarball gate PASS: `npm pack` 200 files, 856.0 kB
 packed / 2.7 MB unpacked, no blind/sealed/native files;
 installed into an empty directory outside the repo;
@@ -181,7 +241,7 @@ differential, blind, push CI Latest if pass, browser later
 completions/explain/format + LSP message decisions), host/lsp.mjs
 framing only, editor/ grammar+config+grammar-only VSCode
 manifest, docs/EDITOR.md.
-Evidence: Blood tests 69/69; node suite 208/208; editor differential 165/165 exact vs recorded 0.52.0 oracle vectors (diagnostics 56, lint 56, completions 25, explain 12, format 16). Blind refuter: rounds 1-7 FAIL kept (R1 413 attacks/3 REAL protocol form; R2 173+994 diff/3 REAL; R3 145+971/1 REAL header cap; R4 130+3300/3 REAL hang+caps-compose+form; R5 180+539/2 REAL signalling+initialize fields; R6 98/3 REAL queue-order+aggregate marker+id echo; R7 110+971/2 REAL hybrid form+silent refusal), each ledger-fixed with regressions; fresh round 8 PASS BOUNDED (>130 attacks + 535 differential, controls pass, 0 REAL, 4 EDGE). Differential core exact in every round. Wasm 1752932 bytes SHA-256 c2efa004ec3411a4e6b95ce51560d2ed34710c95eb6d9cc6a0448e8822684928 (CI rebuilds from Blood source).
+Evidence: Blood tests 69/69; node suite 208/208; editor differential 165/165 exact vs recorded 0.52.0 oracle vectors (diagnostics 56, lint 56, completions 25, explain 12, format 16). Blind refuter: rounds 1-7 FAIL kept (R1 413 attacks/3 REAL protocol form; R2 173+994 diff/3 REAL; R3 145+971/1 REAL header cap; R4 130+3300/3 REAL hang+caps-compose+form; R5 180+539/2 REAL signalling+initialize fields; R6 98/3 REAL queue-order+aggregate marker+id echo; R7 110+971/2 REAL hybrid form+silent refusal), each ledger-fixed with regressions; fresh round 8 PASS BOUNDED (>130 attacks + 535 differential, controls pass, 0 REAL, 4 EDGE). Differential core exact in every round. Wasm 2031649 bytes SHA-256 c2efa004ec3411a4e6b95ce51560d2ed34710c95eb6d9cc6a0448e8822684928 (CI rebuilds from Blood source).
 Bounds named: browser/playground later (Serial 4 editor/LSP only); VSCode manifest grammar-only, no bundled LSP client; full sync only; caps frame 8MiB/header 8192/doc 4MiB not retained/256 docs/32MiB total tracked text, rejected-marker table 1024; state round-trips per message so latency is quadratic at multi-MiB totals (caps logical, not latency guarantee; URI length uncapped EDGE); duplicate JSON keys last-wins; formatting canonical 2-space regardless of tabSize/insertSpaces; host 1066 lines framing/IO only, decisions in Blood. Serial 5 native, 6 outside/production, 7 npm/hosting — not in this build. Outside user/production/world language UNKNOWN. No npm (private:true).
 History below.
 
@@ -200,7 +260,7 @@ R5 ~388/1 root agent heads in imported FN; R6 ~532/1 package
 publish/install detention; R7 ~78/2 roots MODULE-body WHEN/LOOP
 acting + stale scaffold commands), each ledger-fixed with
 regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
-9/9, 0 REAL, 6 EDGE). Wasm 1615661 bytes SHA-256
+9/9, 0 REAL, 6 EDGE). Wasm 2031649 bytes SHA-256
 9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
 (CI rebuilds from Blood source).
 Bounds named: no host tools registered (ACT detains

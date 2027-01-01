@@ -16,7 +16,8 @@ pub fn cli_commands() -> Vec<str> {
         "agent-narrate", "agent-format", "jepa", "ml", "pkg",
         "registry", "ecosystem", "mcp-server", "program", "lsp",
         "lsp-diagnostics", "lsp-lint", "lsp-completions",
-        "lsp-explain", "lsp-format", "compile", "debug"]
+        "lsp-explain", "lsp-format", "compile", "debug",
+        "types", "repl"]
 }
 pub fn cli_help() -> str {
     let cmds: str = ""
@@ -24,7 +25,7 @@ pub fn cli_help() -> str {
         if cmds.len() > 0 { cmds.push(" ") }
         cmds.push(c)
     }
-    "jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten\nusage: jerusalem-rewritten <command> [payload-file]\ncommands: $cmds\npayload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)\nexamples:\n  jerusalem-rewritten version\n  echo '{\"source\":\"return 6*7;\"}' | jerusalem-rewritten eval\n  jerusalem-rewritten program examples/stdlib.jerusalem\n  jerusalem-rewritten lsp   (LSP server over stdio, for editors)\n  jerusalem-rewritten laws law.txt"
+    "jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten\nusage: jerusalem-rewritten <command> [payload-file]\ncommands: $cmds registry-serve serve\npayload: file contents, else stdin (JSON for most, raw text for laws/json-parse/sha)\nexamples:\n  jerusalem-rewritten version\n  echo '{\"source\":\"return 6*7;\"}' | jerusalem-rewritten eval\n  jerusalem-rewritten program examples/stdlib.jerusalem\n  jerusalem-rewritten lsp   (LSP server over stdio, for editors)\n  jerusalem-rewritten laws law.txt\n  jerusalem-rewritten types program.jerusalem\n  jerusalem-rewritten repl   (lines in, REPORT submits)\n  jerusalem-rewritten serve 8080   (playground hosting)\n  jerusalem-rewritten registry-serve ./registry 8081"
 }
 // Node JSON.stringify(v, null, 2) shape: 2-space indent, empty
 // containers inline, JS own-property key order (integer keys
@@ -709,11 +710,115 @@ pub fn native_lsp_server() -> u8 needs { std.sys.Stdio } {
     1
 }
 
+
+// ---- REPL stdio (line framing; trigger decision in
+// blood/repltypes.blood, demo tools, oracle createRepl) ----
+pub struct ReplState {
+    buffer: Vec<str>, bytes: i64, failed: bool
+}
+pub fn native_repl_handle(mut st: ReplState, line: str)
+        needs { std.sys.Stdio } {
+    let decision = repl_feed_cmd(jobj([
+        jp("count", jint(st.buffer.len().to_i64())),
+        jp("bytes", jint(st.bytes)),
+        jp("line", jstr(line.clone()))]))
+    if jhas(decision.clone(), "ok")
+            && !jas_bool(jget(decision.clone(), "ok")) {
+        st.buffer = []
+        st.bytes = 0
+        st.failed = true
+        native_out("${stringify_json(decision, false)}\n")
+        return
+    }
+    st.buffer.push(line.clone())
+    st.bytes += line.len().to_i64() + 1
+    if jas_bool(jget(decision.clone(), "waiting")) {
+        native_out("{\"waiting\":true}\n")
+        return
+    }
+    let program = join_strs(st.buffer.clone(), "\n")
+    st.buffer = []
+    st.bytes = 0
+    let result = program_cmd(jobj([
+        jp("text", jstr(program)),
+        jp("modules", jobj([])),
+        jp("demoTools", jbool(true)),
+    ]))
+    let status = jas_str(jget(result.clone(), "status"))
+    st.failed = status == "FAIL" || status == "REPAIR"
+        || status == "WAITING" || status == "STOPPED"
+    native_out("${stringify_json(result, false)}\n")
+}
+pub fn native_repl_server() -> u8 needs { std.sys.Stdio } {
+    let st = ReplState { buffer: [], bytes: 0, failed: false }
+    let buf = std.bytes.Bytes.new()
+    let skip_lf = false
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
+        let got: u64 = 0
+        match n {
+            .Some(v) => got = v,
+            .None => got = 0,
+        }
+        if got == 0 {
+            if buf.len() > 0 {
+                native_repl_handle(mut st,
+                    std.text.from_utf8_lossy(buf.view_of()))
+            }
+            if st.failed { return 1 }
+            return 0
+        }
+        let data = chunk.view_of()
+        let i: u64 = 0
+        while i < data.len() {
+            // Node readline splits on \r, \n and \r\n alike
+            // (blind R4 REAL-3: CR-only transcripts diverged).
+            if skip_lf && data[i] == 10u8 {
+                skip_lf = false
+                i += 1
+                continue
+            }
+            skip_lf = false
+            // Node readline also splits U+2028/U+2029
+            // (E2 80 A8/A9; blind R6 REAL-1).
+            if data[i] == 226u8 && i + 2 < data.len()
+                    && data[i + 1] == 128u8
+                    && (data[i + 2] == 168u8
+                        || data[i + 2] == 169u8) {
+                let line = std.text.from_utf8_lossy(buf.view_of())
+                buf.clear()
+                native_repl_handle(mut st, line)
+                i += 3
+                continue
+            }
+            if data[i] == 10u8 || data[i] == 13u8 {
+                let line = std.text.from_utf8_lossy(buf.view_of())
+                buf.clear()
+                if data[i] == 13u8 { skip_lf = true }
+                native_repl_handle(mut st, line)
+                i += 1
+                continue
+            }
+            buf.push_byte(data[i])
+            i += 1
+        }
+    }
+    0
+}
+
 // ---- CLI ----
 pub fn native_main() -> u8
         needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     {
         let args = std.os.args()
+        if args.len() > 0
+                && (args[0] == "serve"
+                    || args[0] == "registry-serve") {
+            native_err_json(
+                "hosting servers are Node-host surface; use the npm/Node CLI")
+            return 1
+        }
         if args.len() > 2 {
             native_err_json("unexpected extra arguments")
             return 1
@@ -732,6 +837,13 @@ pub fn native_main() -> u8
             native_out("${cli_help()}\n")
             return 0
         }
+        if cmd == "serve" || cmd == "registry-serve" {
+            // Hosting servers are Node-host surface (named
+            // bound); refuse honestly, never fake a server.
+            native_err_json(
+                "hosting servers are Node-host surface; use the npm/Node CLI")
+            return 1
+        }
         let known = false
         for c in cli_commands() { if c == cmd { known = true } }
         if !known {
@@ -746,6 +858,13 @@ pub fn native_main() -> u8
                 return 1
             }
             return native_lsp_server()
+        }
+        if cmd == "repl" {
+            if file.len() > 0 {
+                native_err_json("repl takes no file argument")
+                return 1
+            }
+            return native_repl_server()
         }
         if cmd == "mcp-server" {
             if file.len() > 0 {
@@ -777,15 +896,21 @@ pub fn native_main() -> u8
             if file.len() > 0 {
                 let read = native_read_file(file)
                 if !read.ok {
+                    // Node CLI types route reads a program file.
+                    let what = if cmd == "types" {
+                        "program"
+                    } else { "payload" }
                     native_err_json(
-                        "cannot read payload file: ${read.code}")
+                        "cannot read $what file: ${read.code}")
                     return 1
                 }
                 payload = read.text
             } else if cmd != "version" && cmd != "controls" {
                 payload = native_read_stdin()
             }
-            result = dispatch_cmd(cmd, payload)
+            result = if cmd == "types" {
+                check_types(payload)
+            } else { dispatch_cmd(cmd, payload) }
         }
         native_out("${pretty_json(result.clone())}\n")
         if result_failed(result) { return 1 }
@@ -801,7 +926,7 @@ test "t_native_pretty_and_exit" {
     assert result_failed(jobj([jp("status", jstr("REPAIR"))]))
     assert result_failed(jobj([jp("ok", jbool(false))]))
     assert !result_failed(jobj([jp("status", jstr("DONE"))]))
-    assert cli_commands().len() == 38
+    assert cli_commands().len() == 40
 }
 test "t_native_lsp_frame" {
     let buf = std.bytes.Bytes.new()

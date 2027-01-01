@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/VAG-gomi/jerusalem-rewritten/issues"
   },
-  "description": "Jerusalem Rewritten (npm = Node/Wasm route): pure Blood/Wasm agent language engine - detention gate, bracket program executor with hash-chained proof, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP, per-program Wasm compiler codegen, debugger, host ACT tools, JEPA verbs in program, browser playground. Native standalone binary (no Node, Linux x86_64) via GitHub Release, not in this tarball. JEPA foresees, Jerusalem reasons and detains, proof judges.",
+  "description": "Jerusalem Rewritten (npm = Node/Wasm route): pure Blood/Wasm agent language engine - detention gate, bracket program executor with hash-chained proof, 110-module stdlib, JEPA/ML, MCP, signed packages, editor/LSP, per-program Wasm compiler codegen, debugger, host ACT tools, JEPA verbs in program, browser playground, REPL, bounded type checker, registry + playground hosting. Native standalone binary (no Node, Linux x86_64) via GitHub Release, not in this tarball. JEPA foresees, Jerusalem reasons and detains, proof judges.",
   "engines": {
     "node": ">=18"
   },
@@ -39,7 +39,8 @@
     "SECURITY.md",
     "CARD-CODEGEN.md",
     "browser",
-    "CARD-REMAINING.md"
+    "CARD-REMAINING.md",
+    "CARD-REPL-TYPES-HOSTING.md"
   ],
   "homepage": "https://github.com/VAG-gomi/jerusalem-rewritten#readme",
   "keywords": [
@@ -57,7 +58,11 @@
     "codegen",
     "debugger",
     "playground",
-    "browser"
+    "browser",
+    "repl",
+    "types",
+    "hosting",
+    "registry"
   ],
   "license": "Apache-2.0",
   "main": "host/host.mjs",
@@ -75,5 +80,6 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "type": "module",
-  "version": "1.6.0"
+  "version": "1.7.0",
+  "types": "host/host.d.ts"
 }

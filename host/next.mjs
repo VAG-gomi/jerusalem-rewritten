@@ -445,8 +445,14 @@ export async function listPackages(registryDir) {
       const isReg = (f) => { const st = lstatOrNull(path.join(dir, f));
         return !!st && st.isFile(); };
       let manifest = null;
-      try { manifest = JSON.parse(fs.readFileSync(
-        path.join(dir, "manifest.json"), "utf8")); } catch {}
+      // Never read a non-regular manifest (FIFO/device/symlink
+      // would hang or escape; blind R4 REAL-1). Only complete
+      // entries in real directories are read at all.
+      if (nameEnt.isDirectory() && verEnt.isDirectory()
+          && isReg("manifest.json")) {
+        try { manifest = JSON.parse(fs.readFileSync(
+          path.join(dir, "manifest.json"), "utf8")); } catch {}
+      }
       entries.push({ name: nameEnt.name, version: verEnt.name,
         isDir: nameEnt.isDirectory() && verEnt.isDirectory(),
         hasManifestFile: isReg("manifest.json"),
@@ -511,7 +517,11 @@ export function createRegistryServer(registryDir) {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://x");
-      const listing = await listPackages(registryDir);
+      // List only for the listing route: file/404/405 routes
+      // must not rescan (or hang on) the whole registry.
+      const listing = req.method === "GET"
+          && url.pathname === "/packages"
+        ? await listPackages(registryDir) : [];
       let contained = false, filePath = null;
       const m = url.pathname.match(
         /^\/packages\/([a-z][a-z0-9_-]*)\/(\d+\.\d+\.\d+)\/(manifest\.json|package\.jerusalem)$/);

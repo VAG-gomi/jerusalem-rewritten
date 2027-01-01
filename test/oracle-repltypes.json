@@ -1,0 +1,873 @@
+{
+  "oracle": "jerusalem-language 0.52.0",
+  "replCases": [
+    {
+      "name": "basic",
+      "lines": [
+        "ASL [creator: repltypes]",
+        "GOAL [g]",
+        "HOLD [delete]",
+        "PRINT [6 * 7]",
+        "REPORT [ledger, proof]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "DONE",
+          "reason": null,
+          "output": [
+            42
+          ],
+          "proof": "e9cb3f30d139834d84882039f5305769f065d6c1fbeea1cad222c19c7d8905c0",
+          "steps": 5,
+          "memory": {},
+          "traceValid": true
+        },
+        {
+          "status": "REPAIR",
+          "reason": "ASL gate must be first",
+          "output": [],
+          "proof": null,
+          "steps": 0,
+          "memory": {},
+          "traceValid": false
+        }
+      ]
+    },
+    {
+      "name": "reportx-accumulates",
+      "lines": [
+        "ASL [creator: t]",
+        "GOAL [g]",
+        "REPORTX [no]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "REPAIR",
+          "reason": "line 3: unknown head REPORTX",
+          "output": [],
+          "proof": null,
+          "steps": 0,
+          "memory": {},
+          "traceValid": false
+        }
+      ]
+    },
+    {
+      "name": "operator-depth",
+      "lines": [
+        "ASL [creator: t]",
+        "GOAL [g]",
+        "PRINT [1]",
+        "REPORT ! @N [ledger]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "REPAIR",
+          "reason": "REPORT must carry [ledger, proof]",
+          "output": [],
+          "proof": null,
+          "steps": 0,
+          "memory": {},
+          "traceValid": false
+        }
+      ]
+    },
+    {
+      "name": "bare-report",
+      "lines": [
+        "ASL [creator: t]",
+        "GOAL [g]",
+        "PRINT [2]",
+        "REPORT"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "REPAIR",
+          "reason": "line 4: missing frame",
+          "output": [],
+          "proof": null,
+          "steps": 0,
+          "memory": {},
+          "traceValid": false
+        }
+      ]
+    },
+    {
+      "name": "two-programs",
+      "lines": [
+        "ASL [creator: repltypes]",
+        "GOAL [g]",
+        "PRINT [1]",
+        "REPORT [ledger, proof]",
+        "ASL [creator: repltypes]",
+        "GOAL [g]",
+        "PRINT [2]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "DONE",
+          "reason": null,
+          "output": [
+            1
+          ],
+          "proof": "a76480ce85393a303f39a806a33241d97bbfd86abba95e540e72fe4af9a5699b",
+          "steps": 4,
+          "memory": {},
+          "traceValid": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "DONE",
+          "reason": null,
+          "output": [
+            2
+          ],
+          "proof": "7a079ad0312c8711221d3820a5eed89f25e0115d7eb2d58e7622d358160ba2e7",
+          "steps": 4,
+          "memory": {},
+          "traceValid": true
+        }
+      ]
+    },
+    {
+      "name": "detained-act",
+      "lines": [
+        "ASL [creator: repltypes]",
+        "GOAL [g]",
+        "HOLD [delete]",
+        "ACT [echo: hi]",
+        "VERIFY [contains: hi]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "DONE",
+          "reason": null,
+          "output": [],
+          "proof": "14200df9889d9e973a2149dc9dc247f0f63a673a8eefcb57d4f5fc77c7bde05f",
+          "steps": 6,
+          "memory": {},
+          "traceValid": true
+        }
+      ]
+    },
+    {
+      "name": "held-capability",
+      "lines": [
+        "ASL [creator: repltypes]",
+        "GOAL [g]",
+        "HOLD [compute]",
+        "ACT [echo: hi]",
+        "VERIFY [1 == 1]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "FAIL",
+          "reason": "detention: tool echo capability compute is held",
+          "output": [],
+          "proof": "7b43cdc2360a1c8d65a1de4210125ecbeed2ba592e631a849a2a3f8ca56228c4",
+          "steps": 4,
+          "memory": {},
+          "traceValid": true
+        }
+      ]
+    },
+    {
+      "name": "waiting-only",
+      "lines": [
+        "ASL [creator: t]",
+        "GOAL [g]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        }
+      ]
+    },
+    {
+      "name": "report-in-frame",
+      "lines": [
+        "ASL [creator: t]",
+        "GOAL [g]",
+        "PRINT [REPORT]",
+        "REPORT [ledger, proof]"
+      ],
+      "expect": [
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "waiting": true
+        },
+        {
+          "status": "REPAIR",
+          "reason": "PRINT: unknown variable (invalid or reserved name): REPORT",
+          "output": [],
+          "proof": null,
+          "steps": 0,
+          "memory": {},
+          "traceValid": false
+        }
+      ]
+    }
+  ],
+  "typeCases": [
+    {
+      "name": "clean",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x: number = 1]\nLIST [xs: number = 1, 2]\nPUSH [xs, 3]\nVERIFY [x == 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "number",
+          "xs": "list"
+        },
+        "elem": {
+          "xs": "number"
+        },
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "annotated-mismatch",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x: number = \"s\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "x": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "x annotated number, assigned string"
+        ]
+      }
+    },
+    {
+      "name": "type-change",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [y = 1]\nSET [y = \"s\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "y": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "y changes type number -> string"
+        ]
+      }
+    },
+    {
+      "name": "string-arith",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = \"a\" - 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "x": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "string used in arithmetic"
+        ]
+      }
+    },
+    {
+      "name": "string-concat",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = \"a\" + 1]\nSET [y = x + true]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "string",
+          "y": "string"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "string-plus-list",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nLIST [xs = 1]\nSET [x = \"a\" + xs]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "xs": "list"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "string + list is not concatenation"
+        ]
+      }
+    },
+    {
+      "name": "list-elem",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nLIST [xs: number = 1, \"s\"]\nPUSH [xs, \"t\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "xs": "list"
+        },
+        "elem": {
+          "xs": "number"
+        },
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "xs is list<number>, element \"s\" is string",
+          "push string into list<number> xs"
+        ]
+      }
+    },
+    {
+      "name": "list-ann-change",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [xs: list<number> = 1]\nSET [xs: list<string> = 2]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "xs": "list"
+        },
+        "elem": {
+          "xs": "number"
+        },
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "xs annotated list<number>, assigned number",
+          "xs annotated list<string>, assigned number",
+          "xs changes type list<number> -> list<string>"
+        ]
+      }
+    },
+    {
+      "name": "record-shape",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nRECORD [p = age: 30, name: \"x\"]\nSETF [p, age, \"old\"]\nSETF [p, nope, 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "p": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "age": "number",
+            "name": "string"
+          }
+        },
+        "interfaces": {},
+        "errors": [
+          "p.age is number, assigned string",
+          "p has no field nope (fixed shape)"
+        ]
+      }
+    },
+    {
+      "name": "interface",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nINTERFACE [Shape = area: number, name: string]\nRECORD [p: Shape = area: 30, name: \"x\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "p": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "area": "number",
+            "name": "string"
+          }
+        },
+        "interfaces": {
+          "Shape": {
+            "area": "number",
+            "name": "string"
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "interface-bad",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nINTERFACE [Shape = area: number]\nRECORD [p: Shape = area: \"big\", extra: 1]\nRECORD [q: Shape = name: \"x\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "p": "record",
+          "q": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "area": "number"
+          },
+          "q": {
+            "area": "number"
+          }
+        },
+        "interfaces": {
+          "Shape": {
+            "area": "number"
+          }
+        },
+        "errors": [
+          "p.area is string, interface Shape wants number",
+          "p.extra not in interface Shape",
+          "q missing Shape.area",
+          "q.name not in interface Shape"
+        ]
+      }
+    },
+    {
+      "name": "interface-extends",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nINTERFACE [Shape = area: number]\nINTERFACE [Named extends Shape = label: string]\nRECORD [p: Named = area: 1, label: \"x\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "p": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "area": "number",
+            "label": "string"
+          }
+        },
+        "interfaces": {
+          "Shape": {
+            "area": "number"
+          },
+          "Named": {
+            "area": "number",
+            "label": "string"
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "interface-unknown",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nINTERFACE [Named extends Nope = label: string]\nRECORD [p: Nope = a: 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "p": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "a": "number"
+          }
+        },
+        "interfaces": {
+          "Named": {
+            "label": "string"
+          }
+        },
+        "errors": [
+          "Named extends unknown interface Nope",
+          "p annotated unknown interface Nope"
+        ]
+      }
+    },
+    {
+      "name": "interface-bad-field",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nINTERFACE [Shape = area number]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {},
+        "elem": {},
+        "shapes": {},
+        "interfaces": {
+          "Shape": {}
+        },
+        "errors": [
+          "bad interface field: area number"
+        ]
+      }
+    },
+    {
+      "name": "fn-scope",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = 1]\nFN [f a]\nSET [x = \"s\"]\nRETURN [x]\nEND\nSET [y = x + 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "number",
+          "y": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "loop-var",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nLOOP [i from 1 to 3]\nSET [x = i + 1]\nEND\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "i": "number",
+          "x": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "builtins",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [a = len(\"abc\")]\nSET [b = upper(\"x\")]\nSET [c = contains(\"abc\", \"b\")]\nSET [d = split(\"a,b\", \",\")]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "a": "number",
+          "b": "string",
+          "c": "bool",
+          "d": "list"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "field-access",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nRECORD [p = age: 30]\nSET [a = p.age + 1]\nSET [b = p.name - 1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "p": "record",
+          "a": "number",
+          "b": "number"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "age": "number"
+          }
+        },
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "getf",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nRECORD [p = age: 30]\nSET [a = getf(p, \"age\")]\nSET [b = a - \"s\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "p": "record",
+          "a": "number",
+          "b": "number"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "age": "number"
+          }
+        },
+        "interfaces": {},
+        "errors": [
+          "string used in arithmetic"
+        ]
+      }
+    },
+    {
+      "name": "neg-bool",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = -true]\nSET [y = !1]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "x": "number",
+          "y": "bool"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "bool used in arithmetic"
+        ]
+      }
+    },
+    {
+      "name": "compare-logic",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = 1 < 2]\nSET [y = x && true]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "bool",
+          "y": "bool"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "unknown-stays",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = mystery + 1]\nSET [x = \"s\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "string"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    },
+    {
+      "name": "record-reshape",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nRECORD [p = age: 30]\nRECORD [p = age: \"old\"]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "p": "record"
+        },
+        "elem": {},
+        "shapes": {
+          "p": {
+            "age": "number"
+          }
+        },
+        "interfaces": {},
+        "errors": [
+          "p changes record shape"
+        ]
+      }
+    },
+    {
+      "name": "verify-arith",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [s = \"x\"]\nVERIFY [s - 1 == 0]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": false,
+        "types": {
+          "s": "string"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": [
+          "string used in arithmetic"
+        ]
+      }
+    },
+    {
+      "name": "parse-error",
+      "text": "FOO [x]",
+      "expect": {
+        "ok": false,
+        "types": {},
+        "errors": [
+          "line 1: unknown head FOO"
+        ]
+      }
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "expect": {
+        "ok": false,
+        "types": {},
+        "errors": [
+          "empty program"
+        ]
+      }
+    },
+    {
+      "name": "exponent",
+      "text": "ASL [creator: repltypes]\nGOAL [g]\nSET [x = 1e3 + .5]\nREPORT [ledger, proof]",
+      "expect": {
+        "ok": true,
+        "types": {
+          "x": "number"
+        },
+        "elem": {},
+        "shapes": {},
+        "interfaces": {},
+        "errors": []
+      }
+    }
+  ],
+  "httpCases": [
+    {
+      "method": "GET",
+      "path": "/packages",
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "[{\"name\":\"greet\",\"version\":\"1.0.0\"}]"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/greet/1.0.0/manifest.json",
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"name\":\"greet\",\"version\":\"1.0.0\"}"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/greet/1.0.0/package.jerusalem",
+      "status": 200,
+      "contentType": "text/plain",
+      "allow": null,
+      "body": "MODULE [greet]\nFN [hi]\nRETURN [1]\nEND\nEND"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/half/1.0.0/manifest.json",
+      "status": 404,
+      "contentType": null,
+      "allow": null,
+      "body": "not found"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/esc/1.0.0/package.jerusalem",
+      "status": 404,
+      "contentType": null,
+      "allow": null,
+      "body": "not found"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/greet/1.0.0/evil",
+      "status": 404,
+      "contentType": null,
+      "allow": null,
+      "body": "not found"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/greet/9.9.9/manifest.json",
+      "status": 404,
+      "contentType": null,
+      "allow": null,
+      "body": "not found"
+    },
+    {
+      "method": "GET",
+      "path": "/nope",
+      "status": 404,
+      "contentType": null,
+      "allow": null,
+      "body": "not found"
+    },
+    {
+      "method": "POST",
+      "path": "/packages",
+      "status": 405,
+      "contentType": null,
+      "allow": "GET",
+      "body": "method not allowed"
+    }
+  ]
+}

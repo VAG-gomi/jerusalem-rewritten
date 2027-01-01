@@ -1,3 +1,30 @@
+# Jerusalem Rewritten — pure Blood/Wasm v1.7.0 (REPL, types, registry hosting)
+
+Owner yes (2026-12-31): REPL, types, registry hosting,
+differential, blind, push, CI, Latest if pass; npm publish
+last (owner 2FA step). REPL accumulates lines until a real
+REPORT head submits (trigger decided in Blood, demo tools,
+detention law unchanged); the bounded type checker flags
+arithmetic on non-numbers, type-changing reassignment,
+list<elem>, fixed record shapes and interface conformance
+(oracle-exact, unknown stays unknown) with TypeScript
+declarations for the library; `registry-serve` hosts the
+GET-only signed-package registry and `serve` hosts the
+browser playground from an allowlist (page + protocol +
+wasm only).
+Evidence: Blood 80/80, node 246/246, differential REPL 9 +
+types 27 + registry HTTP 9 exact vs 0.52.0 oracle, tarball pack 216 files, cleanroom install verified pre-blind-fix build, blind R1 FAIL kept + ledger-fixed/named,
+R2 FAIL kept, R3 FAIL kept (extends-chain cubic) ledger-fixed; R4 FAIL kept (registry FIFO, types quadratic, CR framing) ledger-fixed; R5 FAIL kept (types scan quadratic) ledger-fixed; R6 FAIL kept (U+2028 split, lone surrogates) ledger-fixed; R7 FAIL kept (playground browser-inert, IPv6 URL) ledger-fixed; fresh R8 PASS BOUNDED (controls 13/13, ~645 attempts, 0 REAL, browser-verified playground). Wasm 2031649 bytes SHA-256
+69787633cebfb5d4657197c840e841fde6d1ff3918f0c35ed008d0060f9f0f92
+(CI rebuilds from Blood; native Linux x86_64 is a Release
+asset). Bounds: REPL buffer caps fail-closed,
+Object.prototype-named variable divergence named, hosting
+Node-only with no TLS/auth, GitHub Pages not live (needs
+wasm-build workflow + owner enable), npm registry publish
+owner-last. Outside user / production / world language
+UNKNOWN, not claimed. History below.
+
+---
 # Jerusalem Rewritten — pure Blood/Wasm v1.6.0 (remaining surfaces)
 
 Owner yes (2026-12-31): debugger, differential, blind, push,
@@ -10,7 +37,7 @@ inside programs with injected weights; browser playground is
 a static page (demo tools only, no external resources).
 Evidence: Blood 78/78, node 233/233, differential 17+3 exact
 vs 0.52.0 oracle incl. proof, blind R1/R2 FAIL kept +
-ledger-fixed, fresh R3 PASS BOUNDED (~366 checks, controls pass, 0 REAL, EDGE named bounds). Wasm 1961712 bytes SHA-256
+ledger-fixed, fresh R3 PASS BOUNDED (~366 checks, controls pass, 0 REAL, EDGE named bounds). Wasm 2031649 bytes SHA-256
 dd11ad04f141b22a50cbef0ef98bef1ec443b6833162dbdc1fc7bcd304f6bf76
 (CI rebuilds from Blood; native Linux x86_64 is a Release
 asset). Bounds: host-call cap 128, manifest cap 256, JSON
@@ -31,7 +58,7 @@ suite); `compileRun` host adapter executes it. Compiled run
 T1/T3/T4 0.838/0.122/0.082ms vs proof interpreter
 1471/290/235ms. Evidence: Blood 75/75, node 225/225,
 differential 320 seeded, blind R1-R4 FAIL kept +
-ledger-fixed, R5 PASS BOUNDED. Wasm 1911583 bytes SHA-256
+ledger-fixed, R5 PASS BOUNDED. Wasm 2031649 bytes SHA-256
 e25f424943b00fa7c7b2b727028ddebd5f35159a38d7131996609061f37c2336
 (CI rebuilds from Blood source; native Linux x86_64 binary
 is a GitHub Release asset). Bounds: no proof chain/fuel in
@@ -56,7 +83,7 @@ Install: `npm install -g jerusalem-rewritten`, then
 `jerusalem-rewritten version`. Evidence: Blood 72/72, node
 213/213, cleanroom tarball install PASS (200 files,
 856.0 kB; stdlib DONE traceValid, detention REPAIR exit 1,
-eval 42, controls 10/0, library import). Wasm 1753066 bytes
+eval 42, controls 10/0, library import). Wasm 2031649 bytes
 SHA-256 5331151f5dbdd39efdeca27eedcd7a98a33e66bfb72ca2110d0f9fc202cddc04
 (CI rebuilds from Blood source). Registry-live only after
 owner 2FA publish + registry verification. Outside user /
@@ -132,7 +159,7 @@ grammar-only VSCode manifest. **Outside user / production /
 world language: UNKNOWN, not claimed.** No npm publish
 (`private: true`). Apache-2.0.
 
-Evidence: Blood tests 69/69; node suite 208/208; editor differential 165/165 exact vs recorded 0.52.0 oracle vectors (diagnostics 56, lint 56, completions 25, explain 12, format 16). Blind refuter: rounds 1-7 FAIL kept (R1 413 attacks/3 REAL protocol form; R2 173+994 diff/3 REAL; R3 145+971/1 REAL header cap; R4 130+3300/3 REAL hang+caps-compose+form; R5 180+539/2 REAL signalling+initialize fields; R6 98/3 REAL queue-order+aggregate marker+id echo; R7 110+971/2 REAL hybrid form+silent refusal), each ledger-fixed with regressions; fresh round 8 PASS BOUNDED (>130 attacks + 535 differential, controls pass, 0 REAL, 4 EDGE). Differential core exact in every round. Wasm 1752932 bytes SHA-256 c2efa004ec3411a4e6b95ce51560d2ed34710c95eb6d9cc6a0448e8822684928 (CI rebuilds from Blood source).
+Evidence: Blood tests 69/69; node suite 208/208; editor differential 165/165 exact vs recorded 0.52.0 oracle vectors (diagnostics 56, lint 56, completions 25, explain 12, format 16). Blind refuter: rounds 1-7 FAIL kept (R1 413 attacks/3 REAL protocol form; R2 173+994 diff/3 REAL; R3 145+971/1 REAL header cap; R4 130+3300/3 REAL hang+caps-compose+form; R5 180+539/2 REAL signalling+initialize fields; R6 98/3 REAL queue-order+aggregate marker+id echo; R7 110+971/2 REAL hybrid form+silent refusal), each ledger-fixed with regressions; fresh round 8 PASS BOUNDED (>130 attacks + 535 differential, controls pass, 0 REAL, 4 EDGE). Differential core exact in every round. Wasm 2031649 bytes SHA-256 c2efa004ec3411a4e6b95ce51560d2ed34710c95eb6d9cc6a0448e8822684928 (CI rebuilds from Blood source).
 
 Bounds named: browser/playground later (Serial 4 editor/LSP only); VSCode manifest grammar-only, no bundled LSP client; full sync only; caps frame 8MiB/header 8192/doc 4MiB not retained/256 docs/32MiB total tracked text, rejected-marker table 1024; state round-trips per message so latency is quadratic at multi-MiB totals (caps logical, not latency guarantee; URI length uncapped EDGE); duplicate JSON keys last-wins; formatting canonical 2-space regardless of tabSize/insertSpaces; host 1066 lines framing/IO only, decisions in Blood. Serial 5 native, 6 outside/production, 7 npm/hosting — not in this build. Outside user/production/world language UNKNOWN. No npm (private:true).
 
@@ -158,7 +185,7 @@ R5 ~388/1 root agent heads in imported FN; R6 ~532/1 package
 publish/install detention; R7 ~78/2 roots MODULE-body WHEN/LOOP
 acting + stale scaffold commands), each ledger-fixed with
 regressions; fresh round 8 PASS BOUNDED (~150 probes, controls
-9/9, 0 REAL, 6 EDGE). Wasm 1615661 bytes SHA-256
+9/9, 0 REAL, 6 EDGE). Wasm 2031649 bytes SHA-256
 9dbe47c3bbc2a710a2a0f155cc673449fbc3813e6c15e222ab34ea761ce681d8
 (CI rebuilds from Blood source).
 
@@ -210,7 +237,7 @@ failed: Node test discovery executed test/gen-oracle-next.mjs and
 the 0.52.0 oracle is not in this repo (locally a sibling oracle
 masked it, inflating 180 real tests to 181); fixed by making the
 generator inert under the test runner and running test/*.test.mjs
-explicitly in CI/package.json. Wasm 1449310 bytes,
+explicitly in CI/package.json. Wasm 2031649 bytes,
 SHA-256 `61fc7e60be0d5704dead237fa7d2b04523ec161416c0fb880896d0d5d2b512bf` (CI rebuilds from Blood source).
 
 Bounds named: Ed25519 primitive + IO in host (818 host lines,

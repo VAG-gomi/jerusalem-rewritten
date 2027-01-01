@@ -166,7 +166,8 @@ test("codegen refusals candidate-shaped, never pointer arithmetic", async () => 
 
 test("codegen native compile byte-equal to Node compile", async () => {
   const native = process.env.JERUSALEM_NATIVE
-    || join(root, "native", "jerusalem");
+    || join(root, "native",
+      "jerusalem" + (process.platform === "win32" ? ".exe" : ""));
   if (!existsSync(native)) return; // CI builds it before suite
   for (const src of ["return 6*7;",
       "fn fib(n){ if(n<2){ return n; } return fib(n-1)+fib(n-2); } return fib(21);",

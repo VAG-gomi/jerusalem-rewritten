@@ -14,6 +14,9 @@ import {
 } from "../host/host.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const NATIVE = process.env.JERUSALEM_NATIVE
+  || join(here, "..", "native",
+    "jerusalem" + (process.platform === "win32" ? ".exe" : ""));
 const oracle = JSON.parse(readFileSync(
   join(here, "oracle-remaining.json"), "utf8"));
 
@@ -159,7 +162,7 @@ test("browser playground protocol on built wasm", async () => {
     "jerusalem.wasm"));
   const engine = await createEngine(bytes);
   const v = await engine.version();
-  assert.equal(v.version, "1.6.0");
+  assert.equal(v.version, "1.7.0");
   const text = "ASL [creator: playground]\nGOAL [g]\n" +
     "HOLD [delete, spend, send]\nACT [echo: fate locked]\n" +
     "PRINT [6 * 7]\nVERIFY [last == 42]\nREPORT [ledger, proof]";
@@ -226,8 +229,8 @@ test("blind R1-R6 regressions", async () => {
     modules: {}, tools: { greet: { capabilities: ["compute"] } },
   });
   for (const argv of [
-    ["node", [join(here, "..", "host", "cli.mjs"), "debug"]],
-    [join(here, "..", "native", "jerusalem"), ["debug"]],
+    [process.execPath, [join(here, "..", "host", "cli.mjs"), "debug"]],
+    [NATIVE, ["debug"]],
   ]) {
     let code = 0;
     try {
@@ -257,8 +260,8 @@ test("blind round2 regressions: inf lexemes, WAITING/STOPPED exit", async () => 
     const payload = JSON.stringify(
       { text: P(body), modules: {}, demoTools: true });
     for (const argv of [
-      ["node", [join(here, "..", "host", "cli.mjs"), "program"]],
-      [join(here, "..", "native", "jerusalem"), ["program"]],
+      [process.execPath, [join(here, "..", "host", "cli.mjs"), "program"]],
+      [NATIVE, ["program"]],
     ]) {
       let code = 0;
       try {

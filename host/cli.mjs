@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { call } from "./host.mjs";
 
 const [cmd, file, ...extraArgs] = process.argv.slice(2);
-if (extraArgs.length > 0) {
+if (extraArgs.length > (cmd === "registry-serve" ? 1 : 0)) {
   console.error(JSON.stringify(
     { ok: false, error: "unexpected extra arguments" }));
   process.exit(1);
@@ -23,7 +23,7 @@ const COMMANDS = ["version", "laws", "bind", "eval", "run", "adjudicate",
   "agent-narrate", "agent-format", "jepa", "ml", "pkg", "registry",
   "ecosystem", "mcp-server", "program", "lsp", "lsp-diagnostics",
   "lsp-lint", "lsp-completions", "lsp-explain", "lsp-format", "compile",
-  "debug"];
+  "debug", "types", "repl", "registry-serve", "serve"];
 if (!cmd || cmd === "--help" || cmd === "-h") {
   console.log(`jerusalem-rewritten — pure Blood/Wasm Jerusalem Rewritten
 usage: jerusalem-rewritten <command> [payload-file]
@@ -34,7 +34,11 @@ examples:
   echo '{"source":"return 6*7;"}' | jerusalem-rewritten eval
   jerusalem-rewritten program examples/stdlib.jerusalem
   jerusalem-rewritten lsp   (LSP server over stdio, for editors)
-  jerusalem-rewritten laws law.txt`);
+  jerusalem-rewritten laws law.txt
+  jerusalem-rewritten types program.jerusalem
+  jerusalem-rewritten repl   (lines in, REPORT submits)
+  jerusalem-rewritten serve 8080   (playground hosting)
+  jerusalem-rewritten registry-serve ./registry 8081`);
   process.exit(cmd ? 0 : 1);
 }
 if (!COMMANDS.includes(cmd)) {
@@ -61,6 +65,89 @@ if (cmd === "lsp" && file) {
   // No process.exit: let stdout drain fully (large MCP responses
   // were truncated mid-JSON by abrupt exit — refuter R-2).
   process.exitCode = 0;
+} else if (cmd === "serve" || cmd === "registry-serve") {
+  const portArg = cmd === "serve" ? file : extraArgs[0];
+  const port = portArg === undefined ? 8080
+    : /^\d+$/.test(portArg) ? Number(portArg) : NaN;
+  if (!Number.isInteger(port) || port < 0 || port > 65535
+      || (cmd === "registry-serve" && !file)) {
+    console.error(JSON.stringify({ ok: false,
+      error: cmd === "serve"
+        ? "usage: serve [port]"
+        : "usage: registry-serve <registry-dir> [port]" }));
+    process.exit(1);
+  }
+  const host = process.env.JERUSALEM_HOST || "127.0.0.1";
+  let server;
+  if (cmd === "serve") {
+    const { createPlaygroundServer } = await import("./serve.mjs");
+    server = createPlaygroundServer();
+  } else {
+    const { statSync } = await import("node:fs");
+    let isDir = false;
+    try { isDir = statSync(file).isDirectory(); } catch {}
+    if (!isDir) {
+      console.error(JSON.stringify({ ok: false,
+        error: `registry directory not found: ${file}` }));
+      process.exit(1);
+    }
+    const { createRegistryServer } = await import("./next.mjs");
+    server = createRegistryServer(file);
+  }
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, resolve);
+  }).catch((err) => {
+    console.error(JSON.stringify(
+      { ok: false, error: `listen failed: ${err.message}` }));
+    process.exit(1);
+  });
+  console.log(JSON.stringify({ ok: true, serving: cmd,
+    url: `http://${host.includes(":") ? `[${host}]` : host}:${server.address().port}/` }));
+  // Serve until killed (operator / reverse proxy owns lifetime).
+  await new Promise(() => {});
+} else if (cmd === "repl") {
+  if (file) {
+    console.error(JSON.stringify(
+      { ok: false, error: "repl takes no file argument" }));
+    process.exit(1);
+  }
+  const { createRepl } = await import("./host.mjs");
+  const { createInterface } = await import("node:readline");
+  const repl = createRepl();
+  let failed = false;
+  const rl = createInterface({ input: process.stdin,
+    terminal: false });
+  for await (const line of rl) {
+    const result = await repl.feed(line);
+    process.stdout.write(JSON.stringify(result) + "\n");
+    if (!result.waiting) {
+      failed = result?.ok === false
+        || ["FAIL", "REPAIR", "WAITING", "STOPPED"]
+          .includes(result?.status);
+    }
+  }
+  process.exitCode = failed ? 1 : 0;
+} else if (cmd === "types") {
+  const { checkTypes } = await import("./host.mjs");
+  let text = "";
+  if (file) {
+    try {
+      text = await readFile(file, "utf8");
+    } catch (err) {
+      console.error(JSON.stringify(
+        { ok: false,
+          error: `cannot read program file: ${err.code || err.message}` }));
+      process.exit(1);
+    }
+  } else {
+    const chunks = [];
+    for await (const c of process.stdin) chunks.push(c);
+    text = Buffer.concat(chunks).toString("utf8");
+  }
+  const result = await checkTypes(text);
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  process.exitCode = result.ok ? 0 : 1;
 } else {
 let payload = "";
 if ((cmd === "program" || cmd === "debug") && file && !file.endsWith(".json")) {

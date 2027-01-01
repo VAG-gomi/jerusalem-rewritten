@@ -279,3 +279,61 @@ export async function debugProgram(text, opts = {}) {
     results: r.results || [],
   };
 }
+
+// ---- REPL + types (v1.7.0) ----
+// REPL session (oracle createRepl): accumulate lines, submit on
+// a real REPORT head line. The trigger decision is Blood's
+// (repl-feed, buffer state round-trips as plain data); the host
+// only holds the buffer and runs the submitted program with
+// demo tools. Buffer caps fail-closed in Blood (named bound).
+// Lone surrogates cannot cross the UTF-8 protocol: replace
+// with U+FFFD host-side (named bound mechanism, blind R6).
+export function replaceLoneSurrogates(text) {
+  return String(text).replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    "\uFFFD");
+}
+export function createRepl(opts = {}) {
+  let buffer = [];
+  let bytes = 0;
+  // Serialize feed/reset: un-awaited concurrent feed() calls
+  // must still accumulate in call order (blind R2 REAL).
+  let chain = Promise.resolve();
+  const enqueue = (fn) => {
+    const run = chain.then(fn);
+    chain = run.catch(() => {});
+    return run;
+  };
+  return {
+    feed(line) { return enqueue(() => feedInner(line)); },
+    reset() { enqueue(() => { buffer = []; bytes = 0; }); },
+  };
+  async function feedInner(line) {
+      if (typeof line !== "string")
+        throw new TypeError("repl feed line must be a string");
+      line = replaceLoneSurrogates(line);
+      const decision = await call("repl-feed",
+        JSON.stringify({ count: buffer.length, bytes, line }));
+      if (decision.ok === false) {
+        buffer = [];
+        bytes = 0;
+        return decision;
+      }
+      buffer.push(line);
+      bytes += Buffer.byteLength(line) + 1;
+      if (decision.waiting) return { waiting: true };
+      const program = buffer.join("\n");
+      buffer = [];
+      bytes = 0;
+      return runProgram(program, { demoTools: true, ...opts });
+  }
+}
+// Bounded static type checker (oracle checkTypes): inference and
+// errors decided in Blood; unknown stays unknown.
+export const checkTypes = (text) => {
+  text = replaceLoneSurrogates(text);
+  // Interface extends chains make output O(n^2) fields; size
+  // the buffer so the engine does not re-run on retry (R3).
+  return call("types", JSON.stringify({ text }),
+    Math.min(1 << 28, text.length * 128 + 65536));
+};

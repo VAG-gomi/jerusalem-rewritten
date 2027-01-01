@@ -25,7 +25,11 @@ carried, named, never implied.
 | Debugger | Exact | v1.6.0 debug command + debugProgram, steps/status/output/proof differential exact |
 | Browser/playground | Bounded | v1.6.0 static page, demo tools only, no stdlib IMPORT bundle; protocol node-tested, live-browser eye owner step |
 | Native binary | Exact | serial 5 (v1.4.0); compile byte-equal to Node route, no embedded Wasm runtime for compiled modules |
-| npm publish / hosting | Prepared v1.6.0 | registry publish = owner step, verified separately |
+| REPL | Exact, bounded | v1.7.0 createRepl + repl CLI/native; buffer caps fail-closed (oracle uncapped) |
+| Type checker | Exact | v1.7.0 checkTypes differential exact incl. FN scope, interfaces (self-extends oracle parity), fixed shapes; Object.prototype-named variables named divergence (oracle {} prototype pollution not replicated); TS declarations shipped |
+| Registry hosting | Exact | v1.7.0 registry-serve CLI; HTTP differential vs oracle server (list/manifest/source/404/405/symlink) |
+| Playground hosting | Bounded | v1.7.0 serve CLI allowlist static host; Pages needs wasm-build workflow + enable = owner step, not live |
+| npm publish | Prepared v1.7.0 | registry publish = owner step, verified separately |
 | Outside user / production | UNKNOWN | never self-declared; first real host is the gate |
 
 Serial list: 1 docs/tutorials ✓, 2 stdlib parity ✓,
@@ -33,3 +37,5 @@ Serial list: 1 docs/tutorials ✓, 2 stdlib parity ✓,
 6 outside/production UNKNOWN, 7 npm prepared (owner publish).
 Compiler codegen ✓ v1.5.0. Debugger + host ACT + JEPA-in-program
 + browser playground ✓ v1.6.0 (CARD-REMAINING.md).
+REPL + types + registry/playground hosting ✓ v1.7.0
+(CARD-REPL-TYPES-HOSTING.md).

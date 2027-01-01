@@ -1,0 +1,1021 @@
+// v1.7.0 organ: REPL session decision + bounded static type
+// checker (oracle 0.52.0 tools.mjs createRepl + types.mjs
+// checkTypes, paused/read-only). REPL buffer state round-trips
+// as plain data; the REPORT-head submit trigger is decided
+// here, exact oracle regex semantics: only a real REPORT head
+// submits, REPORTX/REPORTING accumulate like any other line.
+// Named bound: buffer caps fail-closed (oracle uncapped).
+// Types: checker-level only, unknown stays unknown; oracle
+// quirks preserved (get/elem keyed by callee name, parse-error
+// branch shape, FN-scoped locals, fixed record shape).
+namespace jerusalem
+
+// ---- REPL ----
+pub fn repl_is_report(line: str) -> bool {
+    // /^REPORT(?:\s+[!?>~&])?(?:\s+@[NKSJ])?(?:\s*\[.*\])?\s*$/
+    // on the trimmed line, optional groups tried present-first.
+    let s = agent_trim(line)
+    if !starts_with_at(s, 0, "REPORT") { return false }
+    let combos_op: Vec<bool> = [true, true, true, true,
+        false, false, false, false]
+    let combos_depth: Vec<bool> = [true, true, false, false,
+        true, true, false, false]
+    let combos_frame: Vec<bool> = [true, false, true, false,
+        true, false, true, false]
+    for ci in 0..8 {
+        if repl_report_rest(s, combos_op[ci], combos_depth[ci],
+                combos_frame[ci]) {
+            return true
+        }
+    }
+    false
+}
+pub fn repl_report_rest(s: str, want_op: bool, want_depth: bool,
+                        want_frame: bool) -> bool {
+    let p: u64 = 6
+    if want_op {
+        let q = agent_skip_ws(s, p)
+        if q == p || q >= s.len() { return false }
+        let c = str_slice(s, q, q + 1)
+        if c != "!" && c != "?" && c != ">" && c != "~" && c != "&" {
+            return false
+        }
+        p = q + 1
+    }
+    if want_depth {
+        let q = agent_skip_ws(s, p)
+        if q == p || q + 1 >= s.len() || s.byte(q) != 64u8 {
+            return false
+        }
+        let c = str_slice(s, q + 1, q + 2)
+        if c != "N" && c != "K" && c != "S" && c != "J" {
+            return false
+        }
+        p = q + 2
+    }
+    if want_frame {
+        let q = agent_skip_ws(s, p)
+        if q >= s.len() || s.byte(q) != 91u8 { return false }
+        if s.byte(s.len() - 1) != 93u8 || q + 1 > s.len() - 1 {
+            return false
+        }
+        // Regex .* : no line terminators inside the frame.
+        if agent_has_line_term(str_slice(s, q + 1, s.len() - 1)) {
+            return false
+        }
+        return true
+    }
+    agent_skip_ws(s, p) == s.len()
+}
+pub fn repl_feed_cmd(arg: JVal) -> JVal {
+    // State is count+bytes only: the host/native side holds the
+    // buffer lines, so each feed is O(line), never O(buffer).
+    if jas_bool(jget(arg.clone(), "__parse_error"))
+            || !jis_str(jget(arg.clone(), "line")) {
+        return err_json(
+            "repl-feed payload must be JSON {count, bytes, line}")
+    }
+    let count = jas_int(jget(arg.clone(), "count"))
+    let bytes = jas_int(jget(arg.clone(), "bytes"))
+    let line = jas_str(jget(arg, "line"))
+    if count < 0 || bytes < 0 {
+        return err_json("repl-feed count/bytes must be non-negative")
+    }
+    // Caps fail-closed, named bound (oracle buffer uncapped):
+    // a runaway session must not grow host memory without limit.
+    if count + 1 > 10000 || bytes + line.len().to_i64() + 1 > 4194304 {
+        return jobj([jp("ok", jbool(false)),
+            jp("error", jstr("repl buffer cap exceeded"))])
+    }
+    jobj([jp("waiting", jbool(!repl_is_report(line)))])
+}
+
+// ---- bounded static type checker ----
+pub struct TyPair { k: str, v: str }
+pub struct TyShape { name: str, fields: Vec<TyPair> }
+pub struct TyFrame {
+    saved_types: Vec<TyPair>,
+    saved_elem: Vec<TyPair>,
+    saved_shapes: Vec<TyShape>,
+    saved_types_idx: CgMap,
+    saved_elem_idx: CgMap,
+    saved_shapes_idx: CgMap,
+    locals: Vec<str>,
+    cow_types: bool,
+    cow_elem: bool,
+    cow_shapes: bool,
+}
+pub struct TyState {
+    types: Vec<TyPair>,
+    elem: Vec<TyPair>,
+    shapes: Vec<TyShape>,
+    interfaces: Vec<TyShape>,
+    types_idx: CgMap,
+    elem_idx: CgMap,
+    shapes_idx: CgMap,
+    ifaces_idx: CgMap,
+    errors: Vec<str>,
+    blocks: Vec<str>,
+    fns: Vec<TyFrame>,
+}
+pub fn ty_get(pairs: Vec<TyPair>, k: str) -> str {
+    for p in pairs {
+        if p.k == k { return p.v.clone() }
+    }
+    ""
+}
+pub fn ty_has(pairs: Vec<TyPair>, k: str) -> bool {
+    for p in pairs {
+        if p.k == k { return true }
+    }
+    false
+}
+pub fn ty_set(pairs: Vec<TyPair>, k: str, v: str) -> Vec<TyPair> {
+    let out: Vec<TyPair> = []
+    let done = false
+    for p in pairs {
+        if p.k == k {
+            if !done {
+                out.push(TyPair { k: k.clone(), v: v.clone() })
+                done = true
+            }
+        } else {
+            out.push(p.clone())
+        }
+    }
+    if !done {
+        out.push(TyPair { k: k.clone(), v: v.clone() })
+    }
+    out
+}
+pub fn ty_del(pairs: Vec<TyPair>, k: str) -> Vec<TyPair> {
+    let out: Vec<TyPair> = []
+    for p in pairs {
+        if p.k != k { out.push(p.clone()) }
+    }
+    out
+}
+pub fn ty_shape_get(shapes: Vec<TyShape>, name: str) -> TyShape {
+    for s in shapes {
+        if s.name == name { return s.clone() }
+    }
+    TyShape { name: "", fields: [] }
+}
+pub fn ty_shape_has(shapes: Vec<TyShape>, name: str) -> bool {
+    for s in shapes {
+        if s.name == name { return true }
+    }
+    false
+}
+pub fn ty_shape_set(shapes: Vec<TyShape>, shape: TyShape)
+        -> Vec<TyShape> {
+    let out: Vec<TyShape> = []
+    let done = false
+    for s in shapes {
+        if s.name == shape.name {
+            if !done {
+                out.push(shape.clone())
+                done = true
+            }
+        } else {
+            out.push(s.clone())
+        }
+    }
+    if !done { out.push(shape.clone()) }
+    out
+}
+pub fn ty_shape_del(shapes: Vec<TyShape>, name: str)
+        -> Vec<TyShape> {
+    let out: Vec<TyShape> = []
+    for s in shapes {
+        if s.name != name { out.push(s.clone()) }
+    }
+    out
+}
+
+pub fn ty_iface_put(mut st: TyState, shape: TyShape) {
+    let i = cg_map_get(st.ifaces_idx, shape.name)
+    if i >= 0 {
+        st.interfaces[i.to_u64()] = shape.clone()
+        return
+    }
+    cg_map_put(mut st.ifaces_idx, shape.name.clone(),
+        st.interfaces.len())
+    st.interfaces.push(shape.clone())
+}
+pub fn ty_shape_put(mut st: TyState, shape: TyShape) {
+    ty_cow_shapes(mut st)
+    let i = cg_map_get(st.shapes_idx, shape.name)
+    if i >= 0 {
+        st.shapes[i.to_u64()] = shape.clone()
+        return
+    }
+    cg_map_put(mut st.shapes_idx, shape.name.clone(),
+        st.shapes.len())
+    st.shapes.push(shape.clone())
+}
+pub fn ty_shape_del_st(mut st: TyState, name: str) {
+    let i = cg_map_get(st.shapes_idx, name)
+    if i < 0 { return }
+    ty_cow_shapes(mut st)
+    st.shapes[i.to_u64()] = TyShape { name: "", fields: [] }
+    cg_map_delete(mut st.shapes_idx, name)
+}
+
+pub fn ty_iface_fields(mut st: TyState, name: str) -> Vec<TyPair> {
+    let i = cg_map_get(st.ifaces_idx, name)
+    if i < 0 { return [] }
+    st.interfaces[i.to_u64()].fields.clone()
+}
+pub fn ty_iface_has(mut st: TyState, name: str) -> bool {
+    cg_map_has(st.ifaces_idx, name)
+}
+pub fn ty_shape_fields(mut st: TyState, name: str) -> Vec<TyPair> {
+    let i = cg_map_get(st.shapes_idx, name)
+    if i < 0 { return [] }
+    st.shapes[i.to_u64()].fields.clone()
+}
+pub fn ty_shape_has_st(mut st: TyState, name: str) -> bool {
+    cg_map_has(st.shapes_idx, name)
+}
+
+
+pub fn ty_cow_types(mut st: TyState) {
+    if st.fns.len() == 0 { return }
+    let top = st.fns.len() - 1
+    if st.fns[top].cow_types { return }
+    st.fns[top].cow_types = true
+    st.types = st.types.clone()
+}
+pub fn ty_cow_elem(mut st: TyState) {
+    if st.fns.len() == 0 { return }
+    let top = st.fns.len() - 1
+    if st.fns[top].cow_elem { return }
+    st.fns[top].cow_elem = true
+    st.elem = st.elem.clone()
+}
+pub fn ty_cow_shapes(mut st: TyState) {
+    if st.fns.len() == 0 { return }
+    let top = st.fns.len() - 1
+    if st.fns[top].cow_shapes { return }
+    st.fns[top].cow_shapes = true
+    st.shapes = st.shapes.clone()
+}
+pub fn ty_types_get(mut st: TyState, k: str) -> str {
+    let i = cg_map_get(st.types_idx, k)
+    if i < 0 { return "" }
+    st.types[i.to_u64()].v.clone()
+}
+pub fn ty_elem_get(mut st: TyState, k: str) -> str {
+    let i = cg_map_get(st.elem_idx, k)
+    if i < 0 { return "" }
+    st.elem[i.to_u64()].v.clone()
+}
+pub fn ty_types_put(mut st: TyState, k: str, v: str) {
+    // Hash-indexed put: linear scans made distinct-name
+    // programs quadratic (blind R5 REAL).
+    ty_cow_types(mut st)
+    let i = cg_map_get(st.types_idx, k)
+    if i >= 0 {
+        st.types[i.to_u64()] = TyPair { k: k.clone(), v: v.clone() }
+        return
+    }
+    cg_map_put(mut st.types_idx, k.clone(), st.types.len())
+    st.types.push(TyPair { k: k.clone(), v: v.clone() })
+}
+pub fn ty_elem_put(mut st: TyState, k: str, v: str) {
+    ty_cow_elem(mut st)
+    let i = cg_map_get(st.elem_idx, k)
+    if i >= 0 {
+        st.elem[i.to_u64()] = TyPair { k: k.clone(), v: v.clone() }
+        return
+    }
+    cg_map_put(mut st.elem_idx, k.clone(), st.elem.len())
+    st.elem.push(TyPair { k: k.clone(), v: v.clone() })
+}
+pub fn ty_types_del(mut st: TyState, k: str) {
+    let i = cg_map_get(st.types_idx, k)
+    if i < 0 { return }
+    ty_cow_types(mut st)
+    st.types[i.to_u64()] = TyPair { k: k.clone(), v: "" }
+    cg_map_delete(mut st.types_idx, k)
+}
+pub fn ty_elem_del(mut st: TyState, k: str) {
+    let i = cg_map_get(st.elem_idx, k)
+    if i < 0 { return }
+    ty_cow_elem(mut st)
+    st.elem[i.to_u64()] = TyPair { k: k.clone(), v: "" }
+    cg_map_delete(mut st.elem_idx, k)
+}
+pub fn ty_fields_put(mut fields: Vec<TyPair>, k: str, v: str) {
+    for i in 0..fields.len() {
+        if fields[i].k == k {
+            fields[i] = TyPair { k: k.clone(), v: v.clone() }
+            return
+        }
+    }
+    fields.push(TyPair { k: k.clone(), v: v.clone() })
+}
+
+pub fn ty_field_index(fields: Vec<TyPair>) -> CgMap {
+    let idx = cg_map_new()
+    for i in 0..fields.len() {
+        cg_map_put(mut idx, fields[i].k.clone(), i)
+    }
+    idx
+}
+pub fn ty_fields_put_idx(mut fields: Vec<TyPair>,
+                         mut idx: CgMap, k: str, v: str) {
+    let i = cg_map_get(idx, k)
+    if i >= 0 {
+        fields[i.to_u64()] = TyPair { k: k.clone(), v: v.clone() }
+        return
+    }
+    cg_map_put(mut idx, k.clone(), fields.len())
+    fields.push(TyPair { k: k.clone(), v: v.clone() })
+}
+pub fn ty_declare_local(mut st: TyState, name: str) {
+    if st.fns.len() == 0 { return }
+    let top = st.fns.len() - 1
+    if contains_str(st.fns[top].locals.clone(), name) { return }
+    st.fns[top].locals.push(name.clone())
+    ty_types_del(mut st, name.clone())
+    ty_elem_del(mut st, name.clone())
+    ty_shape_del_st(mut st, name.clone())
+}
+pub fn ty_builtin_return(name: str) -> str {
+    match name {
+        "len" => "number", "sum" => "number", "abs" => "number",
+        "min" => "number", "max" => "number", "sqrt" => "number",
+        "floor" => "number", "ceil" => "number",
+        "round" => "number", "pow" => "number",
+        "upper" => "string", "lower" => "string",
+        "trim" => "string", "tlen" => "number",
+        "contains" => "bool", "starts" => "bool", "ends" => "bool",
+        "split" => "list", "join" => "string",
+        "reverse" => "list", "sort" => "list", "avg" => "number",
+        "maxlist" => "number", "minlist" => "number",
+        "tojson" => "string", "substr" => "string",
+        "indexof" => "number", "charat" => "string",
+        "chr" => "string", "codeat" => "number",
+        _ => "unknown",
+    }
+}
+pub fn ty_callee_display(n: ExprNode) -> str {
+    // Oracle expr display name: var name, field chain a.b.c.
+    if n.kind == "var" { return n.name.clone() }
+    if n.kind == "field" && n.kids.len() > 0 {
+        let base = ty_callee_display(n.kids[0].clone())
+        return "$base.${n.name}"
+    }
+    ""
+}
+pub fn ty_walk(mut st: TyState, n: ExprNode) -> str {
+    if n.kind == "litnum" { return "number" }
+    if n.kind == "litstr" { return "string" }
+    if n.kind == "litbool" { return "bool" }
+    if n.kind == "var" {
+        let t = ty_types_get(mut st, n.name)
+        if t == "" { return "unknown" }
+        return t
+    }
+    if n.kind == "field" {
+        let base = n.kids[0].clone()
+        if base.kind == "var" {
+            if ty_shape_has_st(mut st, base.name) {
+                let t = ty_get(ty_shape_fields(mut st, base.name),
+                    n.name)
+                if t != "" { return t }
+            }
+        }
+        let _ = ty_walk(mut st, base)
+        return "unknown"
+    }
+    if n.kind == "call" {
+        let callee = n.kids[0].clone()
+        let display = ty_callee_display(callee.clone())
+        // Oracle walks args first (errors collected) in order.
+        for i in 1..n.kids.len() {
+            let _ = ty_walk(mut st, n.kids[i].clone())
+        }
+        // Oracle quirk preserved: elem keyed by the callee var
+        // name when the display name is exactly "get".
+        if callee.kind == "var" && display == "get" {
+            let e = ty_elem_get(mut st, callee.name)
+            if e != "" { return e }
+        }
+        if display == "getf" && n.kids.len() > 2
+                && n.kids[1].kind == "var"
+                && n.kids[2].kind == "litstr" {
+            if ty_shape_has_st(mut st, n.kids[1].name) {
+                let t = ty_get(
+                    ty_shape_fields(mut st, n.kids[1].name),
+                    n.kids[2].name)
+                if t != "" { return t }
+            }
+            return "unknown"
+        }
+        return ty_builtin_return(display)
+    }
+    if n.kind == "neg" {
+        let t = ty_walk(mut st, n.kids[0].clone())
+        if t != "unknown" && t != "number" {
+            st.errors.push("$t used in arithmetic")
+        }
+        return "number"
+    }
+    if n.kind == "not" {
+        let _ = ty_walk(mut st, n.kids[0].clone())
+        return "bool"
+    }
+    if n.kind == "bin" {
+        let lt = ty_walk(mut st, n.kids[0].clone())
+        let rt = ty_walk(mut st, n.kids[1].clone())
+        if n.name == "&&" || n.name == "||" { return "bool" }
+        if expr_is_cmp(n.name) { return "bool" }
+        if n.name == "+" {
+            if lt == "string" || rt == "string" {
+                let other = if lt == "string" { rt.clone() }
+                    else { lt.clone() }
+                if other == "list" || other == "record" {
+                    st.errors.push(
+                        "string + $other is not concatenation")
+                    return "unknown"
+                }
+                return "string"
+            }
+            if lt == "number" && rt == "number" {
+                return "number"
+            }
+            if lt != "unknown" && lt != "number" {
+                st.errors.push("$lt used in arithmetic")
+            }
+            if rt != "unknown" && rt != "number" {
+                st.errors.push("$rt used in arithmetic")
+            }
+            if lt == "unknown" || rt == "unknown" {
+                return "unknown"
+            }
+            return "number"
+        }
+        if lt != "unknown" && lt != "number" {
+            st.errors.push("$lt used in arithmetic")
+        }
+        if rt != "unknown" && rt != "number" {
+            st.errors.push("$rt used in arithmetic")
+        }
+        return "number"
+    }
+    "unknown"
+}
+pub fn ty_type_of(mut st: TyState, expr: str) -> str {
+    let parsed = try expr_parse(agent_trim(expr))
+    match parsed {
+        .Ok(ast) => ty_walk(mut st, ast),
+        .Err(_) => "unknown",
+    }
+}
+
+// Frame regex matchers (oracle types.mjs patterns, manual).
+pub struct TyMatch {
+    ok: bool,
+    name: str,
+    ann: str,
+    has_ann: bool,
+    rest: str,
+}
+pub fn ty_no_match() -> TyMatch {
+    TyMatch { ok: false, name: "", ann: "", has_ann: false,
+        rest: "" }
+}
+pub fn ty_word_char(b: u8) -> bool {
+    is_alpha_b(b) || is_digit_b(b) || b == 95u8
+}
+pub fn ty_scan_word(s: str, pos: u64, ann_chars: bool) -> u64 {
+    let p = pos
+    while p < s.len() {
+        let b = s.byte(p)
+        if ty_word_char(b)
+                || (ann_chars && (b == 60u8 || b == 62u8)) {
+            p += 1
+        } else {
+            break
+        }
+    }
+    p
+}
+// /^(\w+)(?:\s*:\s*(ANN))?\s*=\s*(REST)$/ ann_chars allows <>.
+pub fn ty_match_assign(frame: str, ann_chars: bool,
+                       rest_required: bool) -> TyMatch {
+    let name_end = ty_scan_word(frame, 0, false)
+    if name_end == 0 { return ty_no_match() }
+    let name = str_slice(frame, 0, name_end)
+    // Try with annotation first (regex preference), then without.
+    for attempt in 0..2 {
+        let p = name_end
+        let ann: str = ""
+        let has_ann = false
+        if attempt == 0 {
+            let q = agent_skip_ws(frame, p)
+            if q >= frame.len() || frame.byte(q) != 58u8 {
+                continue
+            }
+            let a_start = agent_skip_ws(frame, q + 1)
+            let a_end = ty_scan_word(frame, a_start, ann_chars)
+            if a_end == a_start { continue }
+            ann = str_slice(frame, a_start, a_end)
+            has_ann = true
+            p = a_end
+        }
+        let q = agent_skip_ws(frame, p)
+        if q >= frame.len() || frame.byte(q) != 61u8 { continue }
+        let r_start = agent_skip_ws(frame, q + 1)
+        let rest = str_slice(frame, r_start, frame.len())
+        if rest_required && rest == "" { continue }
+        if agent_has_line_term(rest) { continue }
+        return TyMatch { ok: true, name: name, ann: ann,
+            has_ann: has_ann, rest: rest }
+    }
+    ty_no_match()
+}
+// /^(\w+)\s*,\s*(.+)$/ and SETF two-name form via rest re-match.
+pub fn ty_match_comma(frame: str) -> TyMatch {
+    let name_end = ty_scan_word(frame, 0, false)
+    if name_end == 0 { return ty_no_match() }
+    let q = agent_skip_ws(frame, name_end)
+    if q >= frame.len() || frame.byte(q) != 44u8 {
+        return ty_no_match()
+    }
+    let r_start = agent_skip_ws(frame, q + 1)
+    let rest = str_slice(frame, r_start, frame.len())
+    if rest == "" || agent_has_line_term(rest) {
+        return ty_no_match()
+    }
+    TyMatch { ok: true, name: str_slice(frame, 0, name_end),
+        ann: "", has_ann: false, rest: rest }
+}
+// /^(\w+)(?:\s+extends\s+(\w+))?\s*=\s*(.+)$/
+pub fn ty_match_interface(frame: str) -> TyMatch {
+    let name_end = ty_scan_word(frame, 0, false)
+    if name_end == 0 { return ty_no_match() }
+    let name = str_slice(frame, 0, name_end)
+    for attempt in 0..2 {
+        let p = name_end
+        let ann: str = ""
+        let has_ann = false
+        if attempt == 0 {
+            let q = agent_skip_ws(frame, p)
+            if q == p || !starts_with_at(frame, q, "extends") {
+                continue
+            }
+            let after = q + 7
+            let r = agent_skip_ws(frame, after)
+            if r == after { continue }
+            let e_end = ty_scan_word(frame, r, false)
+            if e_end == r { continue }
+            ann = str_slice(frame, r, e_end)
+            has_ann = true
+            p = e_end
+        }
+        let q = agent_skip_ws(frame, p)
+        if q >= frame.len() || frame.byte(q) != 61u8 { continue }
+        let r_start = agent_skip_ws(frame, q + 1)
+        let rest = str_slice(frame, r_start, frame.len())
+        if rest == "" || agent_has_line_term(rest) { continue }
+        return TyMatch { ok: true, name: name, ann: ann,
+            has_ann: has_ann, rest: rest }
+    }
+    ty_no_match()
+}
+// /^\s*(\w+)\s*:\s*(.+)$/ record field; interface field wants
+// /^\s*(\w+)\s*:\s*(\w+)\s*$/ (word_only=true).
+pub fn ty_match_field(s: str, word_only: bool) -> TyMatch {
+    let start = agent_skip_ws(s, 0)
+    let name_end = ty_scan_word(s, start, false)
+    if name_end == start { return ty_no_match() }
+    let q = agent_skip_ws(s, name_end)
+    if q >= s.len() || s.byte(q) != 58u8 { return ty_no_match() }
+    let r_start = agent_skip_ws(s, q + 1)
+    if word_only {
+        let w_end = ty_scan_word(s, r_start, false)
+        if w_end == r_start { return ty_no_match() }
+        if agent_skip_ws(s, w_end) != s.len() {
+            return ty_no_match()
+        }
+        return TyMatch { ok: true,
+            name: str_slice(s, start, name_end),
+            ann: str_slice(s, r_start, w_end), has_ann: true,
+            rest: "" }
+    }
+    let rest = str_slice(s, r_start, s.len())
+    if rest == "" || agent_has_line_term(rest) {
+        return ty_no_match()
+    }
+    TyMatch { ok: true, name: str_slice(s, start, name_end),
+        ann: "", has_ann: false, rest: rest }
+}
+pub fn ty_pairs_json(pairs: Vec<TyPair>) -> JVal {
+    let out: Vec<JPair> = []
+    for p in pairs {
+        if p.v != "" { out.push(jp(p.k, jstr(p.v))) }
+    }
+    jobj(out)
+}
+pub fn ty_shapes_json(shapes: Vec<TyShape>) -> JVal {
+    let out: Vec<JPair> = []
+    for s in shapes {
+        if s.name != "" {
+            out.push(jp(s.name, ty_pairs_json(s.fields.clone())))
+        }
+    }
+    jobj(out)
+}
+pub fn check_types(text: str) -> JVal {
+    let parsed = try agent_parse_lines(text)
+    let lines = match parsed {
+        .Ok(ls) => ls,
+        .Err(e) => match e {
+            .Msg(msg) => return jobj([
+                jp("ok", jbool(false)),
+                jp("types", jobj([])),
+                jp("errors", jarr([jstr(msg)])),
+            ]),
+        },
+    }
+    let st = TyState {
+        types: [], elem: [], shapes: [], interfaces: [],
+        types_idx: cg_map_new(), elem_idx: cg_map_new(),
+        shapes_idx: cg_map_new(), ifaces_idx: cg_map_new(),
+        errors: [], blocks: [], fns: [],
+    }
+    for l in lines {
+        ty_line(mut st, l.clone())
+    }
+    let err_vals: Vec<JVal> = []
+    for e in st.errors { err_vals.push(jstr(e)) }
+    jobj([
+        jp("ok", jbool(st.errors.len() == 0)),
+        jp("types", ty_pairs_json(st.types.clone())),
+        jp("elem", ty_pairs_json(st.elem.clone())),
+        jp("shapes", ty_shapes_json(st.shapes.clone())),
+        jp("interfaces", ty_shapes_json(st.interfaces.clone())),
+        jp("errors", jarr(err_vals)),
+    ])
+}
+pub fn types_cmd(arg: JVal) -> JVal {
+    if jas_bool(jget(arg.clone(), "__parse_error"))
+            || !jis_str(jget(arg.clone(), "text")) {
+        return err_json("types payload must be JSON {text}")
+    }
+    check_types(jas_str(jget(arg, "text")))
+}
+
+pub fn ty_line(mut st: TyState, l: AgentLine) {
+    if l.head == "FN" {
+        let parts = agent_split_ws(l.frame)
+        let locals: Vec<str> = []
+        for i in 1..parts.len() { locals.push(parts[i].clone()) }
+        st.fns.push(TyFrame {
+            saved_types: st.types.clone(),
+            saved_elem: st.elem.clone(),
+            saved_shapes: st.shapes.clone(),
+            saved_types_idx: cg_map_clone(st.types_idx),
+            saved_elem_idx: cg_map_clone(st.elem_idx),
+            saved_shapes_idx: cg_map_clone(st.shapes_idx),
+            locals: locals.clone(),
+            cow_types: false, cow_elem: false, cow_shapes: false,
+        })
+        for param in locals {
+            ty_types_del(mut st, param.clone())
+            ty_elem_del(mut st, param.clone())
+            ty_shape_del_st(mut st, param.clone())
+        }
+        st.blocks.push("FN")
+        return
+    }
+    if l.head == "WHEN" || l.head == "LOOP" || l.head == "MODULE" {
+        st.blocks.push(l.head.clone())
+    }
+    if l.head == "END" {
+        let open = st.blocks.pop() ?? ""
+        if open == "FN" && st.fns.len() > 0 {
+            let fn_frame = st.fns.pop() ?? TyFrame {
+                saved_types: [], saved_elem: [], saved_shapes: [],
+                saved_types_idx: cg_map_new(),
+                saved_elem_idx: cg_map_new(),
+                saved_shapes_idx: cg_map_new(),
+                locals: [], cow_types: false, cow_elem: false,
+                cow_shapes: false,
+            }
+            st.types = fn_frame.saved_types.clone()
+            st.elem = fn_frame.saved_elem.clone()
+            st.shapes = fn_frame.saved_shapes.clone()
+            st.types_idx = cg_map_clone(fn_frame.saved_types_idx)
+            st.elem_idx = cg_map_clone(fn_frame.saved_elem_idx)
+            st.shapes_idx = cg_map_clone(fn_frame.saved_shapes_idx)
+        }
+        return
+    }
+    if l.head == "LOOP" {
+        // /^([a-z][a-z0-9_]*)\s+from\s+/
+        let frame = l.frame.clone()
+        if frame.len() > 0 && frame.byte(0) >= 97u8
+                && frame.byte(0) <= 122u8 {
+            let p: u64 = 1
+            while p < frame.len() {
+                let b = frame.byte(p)
+                if (b >= 97u8 && b <= 122u8) || is_digit_b(b)
+                        || b == 95u8 {
+                    p += 1
+                } else {
+                    break
+                }
+            }
+            let q = agent_skip_ws(frame, p)
+            if q > p && starts_with_at(frame, q, "from") {
+                let r = agent_skip_ws(frame, q + 4)
+                if r > q + 4 {
+                    let name = str_slice(frame, 0, p)
+                    ty_declare_local(mut st, name.clone())
+                    if ty_types_get(mut st, name) == "" {
+                        ty_types_put(mut st, name, "number")
+                    }
+                }
+            }
+        }
+    }
+    if l.head == "SET" {
+        let m = ty_match_assign(l.frame, true, true)
+        if !m.ok { return }
+        let t = ty_type_of(mut st, m.rest)
+        ty_declare_local(mut st, m.name.clone())
+        if m.has_ann {
+            let inner: str = ""
+            let is_list_ann = false
+            if m.ann.len() > 6 && starts_with_at(m.ann, 0, "list<")
+                    && m.ann.byte(m.ann.len() - 1) == 62u8 {
+                inner = str_slice(m.ann, 5, m.ann.len() - 1)
+                is_list_ann = inner != ""
+                    && !agent_has_line_term(inner)
+            }
+            let ann = if is_list_ann { "list" } else { m.ann.clone() }
+            if t != "unknown" && ann != t {
+                st.errors.push(
+                    "${m.name} annotated ${m.ann}, assigned $t")
+            }
+            let prev = ty_types_get(mut st, m.name)
+            if prev != "" && prev != ann {
+                st.errors.push(
+                    "${m.name} changes type $prev -> $ann")
+                return
+            }
+            if is_list_ann {
+                let prev_elem = ty_elem_get(mut st, m.name)
+                if prev_elem != "" && prev_elem != inner {
+                    st.errors.push("${m.name} changes type list<$prev_elem> -> list<$inner>")
+                    return
+                }
+                ty_elem_put(mut st, m.name, inner)
+            }
+            ty_types_put(mut st, m.name, ann)
+            return
+        }
+        let prev = ty_types_get(mut st, m.name)
+        if prev != "" && t != "unknown" && prev != t {
+            st.errors.push("${m.name} changes type $prev -> $t")
+        } else if t != "unknown" {
+            ty_types_put(mut st, m.name, t)
+        }
+        return
+    }
+    if l.head == "LIST" {
+        let m = ty_match_assign(l.frame, false, false)
+        if !m.ok { return }
+        let items: Vec<str> = []
+        if agent_trim(m.rest) != "" {
+            items = agent_split_top(m.rest)
+        }
+        let item_types: Vec<str> = []
+        for v in items {
+            item_types.push(ty_type_of(mut st, v.clone()))
+        }
+        ty_declare_local(mut st, m.name.clone())
+        let prev = ty_types_get(mut st, m.name)
+        if prev != "" && prev != "list" {
+            st.errors.push("${m.name} changes type $prev -> list")
+        } else {
+            ty_types_put(mut st, m.name, "list")
+        }
+        if m.has_ann {
+            let prev_elem = ty_elem_get(mut st, m.name)
+            if prev_elem != "" && prev_elem != m.ann {
+                st.errors.push("${m.name} changes type list<$prev_elem> -> list<${m.ann}>")
+            } else {
+                ty_elem_put(mut st, m.name, m.ann)
+            }
+        }
+        let want = ty_elem_get(mut st, m.name)
+        if want != "" {
+            for i in 0..items.len() {
+                let t = item_types[i].clone()
+                if t != "unknown" && t != want {
+                    st.errors.push("${m.name} is list<$want>, element ${items[i]} is $t")
+                }
+            }
+        }
+        return
+    }
+    if l.head == "PUSH" {
+        let m = ty_match_comma(l.frame)
+        if m.ok {
+            let want = ty_elem_get(mut st, m.name)
+            if want != "" {
+                let t = ty_type_of(mut st, m.rest)
+                if t != "unknown" && t != want {
+                    st.errors.push(
+                        "push $t into list<$want> ${m.name}")
+                }
+            }
+        }
+        return
+    }
+    if l.head == "INTERFACE" {
+        let m = ty_match_interface(l.frame)
+        if !m.ok {
+            st.errors.push("bad INTERFACE declaration: ${l.frame}")
+            return
+        }
+        let fields: Vec<TyPair> = []
+        let fields_idx = cg_map_new()
+        // Oracle registers interfaces[name] = {} before resolving
+        // extends: self-extends finds the fresh empty entry, and
+        // redeclaring drops the previous fields (exact parity,
+        // blind refuter REAL-2).
+        ty_iface_put(mut st,
+            TyShape { name: m.name.clone(), fields: [] })
+        if m.has_ann {
+            if !ty_iface_has(mut st, m.ann) {
+                st.errors.push(
+                    "${m.name} extends unknown interface ${m.ann}")
+            } else {
+                for f in ty_iface_fields(mut st, m.ann) {
+                    ty_fields_put_idx(mut fields, mut fields_idx,
+                        f.k.clone(), f.v.clone())
+                }
+            }
+        }
+        // Oracle splits fields on plain commas (not splitTop).
+        let parts: Vec<str> = []
+        let start: u64 = 0
+        let i: u64 = 0
+        loop {
+            let at_end = i >= m.rest.len()
+            if at_end || m.rest.byte(i) == 44u8 {
+                parts.push(str_slice(m.rest, start, i))
+                if at_end { break }
+                i += 1
+                start = i
+                continue
+            }
+            i += 1
+        }
+        for f in parts {
+            let fm = ty_match_field(f.clone(), true)
+            if fm.ok {
+                ty_fields_put_idx(mut fields, mut fields_idx, fm.name.clone(), fm.ann.clone())
+            } else {
+                st.errors.push(
+                    "bad interface field: ${agent_trim(f)}")
+            }
+        }
+        ty_iface_put(mut st,
+            TyShape { name: m.name.clone(), fields: fields })
+        return
+    }
+    if l.head == "RECORD" {
+        let m = ty_match_assign(l.frame, false, false)
+        if !m.ok { return }
+        let shape: Vec<TyPair> = []
+        let shape_idx = cg_map_new()
+        if agent_trim(m.rest) != "" {
+            for f in agent_split_top(m.rest) {
+                let fm = ty_match_field(f.clone(), false)
+                if fm.ok {
+                    let ft = ty_type_of(mut st, fm.rest)
+                    ty_fields_put_idx(mut shape, mut shape_idx, fm.name.clone(), ft.clone())
+                }
+            }
+        }
+        ty_declare_local(mut st, m.name.clone())
+        let prev = ty_types_get(mut st, m.name)
+        if prev != "" && prev != "record" {
+            st.errors.push(
+                "${m.name} changes type $prev -> record")
+        } else {
+            ty_types_put(mut st, m.name, "record")
+        }
+        let final_shape = shape.clone()
+        if m.has_ann {
+            if !ty_iface_has(mut st, m.ann) {
+                st.errors.push(
+                    "${m.name} annotated unknown interface ${m.ann}")
+            } else {
+                let want_fields = ty_iface_fields(mut st, m.ann)
+                let want_idx = ty_field_index(want_fields.clone())
+                for wf in want_fields {
+                    let si = cg_map_get(shape_idx, wf.k)
+                    if si < 0 {
+                        st.errors.push(
+                            "${m.name} missing ${m.ann}.${wf.k}")
+                    } else {
+                        let got = shape[si.to_u64()].v.clone()
+                        if got != "unknown" && got != wf.v {
+                            st.errors.push("${m.name}.${wf.k} is $got, interface ${m.ann} wants ${wf.v}")
+                        }
+                    }
+                }
+                for sf in shape {
+                    if !cg_map_has(want_idx, sf.k) {
+                        st.errors.push(
+                            "${m.name}.${sf.k} not in interface ${m.ann}")
+                    }
+                }
+                final_shape = want_fields.clone()
+            }
+        }
+        if ty_shape_has_st(mut st, m.name) {
+            let prev_fields = ty_shape_fields(mut st, m.name)
+            let changed = prev_fields.len() != final_shape.len()
+            if !changed {
+                let prev_idx = ty_field_index(prev_fields.clone())
+                for f in final_shape {
+                    let pi = cg_map_get(prev_idx, f.k)
+                    let pv = if pi < 0 { "" }
+                        else { prev_fields[pi.to_u64()].v.clone() }
+                    if pv != "" && f.v != "unknown" && pv != f.v {
+                        changed = true
+                    }
+                }
+            }
+            if changed {
+                st.errors.push("${m.name} changes record shape")
+            } else {
+                ty_shape_put(mut st,
+                    TyShape { name: m.name.clone(),
+                        fields: final_shape.clone() })
+            }
+        } else {
+            ty_shape_put(mut st,
+                TyShape { name: m.name.clone(),
+                    fields: final_shape })
+        }
+        return
+    }
+    if l.head == "SETF" {
+        let m = ty_match_comma(l.frame)
+        if m.ok && ty_shape_has_st(mut st, m.name) {
+            let m2 = ty_match_comma(m.rest)
+            if m2.ok {
+                let shape_fields = ty_shape_fields(mut st, m.name)
+                let want = ty_get(shape_fields, m2.name)
+                if want == "" {
+                    st.errors.push("${m.name} has no field ${m2.name} (fixed shape)")
+                } else {
+                    let t = ty_type_of(mut st, m2.rest)
+                    if t != "unknown" && t != want {
+                        st.errors.push("${m.name}.${m2.name} is $want, assigned $t")
+                    }
+                }
+            }
+        }
+        return
+    }
+    if l.head == "VERIFY" {
+        let _ = ty_type_of(mut st, l.frame)
+    }
+}
+
+test "t_repl_report_trigger" {
+    assert repl_is_report("REPORT [ledger, proof]")
+    assert repl_is_report("  REPORT  ")
+    assert repl_is_report("REPORT ! @N [x]")
+    assert !repl_is_report("REPORTX [x]")
+    assert !repl_is_report("REPORTING [x]")
+    assert !repl_is_report("PRINT [REPORT]")
+    let w = repl_feed_cmd(jobj([
+        jp("count", jint(0)), jp("bytes", jint(0)),
+        jp("line", jstr("PRINT [hi]"))]))
+    assert jas_bool(jget(w, "waiting"))
+}
+test "t_types_basic_and_bad" {
+    let good = check_types("ASL [creator: t]\nGOAL [g]\nSET [x: number = 1]\nLIST [xs: number = 1, 2]\nREPORT [ledger, proof]")
+    assert jas_bool(jget(good.clone(), "ok"))
+    assert jas_str(jget(jget(good.clone(), "types"), "x"))
+        == "number"
+    let bad = check_types("ASL [creator: t]\nGOAL [g]\nSET [x = \"a\" - 1]\nSET [y = 1]\nSET [y = \"s\"]\nREPORT [ledger, proof]")
+    assert !jas_bool(jget(bad.clone(), "ok"))
+    assert jas_arr(jget(bad, "errors")).len() == 2
+    let parse_bad = check_types("FOO [x]")
+    assert !jas_bool(jget(parse_bad.clone(), "ok"))
+    assert !jhas(parse_bad, "elem")
+}

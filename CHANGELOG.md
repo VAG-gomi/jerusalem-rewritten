@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0 — 2026-12-31 (REPL + types + registry/playground hosting; npm owner publish last; outside UNKNOWN)
+Owner yes: REPL (`repl`/`createRepl`, REPORT-head submit in
+Blood, demo tools, caps fail-closed), bounded type checker
+(`types`/`checkTypes` oracle-exact + TS declarations),
+registry hosting (`registry-serve` GET-only) + playground
+hosting (`serve` allowlist static). Differential REPL 9 +
+types 27 + registry HTTP 9 exact vs 0.52.0 oracle; Blood
+80/80, node 246/246; tarball pack 216 files, cleanroom install verified pre-blind-fix build. Blind R1
+FAIL kept (3 REAL), ledger-fixed/named-bound; R2 FAIL kept (feed race) ledger-fixed;
+R3 FAIL kept (extends-chain cubic) ledger-fixed; R4 FAIL kept (registry FIFO, types quadratic, CR framing) ledger-fixed; R5 FAIL kept (types scan quadratic) ledger-fixed; R6 FAIL kept (U+2028 split, lone surrogates) ledger-fixed; R7 FAIL kept (playground browser-inert, IPv6 URL) ledger-fixed; fresh R8 PASS BOUNDED (controls 13/13, ~645 attempts, 0 REAL, browser-verified playground). Bounds: REPL caps, prototype-named variable
+divergence named, hosting Node-only no TLS/auth, Pages not
+live, npm publish owner step. Outside/production/world
+UNKNOWN.
+
 ## 1.6.0 — 2026-12-31 (debugger + host ACT + JEPA-in-program + browser; npm owner publish last; outside UNKNOWN)
 Owner yes: remaining named surfaces closed in sequence —
 debugger (`debug`/`debugProgram`), host ACT/DELEGATE

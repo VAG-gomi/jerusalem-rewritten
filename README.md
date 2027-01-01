@@ -8,7 +8,14 @@ hash-chained proof of every executed line. All semantics live in
 host only moves bytes.
 
 **Outside user / production / world language: UNKNOWN, not
-claimed.** v1.6.0 closes the remaining named surfaces: debugger
+claimed.** v1.7.0 adds REPL (`repl` command + `createRepl`,
+REPORT-head submit decided in Blood), the bounded static
+type checker (`types` command + `checkTypes`, oracle-exact,
+plus TypeScript declarations), and hosting (`serve`
+playground allowlist host, `registry-serve` GET-only signed
+registry host) — see [docs/REPL.md](docs/REPL.md),
+[docs/TYPES.md](docs/TYPES.md), [docs/HOSTING.md](docs/HOSTING.md).
+v1.6.0 closed the remaining named surfaces: debugger
 (`debug` command, walkable steps), host ACT/DELEGATE (detention
 decided in Blood before any host tool runs; demo tools in Blood,
 custom tools via NEED_TOOL replay), JEPA verbs inside program
@@ -64,6 +71,8 @@ the language has no hands of its own.
 [docs/CLI.md](docs/CLI.md) ·
 [docs/COMPILER.md](docs/COMPILER.md) ·
 [docs/DEBUGGER.md](docs/DEBUGGER.md) · [docs/ACT.md](docs/ACT.md) ·
+[docs/REPL.md](docs/REPL.md) · [docs/TYPES.md](docs/TYPES.md) ·
+[docs/HOSTING.md](docs/HOSTING.md) ·
 [docs/MIGRATION.md](docs/MIGRATION.md) ·
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) ·
 [examples](examples/README.md) ·

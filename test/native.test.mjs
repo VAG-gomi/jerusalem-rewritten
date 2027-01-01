@@ -12,8 +12,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const EXE = process.platform === "win32" ? ".exe" : "";
 const native = process.env.JERUSALEM_NATIVE
-  || join(root, "native", "jerusalem");
+  || join(root, "native", "jerusalem" + EXE);
 const haveNative = existsSync(native);
 
 function runNode(args, input = "") {
@@ -116,13 +117,13 @@ test("native differential vs Node/Wasm CLI (stdout/stderr/exit)",
 test("native standalone: empty dir, binary + program only",
   { skip: !haveNative && "native binary not built" }, () => {
     const dir = mkdtempSync(join(tmpdir(), "jerusalem-native-"));
-    copyFileSync(native, join(dir, "jerusalem"));
+    copyFileSync(native, join(dir, "jerusalem" + EXE));
     writeFileSync(join(dir, "p.jerusalem"),
       "ASL [creator: t]\nGOAL [g]\nHOLD [delete]\n"
       + "IMPORT [math]\nIMPORT [greet]\n"
       + "PRINT [math.gcd(48, 36)]\nPRINT [greet.answer()]\n"
       + "REPORT [ledger, proof]\n");
-    const r = spawnSync(join(dir, "jerusalem"),
+    const r = spawnSync(join(dir, "jerusalem" + EXE),
       ["program", "p.jerusalem"],
       { encoding: "utf8", cwd: dir, timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);

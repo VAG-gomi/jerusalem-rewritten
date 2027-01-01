@@ -1,0 +1,6 @@
+# LF everywhere: embedded-stdlib drift check and proof hashes are
+# byte-exact; a Windows checkout with autocrlf must not rewrite
+# text files to CRLF and silently change program bytes.
+* text=auto eol=lf
+*.wasm binary
+*.sha256 text eol=lf

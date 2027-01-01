@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy"
-  content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'">
+  content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'">
 <title>Jerusalem Rewritten — playground</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 2rem auto;
@@ -42,37 +42,6 @@ not bundled into this page (paste self-contained programs);
 outside user / production / world language UNKNOWN, not claimed.
 Serve the repository root statically so
 <code>../dist/jerusalem.wasm</code> resolves.</p>
-<script type="module">
-import { createEngine } from "./playground.mjs";
-const out = document.getElementById("out");
-const text = () => document.getElementById("program").value;
-let engine = null;
-async function ready() {
-  if (!engine) engine = await createEngine();
-  return engine;
-}
-async function show(fn) {
-  out.textContent = "running…";
-  try {
-    const result = await fn(await ready());
-    out.textContent = JSON.stringify(result, null, 2);
-  } catch (err) {
-    out.textContent = `error: ${err.message}`;
-  }
-}
-document.getElementById("run").onclick = () =>
-  show((e) => e.program(text()));
-document.getElementById("debug").onclick = () =>
-  show((e) => e.debug(text()));
-document.getElementById("eval").onclick = () =>
-  show((e) => e.evalSource(text()));
-ready().then(async (e) => {
-  const v = await e.version();
-  out.textContent =
-    `engine ${v.version} (${v.engine}, Blood ${v.blood}) ready`;
-}).catch((err) => {
-  out.textContent = `engine load failed: ${err.message}`;
-});
-</script>
+<script type="module" src="/browser/boot.mjs"></script>
 </body>
 </html>
