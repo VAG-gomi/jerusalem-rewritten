@@ -12,7 +12,10 @@ FAIL kept (3 REAL), ledger-fixed/named-bound; R2 FAIL kept (feed race) ledger-fi
 R3 FAIL kept (extends-chain cubic) ledger-fixed; R4 FAIL kept (registry FIFO, types quadratic, CR framing) ledger-fixed; R5 FAIL kept (types scan quadratic) ledger-fixed; R6 FAIL kept (U+2028 split, lone surrogates) ledger-fixed; R7 FAIL kept (playground browser-inert, IPv6 URL) ledger-fixed; fresh R8 PASS BOUNDED (controls 13/13, ~645 attempts, 0 REAL, browser-verified playground). Bounds: REPL caps, prototype-named variable
 divergence named, hosting Node-only no TLS/auth, Pages not
 live, npm publish owner step. Outside/production/world
-UNKNOWN.
+UNKNOWN. CI #34 FAIL kept (Node 20 readline does not split
+U+2028/U+2029, Node 24 does): CLI now frames REPL stdin
+itself and native holds separator prefixes across chunks;
+exact-output regression added.
 
 ## 1.6.0 — 2026-12-31 (debugger + host ACT + JEPA-in-program + browser; npm owner publish last; outside UNKNOWN)
 Owner yes: remaining named surfaces closed in sequence —

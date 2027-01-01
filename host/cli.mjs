@@ -113,12 +113,42 @@ if (cmd === "lsp" && file) {
     process.exit(1);
   }
   const { createRepl } = await import("./host.mjs");
-  const { createInterface } = await import("node:readline");
+  const { StringDecoder } = await import("node:string_decoder");
   const repl = createRepl();
   let failed = false;
-  const rl = createInterface({ input: process.stdin,
-    terminal: false });
-  for await (const line of rl) {
+  // Own line splitter, not node:readline: readline's
+  // U+2028/U+2029 splitting is Node-version dependent
+  // (absent on Node 20 CI, present on Node 24), which
+  // diverged from the native framing (CI #34). Split on
+  // CR, LF, CRLF, U+2028 and U+2029 alike, chunk-safe.
+  async function* replLines() {
+    const decoder = new StringDecoder("utf8");
+    let buf = "";
+    let skipLf = false;
+    for await (const chunk of process.stdin) {
+      buf += decoder.write(chunk);
+      let start = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const c = buf[i];
+        if (skipLf) {
+          skipLf = false;
+          if (c === "\n") { start = i + 1; continue; }
+        }
+        if (c === "\n" || c === "\r"
+            || c === "\u2028" || c === "\u2029") {
+          yield buf.slice(start, i);
+          if (c === "\r") skipLf = true;
+          start = i + 1;
+        }
+      }
+      buf = buf.slice(start);
+    }
+    buf += decoder.end();
+    // A trailing CR already yielded its line; decoder.end()
+    // can only add replacement chars, never a terminator.
+    if (buf.length > 0) yield buf;
+  }
+  for await (const line of replLines()) {
     const result = await repl.feed(line);
     process.stdout.write(JSON.stringify(result) + "\n");
     if (!result.waiting) {

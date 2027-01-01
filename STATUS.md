@@ -48,6 +48,17 @@ ledger-fixed + regressions. R7 FAIL kept (1 REAL medium: playground inert in bro
 bracketed IPv6 ledger-fixed + regression. Fresh R8 PASS BOUNDED (controls 13/13, ~645 attempts,
 0 REAL; real headless-browser playground boot/run/detention
 verified).
+CI #34 FAIL kept (Ubuntu Node 20, 245/246; Windows green):
+node:readline U+2028/U+2029 splitting is Node-version
+dependent (absent Node 20, present Node 24 local), so the
+Node REPL framed one line where native framed two. Ledger
+fix only that section: CLI frames stdin itself (CR/LF/CRLF/
+U+2028/U+2029, chunk-safe StringDecoder, no readline) and
+native holds a separator prefix across read chunks;
+regression asserts exact Node output + native byte-equal,
+bulk and drip-fed framing probes match. Local Blood 80/80
+executed, node 246/246 (Node 24); CI green claimed only
+from the actual rerun.
 Bounds named: REPL caps 10000 lines/4MiB fail-closed (oracle
 uncapped); types bounded checker, unknown stays unknown,
 prototype-named variables diverge (named); hosting Node-only,

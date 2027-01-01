@@ -22,7 +22,10 @@ Object.prototype-named variable divergence named, hosting
 Node-only with no TLS/auth, GitHub Pages not live (needs
 wasm-build workflow + owner enable), npm registry publish
 owner-last. Outside user / production / world language
-UNKNOWN, not claimed. History below.
+UNKNOWN, not claimed. CI #34 FAIL kept (Node 20 readline
+U+2028/U+2029 framing divergence) ledger-fixed: CLI frames
+REPL stdin itself, native holds separator prefixes across
+chunks, exact-output regression. History below.
 
 ---
 # Jerusalem Rewritten — pure Blood/Wasm v1.6.0 (remaining surfaces)

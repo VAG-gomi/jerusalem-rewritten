@@ -753,6 +753,9 @@ pub fn native_repl_server() -> u8 needs { std.sys.Stdio } {
     let st = ReplState { buffer: [], bytes: 0, failed: false }
     let buf = std.bytes.Bytes.new()
     let skip_lf = false
+    // Held U+2028/U+2029 prefix bytes (E2, then E2 80) so a
+    // separator split across read chunks still splits.
+    let hold: u64 = 0
     loop {
         let chunk = std.bytes.Bytes.new()
         let n: Option<u64> = try std.sys.Stdio.read_in(mut chunk)
@@ -762,6 +765,8 @@ pub fn native_repl_server() -> u8 needs { std.sys.Stdio } {
             .None => got = 0,
         }
         if got == 0 {
+            if hold >= 1 { buf.push_byte(226u8) }
+            if hold == 2 { buf.push_byte(128u8) }
             if buf.len() > 0 {
                 native_repl_handle(mut st,
                     std.text.from_utf8_lossy(buf.view_of()))
@@ -772,7 +777,31 @@ pub fn native_repl_server() -> u8 needs { std.sys.Stdio } {
         let data = chunk.view_of()
         let i: u64 = 0
         while i < data.len() {
-            // Node readline splits on \r, \n and \r\n alike
+            // Held separator prefix: E2 80 A8/A9 is U+2028/29.
+            if hold == 1 {
+                if data[i] == 128u8 {
+                    hold = 2
+                    i += 1
+                    continue
+                }
+                buf.push_byte(226u8)
+                hold = 0
+            }
+            if hold == 2 {
+                if data[i] == 168u8 || data[i] == 169u8 {
+                    hold = 0
+                    let line = std.text.from_utf8_lossy(
+                        buf.view_of())
+                    buf.clear()
+                    native_repl_handle(mut st, line)
+                    i += 1
+                    continue
+                }
+                buf.push_byte(226u8)
+                buf.push_byte(128u8)
+                hold = 0
+            }
+            // Framing splits on \r, \n and \r\n alike
             // (blind R4 REAL-3: CR-only transcripts diverged).
             if skip_lf && data[i] == 10u8 {
                 skip_lf = false
@@ -780,16 +809,13 @@ pub fn native_repl_server() -> u8 needs { std.sys.Stdio } {
                 continue
             }
             skip_lf = false
-            // Node readline also splits U+2028/U+2029
-            // (E2 80 A8/A9; blind R6 REAL-1).
-            if data[i] == 226u8 && i + 2 < data.len()
-                    && data[i + 1] == 128u8
-                    && (data[i + 2] == 168u8
-                        || data[i + 2] == 169u8) {
-                let line = std.text.from_utf8_lossy(buf.view_of())
-                buf.clear()
-                native_repl_handle(mut st, line)
-                i += 3
+            // U+2028/U+2029 also split (blind R6 REAL-1);
+            // hold the prefix, it may straddle chunks, and
+            // Node readline splitting is version-dependent
+            // (CI #34), so both routes frame it themselves.
+            if data[i] == 226u8 {
+                hold = 1
+                i += 1
                 continue
             }
             if data[i] == 10u8 || data[i] == 13u8 {

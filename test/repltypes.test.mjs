@@ -303,16 +303,28 @@ test("blind R5 regression: types hash-indexed scale", async () => {
 
 test("blind R6 regressions: U+2028 split, lone surrogates",
   async () => {
-    if (existsSync(NATIVE)) {
+    {
+      // U+2028 splits on BOTH routes regardless of Node
+      // version: node:readline splitting is version-
+      // dependent (absent Node 20, present Node 24; CI
+      // #34), so the CLI frames lines itself.
       const transcript = "ASL [creator: t]\u2028GOAL [g]\n"
         + "REPORT [ledger, proof]\n";
       const node = spawnSync(process.execPath,
         [join(root, "host", "cli.mjs"), "repl"],
         { input: transcript, encoding: "utf8" });
-      const native = spawnSync(NATIVE, ["repl"],
-        { input: transcript, encoding: "utf8" });
-      assert.equal(native.stdout, node.stdout);
-      assert.equal(native.status, 0);
+      const lines = node.stdout.trim().split("\n");
+      assert.equal(lines.length, 3);
+      assert.equal(lines[0], "{\"waiting\":true}");
+      assert.equal(lines[1], "{\"waiting\":true}");
+      assert.equal(JSON.parse(lines[2]).status, "DONE");
+      assert.equal(node.status, 0);
+      if (existsSync(NATIVE)) {
+        const native = spawnSync(NATIVE, ["repl"],
+          { input: transcript, encoding: "utf8" });
+        assert.equal(native.stdout, node.stdout);
+        assert.equal(native.status, 0);
+      }
     }
     const t = await checkTypes(
       "ASL [creator: t]\nGOAL [g]\nSET [x = \"\ud800\"]\n"
