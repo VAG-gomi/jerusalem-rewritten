@@ -1,3 +1,25 @@
+# STATUS — v1.8.1 phase 1 massive cap ELF (2027-01-01)
+Owner phases one by one; phase 1 massive cap only.
+Diagnosis: massive compute source (753,026 bytes, 19,913
+updates, answer 834807) refused source_too_large; behind
+it parser node cap 100k, ELF code cap 1MiB, and quadratic
+label/fix Vec-push + per-fixup program clone in patch loop
+(2000-stmt build 26s before, 63ms after). Fix weak
+sections only: build route parse caps 4MiB/500k nodes
+(eval/compile/hunt keep oracle 262,144/100k), ELF code cap
+16MiB, O(1) label mark/patch by sequential id, capacity
+vectors for labels/fixes, hash-indexed fn/local/defined
+tables with scope rollback log. Measured: massive build
+1134ms native, ELF 3,486,413 bytes, run ~2.3ms median
+answer 834807 (Rust run 2.56ms earlier measure, route
+comparison). Regression test/elf.test.mjs massive
+(17k updates, >262,144 bytes, >100k nodes, ELF >1MiB,
+eval cap unchanged, >4MiB refuses). Bounds: ELF Linux
+x86-64 numeric subset, no proof/fuel compiled route;
+outside/production/world UNKNOWN; eye UNJUDGED; npm
+owner publish after Latest. Evidence: Blood 83/83, node 270/270. Refuter R1 FAIL kept (2 REAL: 5000-function call-chain Wasm engine trap from recursive reachability scan; nested-if 100x50k clone blowup OOM both routes) ledger-fixed: iterative worklist scan, deep clones removed from elf collect/block/expr and canon/bind, index-by-name canon; repros now callchain builds both routes, nested native 1.6s/node 5.1s answer 50000. Evidence: Blood 83/83 uncached, node 270/270. Refuter R2 UNKNOWN blocked by execution-risk notice in refuter worker (controls not run, no PASS claimed). History below.
+---
+
 # STATUS — v1.8.0 singularity speed / ELF native (2027-01-01)
 Owner: keep singularity in one place making Jerusalem as
 fast as Rust. Diagnosis: startup already Rust-class; proof

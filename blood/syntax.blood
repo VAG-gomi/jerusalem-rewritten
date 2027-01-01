@@ -31,25 +31,25 @@ pub fn canon_node(n: Node) -> str {
     match n.kind {
         "num" => "O:{S:\"t\"=S:\"num\",S:\"v\"=${canon_num(n.num, n.sval)}}",
         "var" => "O:{S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"var\"}",
-        "bin" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"op\"=${canon_str(n.name)},S:\"t\"=S:\"bin\"}",
-        "call" => "O:{S:\"args\"=${canon_nodes(n.kids.clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"call\"}",
-        "get" => "O:{S:\"arr\"=${canon_str(n.name)},S:\"i\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"get\"}",
+        "bin" => "O:{S:\"a\"=${canon_node(n.kids[0])},S:\"b\"=${canon_node(n.kids[1])},S:\"op\"=${canon_str(n.name)},S:\"t\"=S:\"bin\"}",
+        "call" => "O:{S:\"args\"=${canon_nodes(n.kids)},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"call\"}",
+        "get" => "O:{S:\"arr\"=${canon_str(n.name)},S:\"i\"=${canon_node(n.kids[0])},S:\"t\"=S:\"get\"}",
         "len" => "O:{S:\"arr\"=${canon_str(n.name)},S:\"t\"=S:\"len\"}",
         "str" => "O:{S:\"t\"=S:\"str\",S:\"v\"=${canon_str(n.sval)}}",
-        "slen" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"slen\"}",
-        "sget" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"i\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"sget\"}",
-        "scat" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"scat\"}",
-        "seq" => "O:{S:\"a\"=${canon_node(n.kids[0].clone())},S:\"b\"=${canon_node(n.kids[1].clone())},S:\"t\"=S:\"seq\"}",
+        "slen" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"t\"=S:\"slen\"}",
+        "sget" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"i\"=${canon_node(n.kids[1])},S:\"t\"=S:\"sget\"}",
+        "scat" => "O:{S:\"a\"=${canon_node(n.kids[0])},S:\"b\"=${canon_node(n.kids[1])},S:\"t\"=S:\"scat\"}",
+        "seq" => "O:{S:\"a\"=${canon_node(n.kids[0])},S:\"b\"=${canon_node(n.kids[1])},S:\"t\"=S:\"seq\"}",
         "trap" => "O:{S:\"t\"=S:\"trap\",S:\"why\"=${canon_str(n.sval)}}",
-        "let" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"let\"}",
-        "set" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"set\"}",
+        "let" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"let\"}",
+        "set" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"set\"}",
         "letarr" => "O:{S:\"cap\"=N:${n.num},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"letarr\"}",
-        "push" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"push\"}",
-        "setat" => "O:{S:\"e\"=${canon_node(n.kids[1].clone())},S:\"i\"=${canon_node(n.kids[0].clone())},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"setat\"}",
-        "while" => "O:{S:\"body\"=${canon_nodes(n.kids[1].kids.clone())},S:\"c\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"while\"}",
-        "if" => "O:{S:\"c\"=${canon_node(n.kids[0].clone())},S:\"els\"=${canon_nodes(n.kids[2].kids.clone())},S:\"t\"=S:\"if\",S:\"then\"=${canon_nodes(n.kids[1].kids.clone())}}",
-        "return" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"return\"}",
-        "expr" => "O:{S:\"e\"=${canon_node(n.kids[0].clone())},S:\"t\"=S:\"expr\"}",
+        "push" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"push\"}",
+        "setat" => "O:{S:\"e\"=${canon_node(n.kids[1])},S:\"i\"=${canon_node(n.kids[0])},S:\"n\"=${canon_str(n.name)},S:\"t\"=S:\"setat\"}",
+        "while" => "O:{S:\"body\"=${canon_nodes(n.kids[1].kids)},S:\"c\"=${canon_node(n.kids[0])},S:\"t\"=S:\"while\"}",
+        "if" => "O:{S:\"c\"=${canon_node(n.kids[0])},S:\"els\"=${canon_nodes(n.kids[2].kids)},S:\"t\"=S:\"if\",S:\"then\"=${canon_nodes(n.kids[1].kids)}}",
+        "return" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"t\"=S:\"return\"}",
+        "expr" => "O:{S:\"e\"=${canon_node(n.kids[0])},S:\"t\"=S:\"expr\"}",
         _ => "O:{S:\"t\"=${canon_str(n.kind)}}",
     }
 }
@@ -57,56 +57,40 @@ pub fn canon_nodes(nodes: Vec<Node>) -> str {
     let out: str = "A:["
     for i in 0..nodes.len() {
         if i > 0 { out.push(",") }
-        out.push(canon_node(nodes[i].clone()))
+        out.push(canon_node(nodes[i]))
     }
     out.push("]")
     out
 }
-pub fn sort_fn_defs(fs: Vec<FnDef>) -> Vec<FnDef> {
-    // merge sort by name (insertion sort with FnDef clones was
-    // quadratic on many-function programs — blind round 2)
-    if fs.len() <= 1 { return fs.clone() }
-    let mid = fs.len() / 2
-    let left: Vec<FnDef> = []
-    let right: Vec<FnDef> = []
-    for i in 0..fs.len() {
-        if i < mid { left.push(fs[i].clone()) }
-        else { right.push(fs[i].clone()) }
-    }
-    let a = sort_fn_defs(left)
-    let b = sort_fn_defs(right)
-    let out: Vec<FnDef> = []
-    let i: u64 = 0
-    let j: u64 = 0
-    while i < a.len() && j < b.len() {
-        if a[i].name <= b[j].name {
-            out.push(a[i].clone()); i += 1
-        } else {
-            out.push(b[j].clone()); j += 1
-        }
-    }
-    while i < a.len() { out.push(a[i].clone()); i += 1 }
-    while j < b.len() { out.push(b[j].clone()); j += 1 }
-    out
-}
 pub fn canon_program(prog: Program) -> str {
-    // funcs object keys sorted by name
-    let fs = sort_fn_defs(prog.funcs)
+    // Funcs object keys sorted by name. Index by name instead
+    // of sorting FnDefs: sorting cloned every function body
+    // per merge level (massive-program quadratic, phase 1
+    // refuter REAL-2). Duplicate fn names are refused by the
+    // parser before bind is computed.
+    let names: Vec<str> = []
+    let by_name = cg_map_new()
+    for i in 0..prog.funcs.len() {
+        names.push(prog.funcs[i].name.clone())
+        cg_map_put(mut by_name, prog.funcs[i].name.clone(), i)
+    }
+    let sorted = sort_strs(names)
     let fobj: str = "O:{"
-    for fi in 0..fs.len() {
+    for fi in 0..sorted.len() {
+        let f = prog.funcs[cg_map_get(by_name, sorted[fi]).to_u64()]
         if fi > 0 { fobj.push(",") }
-        fobj.push(canon_str(fs[fi].name))
+        fobj.push(canon_str(f.name))
         fobj.push("=O:{S:\"body\"=")
-        fobj.push(canon_nodes(fs[fi].body.clone()))
+        fobj.push(canon_nodes(f.body))
         fobj.push(",S:\"params\"=A:[")
-        for pi in 0..fs[fi].params.len() {
+        for pi in 0..f.params.len() {
             if pi > 0 { fobj.push(",") }
-            fobj.push(canon_str(fs[fi].params[pi]))
+            fobj.push(canon_str(f.params[pi]))
         }
         fobj.push("]}")
     }
     fobj.push("}")
-    "O:{S:\"funcs\"=$fobj,S:\"main\"=${canon_nodes(prog.main.clone())}}"
+    "O:{S:\"funcs\"=$fobj,S:\"main\"=${canon_nodes(prog.main)}}"
 }
 pub fn bind_token(prog: Program) -> str {
     str_slice(sha256_str(canon_program(prog)), 0, 16)
@@ -409,7 +393,7 @@ pub fn tokenize(text: str) -> Vec<Tok> fails { Err } {
 }
 
 // ---- parser ----
-pub struct Parser { toks: Vec<Tok>, pos: u64, nodes: u64 }
+pub struct Parser { toks: Vec<Tok>, pos: u64, nodes: u64, max_nodes: u64 }
 pub fn p_peek(mut p: Parser) -> Tok { p.toks[p.pos].clone() }
 pub fn p_next(mut p: Parser) -> Tok {
     let t = p.toks[p.pos].clone()
@@ -422,7 +406,7 @@ pub fn p_err(mut p: Parser, m: str) -> Err {
 }
 pub fn p_node(mut p: Parser) fails { Err } {
     p.nodes += 1
-    if p.nodes > 100000 { fail p_err(mut p, "too_many_nodes") }
+    if p.nodes > p.max_nodes { fail p_err(mut p, "too_many_nodes") }
 }
 pub fn is_punct(mut p: Parser, v: str) -> bool {
     let t = p_peek(mut p)
@@ -739,9 +723,18 @@ pub fn has_duplicate(xs: Vec<str>) -> bool {
     false
 }
 pub fn parse_source(text: str, stdlib: bool) -> Program fails { Err } {
-    if text.len() > 262144 { fail syn_err("source_too_large", 1, 1) }
+    // Oracle caps: eval/compile/hunt parity route.
+    parse_source_caps(text, stdlib, 262144, 100000)?
+}
+// Route-specific caps (phase 1 massive ELF): the build route
+// accepts larger programs; every other route keeps the
+// oracle caps above. Fail-closed beyond the given caps.
+pub fn parse_source_caps(text: str, stdlib: bool,
+        max_bytes: u64, max_nodes: u64) -> Program fails { Err } {
+    if text.len() > max_bytes { fail syn_err("source_too_large", 1, 1) }
     let toks = tokenize(text)?
-    let p = Parser { toks: toks, pos: 0, nodes: 0 }
+    let p = Parser { toks: toks, pos: 0, nodes: 0,
+        max_nodes: max_nodes }
     let funcs: Vec<FnDef> = []
     let main: Vec<Node> = []
     while p_peek(mut p).k != "eof" {

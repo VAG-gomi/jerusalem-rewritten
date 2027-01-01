@@ -110,7 +110,7 @@ exact vs the interpreter, mixed elements still refuse.
 Numeric compute subset only; strings/arrays refuse
 `elf_unsupported:<kind>`. Checked i64 traps exit 3 with
 "trap" on stderr; recursion cap 500; arity <= 6;
-defined-before-use over-refusal; code cap 1MiB. No proof
+defined-before-use over-refusal; v1.8.1 phase 1 massive cap: build route source cap 4MiB, parser nodes 500k, code cap 16MiB (eval/compile keep oracle caps). No proof
 chain/fuel — same compiled-route bounds as wasm. Decode
 elfBase64, chmod +x, run: prints i64 result + newline.
 Measured fib(20): ELF run 0.58ms, Rust run 1.51ms,

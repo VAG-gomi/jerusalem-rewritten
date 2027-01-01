@@ -82,3 +82,54 @@ test("elf frame cap refuses stack exhaustion shape",
     assert.equal(b.ok, false);
     assert.match(b.error, /frame_over_8kib/);
   });
+
+test("elf massive cap: >262144 bytes and >100000 nodes build + run",
+  { skip: !runnable }, async () => {
+    // Phase 1: build route caps are 4MiB source / 500k nodes;
+    // eval keeps oracle caps. 17000 updates: source ~612KB,
+    // parser nodes ~102k, ELF code >1MiB (old caps all refuse).
+    let src = "fn f(x){\n";
+    let expect = 123456;
+    for (let i = 0; i < 17000; i++) {
+      const a = 100 + (i % 900);
+      const b = 1000 + i;
+      src += `x = (x*x + ${a}*x + ${b}) % 1000003;\n`;
+      expect = (expect * expect + a * expect + b) % 1000003;
+    }
+    src += "return x;}\nreturn f(123456);";
+    assert.ok(src.length > 262144, `source ${src.length}`);
+    const { b, run } = await runElf(src);
+    assert.ok(b.byteLength > 1048576, `elf ${b.byteLength}`);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, `${expect}\n`);
+    // Eval route cap unchanged (oracle parity).
+    const ev = await evalSource(src, { mode: "none" });
+    assert.equal(ev.ran, false);
+    assert.match(JSON.stringify(ev), /source_too_large/);
+    // Build route still fail-closed beyond 4MiB.
+    const over = await buildElf(`return 1; //${"x".repeat(4194304)}`);
+    assert.equal(over.ok, false);
+    assert.match(over.error, /source_too_large/);
+  });
+
+test("elf refuter REAL-1/2: call chain + nested-if massive build",
+  { skip: !runnable }, async () => {
+    // REAL-1: 5000-function call chain trapped Wasm engine
+    // (recursive reachability scan); iterative worklist now.
+    let chain = "";
+    for (let i = 0; i < 5000; i++) {
+      chain += i + 1 < 5000
+        ? `fn f${i}(){return f${i + 1}();}\n`
+        : `fn f${i}(){return 7;}\n`;
+    }
+    chain += "return f0();";
+    const cb = await buildElf(chain);
+    assert.equal(cb.ok, true, JSON.stringify(cb).slice(0, 200));
+    // REAL-2: nested-if massive clone blowup OOMed both
+    // routes; no deep clones in collect/block/canon now.
+    const nested = "let x=0;" + "if(1){".repeat(100)
+      + "x=x+1;".repeat(20000) + "}".repeat(100) + "return x;";
+    const { run } = await runElf(nested);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, "20000\n");
+  });

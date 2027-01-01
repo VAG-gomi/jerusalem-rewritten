@@ -13,12 +13,31 @@ pub struct ElfFix { pos: u64, label: u64 }
 pub struct ElfLabel { id: u64, pos: u64, known: bool }
 pub struct Elf {
     code: std.bytes.Bytes,
+    // Capacity vectors + counts: Vec push copies the whole
+    // vector, quadratic at massive label/fix counts.
     fixes: Vec<ElfFix>,
+    fixes_len: u64,
     labels: Vec<ElfLabel>,
     next_label: u64,
     prog: Program,
     locals: Vec<str>,
-    defined: Vec<str>,
+    // Hash-indexed name tables (phase 1 massive): linear
+    // scans over locals/defined/funcs go quadratic on
+    // 20k-statement programs. defined_log records additions
+    // so if/while scopes roll back exactly.
+    fn_map: CgMap,
+    local_map: CgMap,
+    defined_map: CgMap,
+    defined_log: Vec<str>,
+}
+pub fn elf_new(code: std.bytes.Bytes, prog: Program) -> Elf {
+    Elf {
+        code: code.clone(), fixes: [], fixes_len: 0, labels: [],
+        next_label: 0,
+        prog: prog.clone(), locals: [], fn_map: cg_map_new(),
+        local_map: cg_map_new(), defined_map: cg_map_new(),
+        defined_log: [],
+    }
 }
 pub fn elf_b(mut e: Elf, b: u64) { e.code.push_byte(b.to_u8()) }
 pub fn elf_bs(mut e: Elf, bs: Vec<u64>) {
@@ -38,19 +57,37 @@ pub fn elf_u64(mut e: Elf, v: i64) {
 pub fn elf_label(mut e: Elf) -> u64 {
     let id = e.next_label
     e.next_label += 1
-    e.labels.push(ElfLabel { id: id, pos: 0, known: false })
+    if id >= e.labels.len() {
+        let cap = if e.labels.len() == 0 { 64 }
+            else { e.labels.len() * 2 }
+        let grown: Vec<ElfLabel> = Vec.filled<ElfLabel>(cap,
+            ElfLabel { id: 0, pos: 0, known: false })
+        for i in 0..e.labels.len() { grown[i] = e.labels[i] }
+        e.labels = grown
+    }
+    e.labels[id] = ElfLabel { id: id, pos: 0, known: false }
     id
 }
 pub fn elf_mark(mut e: Elf, id: u64) {
-    for i in 0..e.labels.len() {
-        if e.labels[i].id == id {
-            e.labels[i].pos = e.code.len()
-            e.labels[i].known = true
-        }
+    // Label ids are sequential from 0 in push order, so the
+    // id is the index: O(1) mark (a scan per mark is
+    // quadratic at massive-program label counts).
+    if id < e.labels.len() && e.labels[id].id == id {
+        e.labels[id].pos = e.code.len()
+        e.labels[id].known = true
     }
 }
 pub fn elf_rel32(mut e: Elf, id: u64) {
-    e.fixes.push(ElfFix { pos: e.code.len(), label: id })
+    if e.fixes_len >= e.fixes.len() {
+        let cap = if e.fixes.len() == 0 { 64 }
+            else { e.fixes.len() * 2 }
+        let grown: Vec<ElfFix> = Vec.filled<ElfFix>(cap,
+            ElfFix { pos: 0, label: 0 })
+        for i in 0..e.fixes_len { grown[i] = e.fixes[i] }
+        e.fixes = grown
+    }
+    e.fixes[e.fixes_len] = ElfFix { pos: e.code.len(), label: id }
+    e.fixes_len += 1
     elf_u32(mut e, 0)
 }
 pub fn elf_jmp(mut e: Elf, id: u64) {
@@ -79,59 +116,98 @@ pub fn elf_mem(mut e: Elf, opcode: u64, reg: u64, d: u64) {
     }
 }
 pub fn elf_slot(e: Elf, name: str) -> u64 {
-    for i in 0..e.locals.len() {
-        if e.locals[i] == name { return (i + 1) * 8 }
-    }
-    0
+    let i = cg_map_get(e.local_map, name)
+    if i < 0 { return 0 }
+    (i.to_u64() + 1) * 8
 }
 pub fn elf_is_defined(e: Elf, name: str) -> bool {
-    for n in e.defined { if n == name { return true } }
-    false
+    cg_map_has(e.defined_map, name)
 }
 pub fn elf_define(mut e: Elf, name: str) {
-    if !elf_is_defined(e, name) { e.defined.push(name.clone()) }
+    if !elf_is_defined(e, name) {
+        cg_map_put(mut e.defined_map, name.clone(), 1)
+        e.defined_log.push(name.clone())
+    }
 }
-pub fn elf_collect(mut names: Vec<str>, body: Vec<Node>) {
+// Roll defined additions back to a saved log length
+// (if/while scope exit, same semantics as the old
+// clone-and-restore of the defined list).
+pub fn elf_defined_rollback(mut e: Elf, saved: u64) {
+    while e.defined_log.len() > saved {
+        let n = e.defined_log[e.defined_log.len() - 1].clone()
+        let _popped = e.defined_log.pop() ?? ""
+        cg_map_delete(mut e.defined_map, n)
+    }
+}
+pub fn elf_collect(mut e: Elf, mut names: Vec<str>,
+                   body: Vec<Node>) {
     for s in body {
         if s.kind == "let" || s.kind == "set" {
-            let seen = false
-            for n in names { if n == s.name { seen = true } }
-            if !seen { names.push(s.name.clone()) }
+            if !cg_map_has(e.local_map, s.name) {
+                cg_map_put(mut e.local_map, s.name.clone(),
+                    names.len())
+                names.push(s.name.clone())
+            }
         }
         if s.kind == "if" {
-            elf_collect(mut names, s.kids[1].kids.clone())
-            elf_collect(mut names, s.kids[2].kids.clone())
+            elf_collect(mut e, mut names, s.kids[1].kids)
+            elf_collect(mut e, mut names, s.kids[2].kids)
         }
         if s.kind == "while" {
-            elf_collect(mut names, s.kids[1].kids.clone())
+            elf_collect(mut e, mut names, s.kids[1].kids)
         }
     }
 }
 pub fn elf_fn_index(e: Elf, name: str) -> i64 {
-    for i in 0..e.prog.funcs.len() {
-        if e.prog.funcs[i].name == name { return i.to_i64() }
-    }
-    -1
+    cg_map_get(e.fn_map, name)
 }
 
 
-pub fn elf_scan_calls(e: Elf, body: Vec<Node>,
-                      mut reach: Vec<bool>) {
+// Iterative worklist (refuter REAL-1: recursion down the
+// call graph trapped the Wasm engine on >=~5000-function
+// call chains while native built fine). Expression-kid
+// recursion is parser-depth-capped; function reachability
+// is a queue over fn indices, each scanned once.
+pub fn elf_scan_body(e: Elf, body: Vec<Node>,
+                     mut reach: Vec<bool>,
+                     mut queue: Vec<u64>, mut qtail: u64) -> u64 {
     for s in body {
-        elf_scan_expr(e, s, mut reach)
-        for k in s.kids { elf_scan_expr(e, k, mut reach) }
+        qtail = elf_scan_expr(e, s, mut reach, mut queue, mut qtail)
+        for k in s.kids {
+            qtail = elf_scan_expr(e, k, mut reach, mut queue, mut qtail)
+        }
     }
+    qtail
 }
-pub fn elf_scan_expr(e: Elf, n: Node, mut reach: Vec<bool>) {
+pub fn elf_scan_expr(e: Elf, n: Node, mut reach: Vec<bool>,
+                     mut queue: Vec<u64>, mut qtail: u64) -> u64 {
     if n.kind == "call" {
         let fi = elf_fn_index(e, n.name)
         if fi >= 0 && !reach[fi.to_u64()] {
             reach[fi.to_u64()] = true
-            elf_scan_calls(e, e.prog.funcs[fi.to_u64()].body.clone(),
-                mut reach)
+            queue[qtail] = fi.to_u64()
+            qtail += 1
         }
     }
-    for k in n.kids { elf_scan_expr(e, k, mut reach) }
+    for k in n.kids {
+        qtail = elf_scan_expr(e, k, mut reach, mut queue, mut qtail)
+    }
+    qtail
+}
+pub fn elf_reachable(e: Elf, main: Vec<Node>) -> Vec<bool> {
+    let reach: Vec<bool> = []
+    for _f in e.prog.funcs { reach.push(false) }
+    let queue: Vec<u64> = Vec.filled<u64>(
+        e.prog.funcs.len() + 1, 0)
+    let qtail = elf_scan_body(e, main, mut reach, mut queue, mut 0)
+    let qhead: u64 = 0
+    while qhead < qtail {
+        let fi = queue[qhead]
+        qhead += 1
+        qtail = elf_scan_body(e, e.prog.funcs[fi].body,
+            mut reach, mut queue, mut qtail)
+    }
+    reach
 }
 pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
                 fn_labels: Vec<u64>) fails { Err } {
@@ -158,9 +234,9 @@ pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
             elf_mem(mut e, 139, 0, elf_slot(e, n.name))
         }
         "bin" => {
-            elf_expr(mut e, n.kids[0].clone(), trap, fn_labels.clone())?
+            elf_expr(mut e, n.kids[0], trap, fn_labels)?
             elf_b(mut e, 80)
-            elf_expr(mut e, n.kids[1].clone(), trap, fn_labels.clone())?
+            elf_expr(mut e, n.kids[1], trap, fn_labels)?
             elf_bs(mut e, [72, 137, 193])
             elf_b(mut e, 88)
             match n.name {
@@ -194,8 +270,8 @@ pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
             }
             let fi = elf_fn_index(e, n.name)
             if fi < 0 { fail .Msg("unknown_fn:${n.name}") }
-            let f = e.prog.funcs[fi.to_u64()]
-            if n.kids.len() != f.params.len() {
+            if n.kids.len()
+                != e.prog.funcs[fi.to_u64()].params.len() {
                 fail .Msg("arity:${n.name}")
             }
             if n.kids.len() > 6 {
@@ -206,8 +282,8 @@ pub fn elf_expr(mut e: Elf, n: Node, trap: u64,
             elf_bs(mut e, [73, 255, 196, 73, 129, 252, 244, 1, 0, 0])
             elf_jcc(mut e, 135, trap)
             for i in 0..n.kids.len() {
-                elf_expr(mut e, n.kids[i].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, n.kids[i], trap,
+                    fn_labels)?
                 elf_b(mut e, 80)
             }
             let pops: Vec<Vec<u64>> = [[95], [94], [90], [89],
@@ -276,8 +352,8 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                 if starts_with_at(s.name, 0, "__") {
                     fail .Msg("reserved_name:${s.name}")
                 }
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
                 elf_mem(mut e, 137, 0, elf_slot(e, s.name))
                 elf_define(mut e, s.name)
             }
@@ -285,50 +361,50 @@ pub fn elf_block(mut e: Elf, body: Vec<Node>, trap: u64,
                 if starts_with_at(s.name, 0, "__") {
                     fail .Msg("reserved_name:${s.name}")
                 }
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
                 elf_mem(mut e, 137, 0, elf_slot(e, s.name))
                 elf_define(mut e, s.name)
             }
             "return" => {
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
                 elf_bs(mut e, [201, 195])
             }
             "expr" => {
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
             }
             "if" => {
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
                 elf_bs(mut e, [72, 133, 192])
                 let els = elf_label(mut e)
                 let end = elf_label(mut e)
                 elf_jcc(mut e, 132, els)
-                let saved = e.defined.clone()
-                elf_block(mut e, s.kids[1].kids.clone(), trap,
-                    fn_labels.clone())?
-                e.defined = saved.clone()
+                let saved = e.defined_log.len()
+                elf_block(mut e, s.kids[1].kids, trap,
+                    fn_labels)?
+                elf_defined_rollback(mut e, saved)
                 elf_jmp(mut e, end)
                 elf_mark(mut e, els)
-                elf_block(mut e, s.kids[2].kids.clone(), trap,
-                    fn_labels.clone())?
-                e.defined = saved
+                elf_block(mut e, s.kids[2].kids, trap,
+                    fn_labels)?
+                elf_defined_rollback(mut e, saved)
                 elf_mark(mut e, end)
             }
             "while" => {
                 let start = elf_label(mut e)
                 let end = elf_label(mut e)
                 elf_mark(mut e, start)
-                elf_expr(mut e, s.kids[0].clone(), trap,
-                    fn_labels.clone())?
+                elf_expr(mut e, s.kids[0], trap,
+                    fn_labels)?
                 elf_bs(mut e, [72, 133, 192])
                 elf_jcc(mut e, 132, end)
-                let saved = e.defined.clone()
-                elf_block(mut e, s.kids[1].kids.clone(), trap,
-                    fn_labels.clone())?
-                e.defined = saved
+                let saved = e.defined_log.len()
+                elf_block(mut e, s.kids[1].kids, trap,
+                    fn_labels)?
+                elf_defined_rollback(mut e, saved)
                 elf_jmp(mut e, start)
                 elf_mark(mut e, end)
             }
@@ -343,18 +419,22 @@ pub fn elf_function(mut e: Elf, params: Vec<str>,
         fail .Msg("elf_unsupported:arity_over_6")
     }
     let names: Vec<str> = []
+    e.local_map = cg_map_new()
     for p in params {
         if starts_with_at(p, 0, "__") {
             fail .Msg("reserved_name:$p")
         }
-        for q in names {
-            if q == p { fail .Msg("duplicate_param:$p") }
+        if cg_map_has(e.local_map, p) {
+            fail .Msg("duplicate_param:$p")
         }
+        cg_map_put(mut e.local_map, p.clone(), names.len())
         names.push(p.clone())
     }
-    elf_collect(mut names, body.clone())
+    elf_collect(mut e, mut names, body)
     e.locals = names.clone()
-    e.defined = params.clone()
+    e.defined_map = cg_map_new()
+    e.defined_log = []
+    for p in params { elf_define(mut e, p) }
     let frame = ((names.len() * 8 + 15) / 16) * 16
     if frame > 8192 {
         fail .Msg("elf_unsupported:frame_over_8kib")
@@ -429,10 +509,9 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
             fail .Msg("reserved_fn_name:${f.name}")
         }
     }
-    let e = Elf {
-        code: std.bytes.Bytes.new(), fixes: [], labels: [],
-        next_label: 0, prog: prog.clone(), locals: [],
-        defined: [],
+    let e = elf_new(std.bytes.Bytes.new(), prog.clone())
+    for i in 0..prog.funcs.len() {
+        cg_map_put(mut e.fn_map, prog.funcs[i].name.clone(), i)
     }
     let trap = elf_label(mut e)
     let main_label = elf_label(mut e)
@@ -440,19 +519,17 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     for _f in prog.funcs { fn_labels.push(elf_label(mut e)) }
     elf_start(mut e, main_label, trap)
     elf_mark(mut e, main_label)
-    elf_function(mut e, [], prog.main.clone(), trap,
-        fn_labels.clone())?
-    let reach: Vec<bool> = []
-    for _f in prog.funcs { reach.push(false) }
-    elf_scan_calls(e, prog.main.clone(), mut reach)
+    elf_function(mut e, [], prog.main, trap,
+        fn_labels)?
+    let reach = elf_reachable(e, prog.main)
     for i in 0..prog.funcs.len() {
         if !reach[i] { continue }
         elf_mark(mut e, fn_labels[i])
-        elf_function(mut e, prog.funcs[i].params.clone(),
-            prog.funcs[i].body.clone(), trap, fn_labels.clone())?
+        elf_function(mut e, prog.funcs[i].params,
+            prog.funcs[i].body, trap, fn_labels)?
     }
-    if e.code.len() > 1048576 {
-        fail .Msg("elf_unsupported:code_over_1mib")
+    if e.code.len() > 16777216 {
+        fail .Msg("elf_unsupported:code_over_16mib")
     }
     // patch rel32 fixups (recorded in emission order)
     let patched = std.bytes.Bytes.new()
@@ -460,24 +537,23 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     let i: u64 = 0
     let fi: u64 = 0
     while i < e.code.len() {
-        if fi < e.fixes.len() && e.fixes[fi].pos == i {
+        if fi < e.fixes_len && e.fixes[fi].pos == i {
+            // Sequential label ids: id is the index, O(1).
+            let lid = e.fixes[fi].label
             let target: u64 = 0
             let known = false
-            for l in e.labels {
-                if l.id == e.fixes[fi].label {
-                    target = l.pos
-                    known = l.known
-                }
+            if lid < e.labels.len() && e.labels[lid].id == lid {
+                target = e.labels[lid].pos
+                known = e.labels[lid].known
             }
             if !known { fail .Msg("elf_internal:unmarked_label") }
             let rel = target.to_i64() - (i.to_i64() + 4)
-            let tmp = Elf {
-                code: patched, fixes: [], labels: [],
-                next_label: 0, prog: prog.clone(), locals: [],
-                defined: [],
-            }
-            elf_u32(mut tmp, rel)
-            patched = tmp.code
+            // Direct LE bytes: constructing an Elf here cloned
+            // the whole program per fixup (quadratic).
+            patched.push_byte((rel & 255).to_u8())
+            patched.push_byte(((rel >> 8) & 255).to_u8())
+            patched.push_byte(((rel >> 16) & 255).to_u8())
+            patched.push_byte(((rel >> 24) & 255).to_u8())
             i += 4
             fi += 1
         } else {
@@ -488,10 +564,7 @@ pub fn build_elf(prog: Program) -> std.bytes.Bytes fails { Err } {
     // ELF64 header + one PT_LOAD (R+X) at 0x400000
     let total = 120 + patched.len()
     let out = std.bytes.Bytes.new()
-    let h = Elf {
-        code: out, fixes: [], labels: [], next_label: 0,
-        prog: prog.clone(), locals: [], defined: [],
-    }
+    let h = elf_new(out, prog.clone())
     elf_bs(mut h, [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0,
         0, 0, 0, 0])
     elf_bs(mut h, [2, 0, 62, 0])
@@ -528,8 +601,11 @@ pub fn build_cmd(arg: JVal) -> JVal {
         && !jis_bool_v(jget(arg.clone(), "stdlib")) {
         return err_json("malformed_stdlib_not_bool")
     }
-    let parsed = try parse_source(jas_str(jget(arg.clone(), "source")),
-        jas_bool(jget(arg.clone(), "stdlib")))
+    // Phase 1 massive cap: build route accepts 4MiB source /
+    // 500k nodes (eval keeps oracle caps, fail-closed beyond).
+    let parsed = try parse_source_caps(
+        jas_str(jget(arg.clone(), "source")),
+        jas_bool(jget(arg.clone(), "stdlib")), 4194304, 500000)
     let prog: Program = Program { funcs: [], main: [] }
     match parsed {
         .Ok(p) => prog = p,
